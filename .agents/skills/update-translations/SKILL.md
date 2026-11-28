@@ -13,6 +13,7 @@ messages change (`Translate(...)` calls).
 1. **Sync catalog lists** — if you added or moved a source file calling `Translate(...)`, update
    `pam/po/POTFILES`. If you added a locale, list it in `pam/po/LINGUAS` and create
    `pam/po/<locale>.po`.
+
 2. **Extract template and merge `.po` catalogs** (configure `release` first if `build/release` does
    not exist):
 
@@ -24,6 +25,7 @@ messages change (`Translate(...)` calls).
 
 3. **Edit translations** — update new or fuzzy entries in `pam/po/*.po`. Keep `pam/po/howdy.pot`
    untracked (it is generated and gitignored).
+
 4. **Compile and validate catalogs**:
 
    ```sh
