@@ -97,8 +97,10 @@ namespace {
 	}
 
 	auto TestWatchdogTimeoutKeepsPasswordFallback() -> bool {
+		// The 40 ms watchdog must fire well before the password arrives; a 60 ms margin was lost
+		// on loaded test machines, which turned this into a race.
 		FakeContext context{
-		    .token_delay  = 100ms,
+		    .token_delay  = 1000ms,
 		    .token_result = PAM_SUCCESS,
 		};
 		const pid_t child_pid = SpawnBlockedChild();
