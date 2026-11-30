@@ -131,6 +131,30 @@ howdy_add_native_test(
 )
 target_link_libraries(howdy_compare_sandbox_test PRIVATE howdy_compare_sandbox)
 
+add_executable(howdy_seccomp_allowlist_dump tests/compare/seccomp_allowlist_dump.cpp)
+howdy_configure_native_test_target(howdy_seccomp_allowlist_dump)
+target_link_libraries(howdy_seccomp_allowlist_dump PRIVATE howdy_compare_sandbox)
+set(howdy_seccomp_arch "${CMAKE_SYSTEM_PROCESSOR}")
+if(howdy_seccomp_arch MATCHES "^(AMD64|amd64)$")
+  set(howdy_seccomp_arch x86_64)
+elseif(howdy_seccomp_arch STREQUAL "arm64")
+  set(howdy_seccomp_arch aarch64)
+endif()
+set(howdy_seccomp_golden
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/compare/golden/seccomp_allowlist-${howdy_seccomp_arch}.txt")
+# Each architecture has its own syscall table and needs its own reviewed golden. To add one, create
+# the empty file, reconfigure, and run the test with HOWDY_UPDATE_GOLDENS=1.
+if(EXISTS "${howdy_seccomp_golden}")
+  howdy_add_golden_test(
+    native-compare-seccomp-allowlist
+    GOLDEN "${howdy_seccomp_golden}"
+    COMMAND ${howdy_test_emulator} "$<TARGET_FILE:howdy_seccomp_allowlist_dump>"
+  )
+else()
+  message(STATUS "No seccomp allowlist golden for ${howdy_seccomp_arch}; "
+                 "native-compare-seccomp-allowlist is not registered")
+endif()
+
 # Big-endian and other targets without a filter, on any build: the sandbox is compiled in with the
 # filter left out.
 howdy_add_native_test(

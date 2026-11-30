@@ -66,11 +66,23 @@ target_link_options(
  PRIVATE "LINKER:--wrap=pam_get_item"
 )
 
+howdy_add_golden_test(
+ pam-module-exports
+ GOLDEN tests/golden/exports.txt
+ SCRIPT cmake/tests/module_exports.cmake
+ DEFINES "NM=${CMAKE_NM}" "MODULE=$<TARGET_FILE:pam_howdy>"
+)
 add_test(
- NAME pam-module-exports
+ NAME pam-module-imports
  COMMAND
   "${CMAKE_COMMAND}"
   "-DNM=${CMAKE_NM}"
   "-DMODULE=$<TARGET_FILE:pam_howdy>"
-  -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/check_module_exports.cmake"
+  -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/check_module_imports.cmake"
+)
+howdy_add_golden_test(
+ pam-module-needed-libraries
+ GOLDEN tests/golden/needed.txt
+ SCRIPT "${PROJECT_SOURCE_DIR}/cmake/golden/needed_libraries.cmake"
+ DEFINES "READELF=${CMAKE_READELF}" "BINARY=$<TARGET_FILE:pam_howdy>"
 )

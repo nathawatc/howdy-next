@@ -100,3 +100,77 @@ add_test(
   "${HOWDY_USER_MODELS_DIR}"
   "${HOWDY_AUTH_HELPER_PATH}"
 )
+
+foreach(binary IN ITEMS howdy howdy_compare howdy_auth_helper)
+  get_target_property(binary_name ${binary} OUTPUT_NAME)
+  if(NOT binary_name)
+    set(binary_name ${binary})
+  endif()
+  string(REPLACE "_" "-" test_stem "${binary}")
+  howdy_add_golden_test(
+    native-${test_stem}-needed-libraries
+    GOLDEN "tests/golden/needed-${binary_name}.txt"
+    SCRIPT "${PROJECT_SOURCE_DIR}/cmake/golden/needed_libraries.cmake"
+    DEFINES "READELF=${CMAKE_READELF}" "BINARY=$<TARGET_FILE:${binary}>"
+  )
+endforeach()
+
+if(NOT CMAKE_CROSSCOMPILING)
+  add_test(
+    NAME native-howdy-golden-check
+    COMMAND
+      "${CMAKE_COMMAND}"
+      "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+      "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/golden-check-test"
+      -P "${PROJECT_SOURCE_DIR}/tests/cmake/golden_check_test.cmake"
+  )
+  add_test(
+    NAME native-howdy-link-closure
+    COMMAND
+      "${CMAKE_COMMAND}"
+      "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+      "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/link-closure-test"
+      "-DHOWDY_CMAKE_GENERATOR=${CMAKE_GENERATOR}"
+      -P "${PROJECT_SOURCE_DIR}/tests/cmake/link_closure_test.cmake"
+  )
+
+  set(howdy_licenses_dir "${HOWDY_LICENSES_INSTALL_DIR}")
+  cmake_path(ABSOLUTE_PATH howdy_licenses_dir BASE_DIRECTORY "${CMAKE_INSTALL_PREFIX}" NORMALIZE)
+  find_program(HOWDY_FIND_PROGRAM find REQUIRED)
+  howdy_add_golden_test(
+    native-howdy-install-tree
+    GOLDEN "${PROJECT_SOURCE_DIR}/tests/golden/install_tree.txt"
+    SCRIPT "${PROJECT_SOURCE_DIR}/cmake/golden/install_tree.cmake"
+    DEFINES
+      "BUILD_DIR=${PROJECT_BINARY_DIR}"
+      "STAGE_DIR=${PROJECT_BINARY_DIR}/install-tree-test"
+      "DESTINATIONS=${PROJECT_BINARY_DIR}/install_destinations-$<CONFIG>.txt"
+      "FIND=${HOWDY_FIND_PROGRAM}"
+      "AUTH_HELPER_FILE=${HOWDY_HELPER_DIR}/$<TARGET_FILE_NAME:howdy_auth_helper>"
+      "AUTH_HELPER_MODE=${howdy_auth_helper_install_mode}"
+      "HOWDY_PAM_DIR=${HOWDY_PAM_DIR}"
+      "HOWDY_HELPER_DIR=${HOWDY_HELPER_DIR}"
+      "HOWDY_USER_MODELS_DIR=${HOWDY_USER_MODELS_DIR}"
+      "HOWDY_MODELS_DIR=${HOWDY_MODELS_DIR}"
+      "HOWDY_CONFIG_DIR=${HOWDY_CONFIG_DIR}"
+      "HOWDY_LICENSES_DIR=${howdy_licenses_dir}"
+      "CMAKE_INSTALL_FULL_MANDIR=${CMAKE_INSTALL_FULL_MANDIR}"
+      "CMAKE_INSTALL_FULL_LOCALEDIR=${CMAKE_INSTALL_FULL_LOCALEDIR}"
+      "CMAKE_INSTALL_FULL_DATADIR=${CMAKE_INSTALL_FULL_DATADIR}"
+      "CMAKE_INSTALL_FULL_BINDIR=${CMAKE_INSTALL_FULL_BINDIR}"
+      "CMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
+  )
+  # Both install from this build tree and rewrite its install_manifest.txt.
+  set_tests_properties(
+    native-howdy-install-layout native-howdy-install-tree
+    PROPERTIES RESOURCE_LOCK howdy-build-tree-install
+  )
+  # The baseline is a native, non-privileged build; privileged builds only add tests.
+  howdy_add_golden_test(
+    native-howdy-ctest-inventory
+    SUPERSET
+    GOLDEN "${PROJECT_SOURCE_DIR}/tests/golden/ctest_inventory.txt"
+    SCRIPT "${PROJECT_SOURCE_DIR}/cmake/golden/ctest_inventory.cmake"
+    DEFINES "CTEST=${CMAKE_CTEST_COMMAND}" "BUILD_DIR=${PROJECT_BINARY_DIR}"
+  )
+endif()

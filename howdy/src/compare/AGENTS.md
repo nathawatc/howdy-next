@@ -39,4 +39,7 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Related:
   continue. Filter construction/installation failures and missing injected hooks abort. Tests cover
   the first against emulated `seccomp(2)` failures and the second by building the sandbox with
   `HOWDY_SECCOMP_UNSUPPORTED_ARCH`.
+- `native-compare-seccomp-allowlist` locks the filter as a per-syscall verdict list and annotated
+  BPF listing (`tests/compare/golden/seccomp_allowlist-<arch>.txt`); regenerate it with any
+  filter change, and add new syscall or errno names to `tests/compare/seccomp_allowlist_dump.cpp`.
 - Keep engine and capture orchestration tests ONNX-free by injecting inference.

@@ -35,7 +35,16 @@ verification and incremental `clang-tidy`.
    ctest --preset debug
    ```
 
-3. **Incremental `clang-tidy`** — run whenever C/C++ files under `howdy/`, `pam/`, or
+3. **Golden artifacts** — `ctest --preset debug -L golden` runs within the full suite. When a
+   golden fails because of an intended change, regenerate and review the diff (see root
+   `AGENTS.md`, Golden Artifacts):
+
+   ```sh
+   HOWDY_UPDATE_GOLDENS=1 ctest --preset debug -L golden
+   git diff -- '*golden*'
+   ```
+
+4. **Incremental `clang-tidy`** — run whenever C/C++ files under `howdy/`, `pam/`, or
    `tests/include/` changed (matches `.github/workflows/clang_tidy.yml`):
 
    ```sh
@@ -53,6 +62,7 @@ verification and incremental `clang-tidy`.
 
 - Every affected target builds without errors (and without warnings with
   `-DHOWDY_WARNINGS_AS_ERRORS=ON`).
-- Every required CTest preset passes with 0 failures.
+- Every required CTest preset passes with 0 failures, including unmodified or reviewed `golden`
+  tests.
 - `cmake/tidy_incremental.cmake` against `build/debug` exits 0 with zero diagnostics on changed
   translation units.

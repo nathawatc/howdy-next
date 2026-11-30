@@ -75,6 +75,10 @@ if(NOT CMAKE_CROSSCOMPILING)
       "-DHOWDY_GIT_EXECUTABLE=${HOWDY_GIT_EXECUTABLE}"
       -P "${PROJECT_SOURCE_DIR}/tests/cmake/tidy_incremental_test.cmake"
     )
+  else()
+    # Stay registered so native-howdy-ctest-inventory sees the same names in git-less builds.
+    add_test(NAME native-tidy-incremental COMMAND sh -c "echo 'SKIP: git unavailable'; exit 77")
+    set_tests_properties(native-tidy-incremental PROPERTIES SKIP_RETURN_CODE 77)
   endif()
   add_test(
    NAME native-fuzzing-option

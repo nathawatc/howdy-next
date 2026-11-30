@@ -24,5 +24,9 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
   `PAM_SYSTEM_ERR` mappings with table-driven negative tests.
 - `pam_explicit_config_path` (`HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY`) ensures PAM never loads
   config from environment overrides.
+- `pam_howdy` must not link vision, OpenCV, `howdy_user_models`/codec, yyjson, the CLI, libcurl,
+  OpenSSL, compare, or model assets: `howdy_check_forbidden_closure(pam_howdy ...)` in
+  `pam/CMakeLists.txt` fails configuration, and `pam-module-needed-libraries` and
+  `pam-module-exports` lock `DT_NEEDED` and the six `pam_sm_*` exports as goldens.
 - `pam/CMakeLists.txt` owns module and install targets; `pam/po/` owns gettext catalogs (`POTFILES`
   and `LINGUAS`, validated by `pam-translation-catalogs`).

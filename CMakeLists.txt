@@ -10,6 +10,8 @@ project(
 
 include(cmake/howdy_cross_compilation.cmake)
 include(cmake/howdy_fuzzing.cmake)
+include(cmake/howdy_golden.cmake)
+include(cmake/howdy_link_closure.cmake)
 include(cmake/howdy_privileged_test_paths.cmake)
 include(cmake/howdy_test_timeouts.cmake)
 

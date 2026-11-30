@@ -1,0 +1,172 @@
+# compare seccomp filter: 121 instructions
+## verdict per syscall (default: KILL_PROCESS)
+brk ALLOW
+clock_gettime ALLOW
+clock_nanosleep ALLOW
+clone CONDITIONAL
+clone3 ERRNO(ENOSYS)
+close ALLOW
+exit ALLOW
+exit_group ALLOW
+fcntl ALLOW
+fstat ALLOW
+futex ALLOW
+futex_waitv ALLOW
+getegid ALLOW
+geteuid ALLOW
+getgid ALLOW
+getpid ALLOW
+getrandom ALLOW
+gettid ALLOW
+gettimeofday ALLOW
+getuid ALLOW
+ioctl CONDITIONAL
+lseek ALLOW
+madvise ALLOW
+mmap ALLOW
+mprotect ALLOW
+mremap ERRNO(ENOMEM)
+munmap ALLOW
+nanosleep ALLOW
+newfstatat ALLOW
+open ERRNO(EACCES)
+openat ERRNO(EACCES)
+poll ALLOW
+ppoll ALLOW
+prctl CONDITIONAL
+pselect6 ALLOW
+read ALLOW
+restart_syscall ALLOW
+rseq ALLOW
+rt_sigaction ALLOW
+rt_sigprocmask ALLOW
+rt_sigreturn ALLOW
+sched_getaffinity ALLOW
+sched_yield ALLOW
+select ALLOW
+set_robust_list ALLOW
+sigaltstack ALLOW
+write ALLOW
+writev ALLOW
+## instructions (jump offsets are relative to the next instruction)
+ld arch
+jeq arch AUDIT_ARCH_X86_64 +1 +0
+ret KILL_PROCESS
+ld nr
+jeq nr read +0 +1
+ret ALLOW
+jeq nr write +0 +1
+ret ALLOW
+jeq nr close +0 +1
+ret ALLOW
+jeq nr fstat +0 +1
+ret ALLOW
+jeq nr poll +0 +1
+ret ALLOW
+jeq nr lseek +0 +1
+ret ALLOW
+jeq nr mmap +0 +1
+ret ALLOW
+jeq nr mprotect +0 +1
+ret ALLOW
+jeq nr munmap +0 +1
+ret ALLOW
+jeq nr brk +0 +1
+ret ALLOW
+jeq nr rt_sigaction +0 +1
+ret ALLOW
+jeq nr rt_sigprocmask +0 +1
+ret ALLOW
+jeq nr rt_sigreturn +0 +1
+ret ALLOW
+jeq nr writev +0 +1
+ret ALLOW
+jeq nr select +0 +1
+ret ALLOW
+jeq nr sched_yield +0 +1
+ret ALLOW
+jeq nr madvise +0 +1
+ret ALLOW
+jeq nr nanosleep +0 +1
+ret ALLOW
+jeq nr getpid +0 +1
+ret ALLOW
+jeq nr exit +0 +1
+ret ALLOW
+jeq nr fcntl +0 +1
+ret ALLOW
+jeq nr gettimeofday +0 +1
+ret ALLOW
+jeq nr getuid +0 +1
+ret ALLOW
+jeq nr getgid +0 +1
+ret ALLOW
+jeq nr geteuid +0 +1
+ret ALLOW
+jeq nr getegid +0 +1
+ret ALLOW
+jeq nr sigaltstack +0 +1
+ret ALLOW
+jeq nr gettid +0 +1
+ret ALLOW
+jeq nr futex +0 +1
+ret ALLOW
+jeq nr sched_getaffinity +0 +1
+ret ALLOW
+jeq nr restart_syscall +0 +1
+ret ALLOW
+jeq nr clock_gettime +0 +1
+ret ALLOW
+jeq nr clock_nanosleep +0 +1
+ret ALLOW
+jeq nr exit_group +0 +1
+ret ALLOW
+jeq nr newfstatat +0 +1
+ret ALLOW
+jeq nr pselect6 +0 +1
+ret ALLOW
+jeq nr ppoll +0 +1
+ret ALLOW
+jeq nr set_robust_list +0 +1
+ret ALLOW
+jeq nr getrandom +0 +1
+ret ALLOW
+jeq nr rseq +0 +1
+ret ALLOW
+jeq nr futex_waitv +0 +1
+ret ALLOW
+jeq nr openat +0 +1
+ret ERRNO(EACCES)
+jeq nr open +0 +1
+ret ERRNO(EACCES)
+jeq nr mremap +0 +1
+ret ERRNO(ENOMEM)
+jeq nr ioctl +0 +13
+ld args[1].lo
+jeq args[1].lo 0x00005401 +0 +1
+ret ALLOW
+jeq args[1].lo 0x802c542a +0 +1
+ret ALLOW
+jeq args[1].lo 0x00005413 +0 +1
+ret ALLOW
+jset args[1].lo 0xffff0000 +0 +4
+and 0x0000ff00
+jeq masked 0x00005600 +1 +0
+jeq masked 0x00007500 +0 +1
+ret ALLOW
+ret ERRNO(EPERM)
+jeq nr prctl +0 +6
+ld args[0].lo
+jeq args[0].lo 0x0000000f +0 +1
+ret ALLOW
+jeq args[0].lo 0x00000010 +0 +1
+ret ALLOW
+ret KILL_PROCESS
+jeq nr clone3 +0 +1
+ret ERRNO(ENOSYS)
+jeq nr clone +0 +4
+ld args[0].lo
+jset args[0].lo 0x00010000 +0 +1
+ret ALLOW
+ret KILL_PROCESS
+ret KILL_PROCESS

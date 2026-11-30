@@ -26,6 +26,18 @@ local guides add detail without relaxing these invariants.
 - Cover every install-time path rule in `cmake/install_config.cmake.in` with a case in
   `tests/cmake/install_config_test.cmake` (`native-howdy-install-config`).
 
+## Golden Artifacts
+
+- `howdy_add_golden_test()` (`cmake/howdy_golden.cmake`, label `golden`) compares a generated
+  artifact with a committed file: `DT_NEEDED` lists (`howdy/tests/golden/`,
+  `pam/tests/golden/needed.txt`), PAM exports, the compare seccomp listing
+  (`howdy/tests/compare/golden/`), the staged install tree, and the CTest inventory
+  (`tests/golden/`; superset, so tests may be added but not dropped or relabeled).
+- Never hand-edit a golden. Regenerate with `HOWDY_UPDATE_GOLDENS=1 ctest --preset debug -L golden`
+  and commit the diff with the change that caused it; the diff is the review surface.
+- `howdy_check_forbidden_closure()` (`cmake/howdy_link_closure.cmake`) fails configuration when a
+  forbidden target is in a link closure; extend its `FORBIDDEN` list instead of adding prose rules.
+
 ## Code and Layout
 
 - Use `snake_case` for filenames, `kebab-case` for CTest names, and follow `.clang-tidy` for C++
