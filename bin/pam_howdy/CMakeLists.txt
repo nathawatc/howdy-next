@@ -18,14 +18,14 @@ target_link_libraries(
 )
 target_link_options(pam_howdy PRIVATE "LINKER:--exclude-libs,ALL")
 set_target_properties(pam_howdy PROPERTIES PREFIX "" OUTPUT_NAME "pam_howdy")
-# PAM runs inside every authenticating process: keep vision, storage writers, the CLI, compare, and
-# their libraries out of it. Known gap: howdy_runtime_config_loader still carries runtime_paths
-# and the environment-override defaults (compiled out by pam_explicit_config_path) until they
-# move to their own targets.
+# PAM runs inside every authenticating process: keep vision, storage writers, the CLI, compare,
+# their libraries, and the environment-driven config path (runtime_paths, config_defaults) out of
+# it.
 string(
  CONCAT pam_forbidden_why
  "INV-PAM-ISO-001: pam_howdy never links vision, OpenCV, the model store writers or codec, "
- "yyjson, the CLI, libcurl, OpenSSL, compare, or model assets"
+ "yyjson, the CLI, libcurl, OpenSSL, compare, model assets, or the environment-driven "
+ "config path (runtime_paths, config_defaults)"
 )
 string(
  CONCAT pam_forbidden_fix
@@ -37,7 +37,7 @@ howdy_check_forbidden_closure(
  RULE PAM-FORBIDDEN
  INVARIANT "${pam_forbidden_why}"
  FIX "${pam_forbidden_fix}"
- DOCS "pam/AGENTS.md"
+ DOCS "src/pam/AGENTS.md"
  FORBIDDEN
   howdy_opencv PkgConfig::OPENCV5
   howdy_vision_core howdy_frame_processing howdy_preview_engine howdy_face_model
@@ -45,6 +45,7 @@ howdy_check_forbidden_closure(
   howdy_user_models howdy_user_model_codec PkgConfig::YYJSON
   howdy_cli howdy_cli_core howdy_command_catalog PkgConfig::LIBCURL PkgConfig::OPENSSL
   howdy_model_file
+  howdy_runtime_paths howdy_config_defaults
  FORBIDDEN_REGEX "^howdy_compare_" "_testing$"
 )
 howdy_install(

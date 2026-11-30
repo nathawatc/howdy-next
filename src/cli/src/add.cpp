@@ -5,6 +5,7 @@
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config.hpp"
 #include "config/runtime_config_loader.hpp"
+#include "config_defaults/runtime_config_defaults.hpp"
 #include "storage/user_model_status.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage/user_model_types.hpp"

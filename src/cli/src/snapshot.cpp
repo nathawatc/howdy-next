@@ -5,6 +5,7 @@
 #include "config/runtime_config.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config/runtime_paths.hpp"
+#include "config_defaults/runtime_config_defaults.hpp"
 #include "support/atomic_files.hpp"
 #include "support/capture_exposure.hpp"
 #include "vision/video_capture.hpp"

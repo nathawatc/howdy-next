@@ -35,6 +35,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | command_catalog | 1    | `src/command_catalog` |
 | compare         | 2    | `src/compare`         |
 | config          | 2    | `src/config`          |
+| config_defaults | 1    | `src/config_defaults` |
 | config_file     | 2    | `src/config_file`     |
 | docs            | 1    | `src/docs`            |
 | install_paths   | 2    | `src/install_paths`   |
@@ -74,6 +75,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | INV-DOCS-001 | Documentation targets and the PAM option catalog link no PAM library or libpam: the options docs render live in pam_catalog | docs | 1 | `configure:howdy_check_forbidden_closure`, `native-man-reference`, `native-howdy-docs` | enforced |
 | INV-PAM-ISO-001 | `pam_howdy` never links vision, OpenCV, the model store writers or codec, yyjson, the CLI, libcurl, OpenSSL, compare, or model assets | pam | 2 | `configure:howdy_check_forbidden_closure`, `pam-module-needed-libraries`, `native-howdy-link-closure` | enforced |
 | INV-PAM-ABI | The six `pam_sm_*` entry points keep Linux-PAM's fixed signatures and are the module's only exports | pam | 2 | `pam-module-exports`, `pam-abi-entrypoints` | enforced |
+| INV-PAM-CFG-001 | PAM loads the config only from its configured explicit path: config_defaults and runtime_paths (environment override resolution) are outside `pam_howdy`'s closure, and the config_defaults header refuses to compile under `HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY` | pam | 2 | `configure:howdy_check_forbidden_closure`, `native-pam-explicit-config-guard`, `pam-module-needed-libraries` | enforced |
 | INV-PAM-THREAD-001 | The caller thread owns every PAM API call; worker threads never call PAM | pam | 2 | `pam-prompt-coordinator`, `pam-prompt-coordinator-runtime` | enforced |
 | INV-PAM-CHILD-001 | Children are signalled and reaped through a spawn-time pidfd; ECHILD or ESRCH marks a child reaped elsewhere, and it is never touched again | pam | 2 | `pam-child-spawn`, `pam-process-wait`, `pam-compare-process-runtime` | enforced |
 | INV-SSH-WONTFIX | `abort_if_ssh` reads caller-controlled environment markers; it is a convenience, not a security boundary, and its bypass is a settled contract | pam | 2 | `pam-session-probe` | judgement |
@@ -99,8 +101,8 @@ reviewed through their artifacts (goldens, state, fault matrices).
 
 | Feature | User entry | Path through modules | Tests | Invariants |
 | --- | --- | --- | --- | --- |
-| FEAT-ADD | `howdy add` | bin, app, command_catalog, cli, vision, storage, config | `native-add-cli`, `native-enrollment-capture` | `INV-STO-001` |
-| FEAT-TEST | `howdy test` | bin, app, command_catalog, cli, vision | `native-test-cli`, `native-test-preview-session` | `UPS-001` |
+| FEAT-ADD | `howdy add` | bin, app, command_catalog, cli, vision, storage, config, config_defaults | `native-add-cli`, `native-enrollment-capture` | `INV-STO-001` |
+| FEAT-TEST | `howdy test` | bin, app, command_catalog, cli, vision, config_defaults | `native-test-cli`, `native-test-preview-session` | `UPS-001` |
 | FEAT-CONFIG | `howdy config`, `howdy set` | bin, app, command_catalog, cli, config | `native-config-cli`, `native-set-cli` | `INV-CFG-001` |
 | FEAT-VERSION | `howdy version` | bin, app, command_catalog, version | `native-howdy-version`, `native-version-metadata` | `INV-BIN-001` |
 | FEAT-DOCS | build: man pages and packaged config | tools, docs, pam_catalog, config | `native-howdy-docs`, `native-howdy-docs-generator`, `native-config-generator` | `INV-GOLDEN-001` |

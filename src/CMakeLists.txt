@@ -59,13 +59,20 @@ add_library(
  howdy_runtime_config_loader STATIC
  config/src/runtime_config_loader.cpp
  config/src/runtime_config_loader/internal.hpp
- config/src/runtime_config_loader/defaults.cpp
 )
 howdy_configure_native_target(howdy_runtime_config_loader)
 target_link_libraries(
  howdy_runtime_config_loader
  PUBLIC howdy_runtime_config
- PRIVATE howdy_config howdy_config_file howdy_runtime_paths PkgConfig::INIREADER
+ PRIVATE howdy_config howdy_config_file PkgConfig::INIREADER
+)
+
+# The default config path (runtime_paths: environment override, else the install path). Never in
+# PAM's closure, and its header refuses to compile under pam_explicit_config_path (INV-PAM-CFG-001).
+add_library(howdy_config_defaults STATIC config_defaults/src/runtime_config_defaults.cpp)
+howdy_configure_native_target(howdy_config_defaults)
+target_link_libraries(
+  howdy_config_defaults PUBLIC howdy_runtime_config_loader PRIVATE howdy_runtime_paths
 )
 
 add_library(howdy_model_file STATIC model_assets/src/model_file.cpp)
@@ -306,6 +313,7 @@ target_link_libraries(
   howdy_opencv
   howdy_config
   howdy_runtime_config_loader
+  howdy_config_defaults
   howdy_face_model
   howdy_user_models
   howdy_runtime_paths
@@ -336,15 +344,16 @@ if(BUILD_TESTING)
     )
   endfunction()
 
-  foreach(module IN ITEMS base command_catalog config_file app auth_helper compare config storage vision cli support)
+  foreach(module IN ITEMS base command_catalog config_file app auth_helper compare config
+                          storage vision cli support)
     add_subdirectory(${module}/tests)
   endforeach()
 endif()
 
 
 # app dispatches commands and cli implements them; only bin/howdy links both (INV-APP-001).
-string(CONCAT app_cli_why "INV-APP-001: app and cli never depend on each other; the command contract "
-                          "lives in command_catalog and bin/howdy composes them")
+string(CONCAT app_cli_why "INV-APP-001: app and cli never depend on each other; the command "
+                          "contract lives in command_catalog and bin/howdy composes them")
 howdy_check_forbidden_closure(
   howdy_cli RULE LAYER INVARIANT "${app_cli_why}" DOCS "docs/INVARIANTS.md (INV-APP-001)"
   FIX "move what cli needs from app into command_catalog" FORBIDDEN howdy_cli_core

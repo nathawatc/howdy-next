@@ -25,8 +25,10 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md).
 - The `Workaround` modes and the option catalog (`workaround=` values, defaults) live in
   `src/pam_catalog`, shared with the manual generator; the module keeps parsing and
   `ShouldAskForPassword`.
-- `pam_explicit_config_path` (`HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY`) ensures PAM never loads
-  config from environment overrides.
+- PAM loads the config only from its configured path (INV-PAM-CFG-001): `pam_howdy`'s closure
+  excludes `howdy_config_defaults` and `howdy_runtime_paths`, and `pam_explicit_config_path`
+  (`HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY`) makes `config_defaults/runtime_config_defaults.hpp`
+  fail to compile in any PAM target.
 - `pam_howdy` must not link vision, OpenCV, `howdy_user_models`/codec, yyjson, the CLI, libcurl,
   OpenSSL, compare, or model assets: `howdy_check_forbidden_closure(pam_howdy ...)` in
   `bin/pam_howdy/CMakeLists.txt` fails configuration, and `pam-module-needed-libraries` and

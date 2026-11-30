@@ -54,6 +54,16 @@ if(NOT CMAKE_CROSSCOMPILING)
 endif()
 
 if(NOT CMAKE_CROSSCOMPILING)
+  string(JOIN "|" howdy_guard_include_dirs ${HOWDY_LEGACY_INCLUDE_DIRS}
+              "${HOWDY_GENERATED_INSTALL_PATHS_DIR}")
+  add_test(
+    NAME native-pam-explicit-config-guard
+    COMMAND
+      "${CMAKE_COMMAND}" "-DCOMPILER=${CMAKE_CXX_COMPILER}"
+      "-DINCLUDE_DIRS=${howdy_guard_include_dirs}"
+      "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/explicit-config-guard-test"
+      -P "${PROJECT_SOURCE_DIR}/tests/cmake/explicit_config_guard_test.cmake"
+  )
   add_test(
     NAME native-howdy-golden-check
     COMMAND

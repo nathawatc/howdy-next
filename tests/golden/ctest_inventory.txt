@@ -83,6 +83,7 @@ native-list-cli
 native-man-reference
 native-model-file
 native-model-provenance
+native-pam-explicit-config-guard
 native-passwd-lookup
 native-preview-engine
 native-privilege-drop

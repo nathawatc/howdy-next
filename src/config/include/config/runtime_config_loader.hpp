@@ -39,8 +39,5 @@ namespace howdy::native {
 	[[nodiscard]] auto LoadRuntimeConfigFromFd(int                          config_fd,
 	                                           const std::filesystem::path &display_path,
 	                                           uid_t owner_uid) -> RuntimeConfigLoadResult;
-#ifndef HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY
-	[[nodiscard]] auto LoadRuntimeConfig() -> RuntimeConfigLoadResult;
-#endif
 
 }  // namespace howdy::native
