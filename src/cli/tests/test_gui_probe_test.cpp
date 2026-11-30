@@ -1,5 +1,5 @@
-#include "cli/test/gui_probe.hpp"
 #include "support/invoking_user.hpp"
+#include "test/gui_probe.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>

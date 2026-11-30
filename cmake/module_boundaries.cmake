@@ -19,6 +19,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/repository_scan.cmake")
 file(REAL_PATH "${SOURCE_DIR}" root)
 
 set(findings 0)
+# Rules that report without failing until the module restructure makes them enforceable.
+set(reports 0)
 set(registry_docs "docs/INVARIANTS.md")
 set(config_dir "tests/cmake")
 set(allowlist_path "${config_dir}/lint_suppressions.txt")
@@ -155,9 +157,29 @@ foreach(path IN LISTS files)
   else()
     continue()
   endif()
+  if(path MATCHES "^src/[^/]+/include/.*(internal\\.hpp|test_hooks|_testing|_test\\.hpp)")
+    docs_for(INV-MOD-001 docs)
+    howdy_scan_report(
+      reports PUB-INTERNAL "${path}:1" "internal or test seam in a public include directory"
+      "INV-MOD-001: a module's include/ holds only its public interface"
+      "move it to src/<module>/src (private) or src/<module>/testing/include (test seam)"
+      "${docs}")
+  endif()
   howdy_scan_read("${root}/${path}" text)
 
   if(kind STREQUAL "prod" OR kind STREQUAL "test")
+    # INC-RELATIVE (report-only): reaching another directory by a relative include.
+    howdy_scan_lines("${text}" "#[ \t]*include[ \t]+\"\\.\\./" relative_hits)
+    foreach(hit IN LISTS relative_hits)
+      string(REGEX REPLACE "^([0-9]+):.*$" "\\1" line_number "${hit}")
+      docs_for(INV-MOD-001 docs)
+      howdy_scan_report(
+        reports INC-RELATIVE "${path}:${line_number}" "relative include out of its directory"
+        "INV-MOD-001: modules reach each other only through include directories"
+        "include the header through its module's include/ or the module's private src/"
+        "${docs}")
+    endforeach()
+
     # SUP-BARE, SUP-PROD, SUP-TEST
     if(text MATCHES "${nolint}")
       howdy_scan_lines("${text}" "${nolint}" hits)
@@ -423,6 +445,9 @@ foreach(tidy_file IN LISTS tidy_files)
   endif()
 endforeach()
 
+if(reports GREATER 0)
+  message(NOTICE "module_boundaries: ${reports} report-only finding(s), not yet enforced")
+endif()
 if(findings GREATER 0)
   message(NOTICE "module_boundaries: ${findings} finding(s)")
   cmake_language(EXIT 1)

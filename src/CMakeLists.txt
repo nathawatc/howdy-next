@@ -102,20 +102,6 @@ target_link_libraries(
  PRIVATE howdy_frame_processing
 )
 
-add_library(
- howdy_test_preview
- STATIC
- cli/src/test/preview_session.cpp
- cli/src/test/preview_renderer.cpp
-)
-howdy_configure_native_target(howdy_test_preview)
-target_link_libraries(
- howdy_test_preview
- PUBLIC howdy_preview_engine
- PRIVATE
-  howdy_frame_processing
-  howdy_vision_core
-)
 
 add_library(howdy_user_model_codec STATIC
  storage/src/user_model_codec.cpp
@@ -318,6 +304,8 @@ add_library(
  cli/src/snapshot/workflow.cpp
  cli/src/test.cpp
  cli/src/test/gui_probe.cpp
+ cli/src/test/preview_renderer.cpp
+ cli/src/test/preview_session.cpp
  cli/src/test/workflow.cpp
 )
 howdy_configure_native_target(howdy_cli)
@@ -333,7 +321,7 @@ target_link_libraries(
   howdy_face_model
   howdy_user_models
   howdy_runtime_paths
-  howdy_test_preview
+  howdy_vision_core
   howdy_preview_engine
   howdy_frame_processing
   PkgConfig::OPENSSL

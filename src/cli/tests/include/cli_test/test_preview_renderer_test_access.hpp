@@ -1,8 +1,8 @@
 #pragma once
 
-#include "cli/test/preview_renderer.hpp"
 #include "config/runtime_config.hpp"
 #include "storage/user_model_types.hpp"
+#include "test/preview_renderer.hpp"
 
 #include <vector>
 

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "cli/test/internal.hpp"
 #include "config/runtime_config.hpp"
+#include "test/internal.hpp"
 #include "vision/preview_engine.hpp"
 
 #include <chrono>

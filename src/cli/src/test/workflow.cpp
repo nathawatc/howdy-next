@@ -1,10 +1,10 @@
 #include "base/capture_device_path_syntax.hpp"
-#include "cli/test/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "storage/user_model_status.hpp"
 #include "support/invoking_user_env.hpp"
+#include "test/internal.hpp"
 #include "vision/video_capture.hpp"
 
 #include <iostream>
