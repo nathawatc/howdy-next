@@ -2,7 +2,7 @@
 #include "cli/config/internal.hpp"
 #include "cli_test/config_cli_test_support.hpp"
 #include "config/config_limits.hpp"
-#include "config/test_hooks.hpp"
+#include "config_file_testing/open_hooks.hpp"
 #include "support/file_security/validation_root.hpp"
 #include "support/invoking_user.hpp"
 #include "test_support.hpp"
@@ -894,8 +894,8 @@ namespace howdy::test::config_cli {
 
 			ok &= Expect(write_secure_config(), "write edit identity source config");
 			{
-				bool                                                replacement_ok = false;
-				const howdy::native::config_test_hooks::ScopedHooks hooks([&] -> void {
+				bool                                                  replacement_ok = false;
+				const howdy::native::config_file_testing::ScopedHooks hooks([&] -> void {
 					replacement_ok = replace_with_symlink();
 				});
 
@@ -913,8 +913,8 @@ namespace howdy::test::config_cli {
 
 			ok &= Expect(write_secure_config(), "restore edit identity source config");
 			{
-				bool                                                replacement_ok = false;
-				const howdy::native::config_test_hooks::ScopedHooks hooks([&] -> void {
+				bool                                                  replacement_ok = false;
+				const howdy::native::config_file_testing::ScopedHooks hooks([&] -> void {
 					replacement_ok = replace_with_symlink();
 				});
 
@@ -929,8 +929,8 @@ namespace howdy::test::config_cli {
 			// Another writer renames a new config over the one just opened.
 			ok &= Expect(write_secure_config(), "restore config before a concurrent write");
 			{
-				bool                                                replaced = false;
-				const howdy::native::config_test_hooks::ScopedHooks hooks([&] -> void {
+				bool                                                  replaced = false;
+				const howdy::native::config_file_testing::ScopedHooks hooks([&] -> void {
 					if (!std::exchange(replaced, true)) {
 						const auto next = temp_root / "next.ini";
 						ok &= Expect(WriteFile(next, kIntegrationOriginalContent) &&

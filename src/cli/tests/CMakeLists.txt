@@ -13,7 +13,7 @@ howdy_add_native_test(
  config_cli_integration_test.cpp
 )
 target_link_options(howdy_config_cli_test PRIVATE "LINKER:--wrap=initgroups")
-target_link_libraries(howdy_config_cli_test PRIVATE howdy_cli)
+target_link_libraries(howdy_config_cli_test PRIVATE howdy_cli howdy_config_file_testing)
 
 howdy_add_native_test(
  howdy_disable_cli_test

@@ -1,6 +1,19 @@
 install(SCRIPT "${PROJECT_BINARY_DIR}/cmake_install_prefix_guard.cmake")
 install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 
+# The one secure open for reading the config (secure_config_open.hpp). Its test seam, the hook
+# between open and check, is exposed only through howdy_config_file_testing.
+add_library(howdy_config_file STATIC config_file/src/secure_config_open.cpp)
+howdy_configure_native_target(howdy_config_file)
+target_include_directories(
+  howdy_config_file PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/config_file/testing/include"
+)
+add_library(howdy_config_file_testing INTERFACE)
+target_include_directories(
+  howdy_config_file_testing INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/config_file/testing/include"
+)
+target_link_libraries(howdy_config_file_testing INTERFACE howdy_config_file)
+
 add_library(howdy_config_schema STATIC
  config/src/config_schema.cpp
  config/src/config_schema/internal.hpp
@@ -31,6 +44,7 @@ add_library(
 howdy_configure_native_target(howdy_config)
 target_link_libraries(
  howdy_config
+ PUBLIC howdy_config_file
  PRIVATE
   howdy_config_schema
   PkgConfig::INIREADER
@@ -51,7 +65,7 @@ howdy_configure_native_target(howdy_runtime_config_loader)
 target_link_libraries(
  howdy_runtime_config_loader
  PUBLIC howdy_runtime_config
- PRIVATE howdy_config howdy_runtime_paths PkgConfig::INIREADER
+ PRIVATE howdy_config howdy_config_file howdy_runtime_paths PkgConfig::INIREADER
 )
 
 add_library(howdy_model_file STATIC model_assets/src/model_file.cpp)
@@ -229,6 +243,7 @@ howdy_configure_native_target(howdy_runtime_descriptors)
 target_link_libraries(
  howdy_runtime_descriptors
  PUBLIC howdy_runtime_descriptor_message howdy_user_model_readiness
+ PRIVATE howdy_config_file
 )
 
 add_library(howdy_auth_helper_core STATIC auth_helper/src/command.cpp)
@@ -321,7 +336,7 @@ if(BUILD_TESTING)
     )
   endfunction()
 
-  foreach(module IN ITEMS base command_catalog app auth_helper compare config storage vision cli support)
+  foreach(module IN ITEMS base command_catalog config_file app auth_helper compare config storage vision cli support)
     add_subdirectory(${module}/tests)
   endforeach()
 endif()

@@ -1,8 +1,8 @@
 #include "config/config_limits.hpp"
-#include "config/config_utils.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config/runtime_paths.hpp"
-#include "config/test_hooks.hpp"
+#include "config_file/secure_config_open.hpp"
+#include "config_file_testing/open_hooks.hpp"
 #include "support/file_security.hpp"
 #include "test_support.hpp"
 
@@ -205,7 +205,7 @@ namespace {
 			                                          : howdy::native::kMaxConfigReopens;
 			bool       hook_ok      = true;
 			const auto load_result  = [&] -> howdy::native::RuntimeConfigLoadResult {
-				const howdy::native::config_test_hooks::ScopedHooks hooks([&] -> void {
+				const howdy::native::config_file_testing::ScopedHooks hooks([&] -> void {
 					++open_calls;
 					if (open_calls <= replacements) {
 						hook_ok &= WriteSecureConfig(staging_path, "[video]\ntimeout = 11\n") &&
@@ -317,7 +317,7 @@ auto main() -> int {
 		bool       replacement_ok   = false;
 		const auto backup_invariant = temp_root / "invariant-backup.ini";
 		{
-			const howdy::native::config_test_hooks::ScopedHooks hooks([&] -> void {
+			const howdy::native::config_file_testing::ScopedHooks hooks([&] -> void {
 				replacement_ok = rename(invariant_path.c_str(), backup_invariant.c_str()) == 0 &&
 				                 symlink("/dev/null", invariant_path.c_str()) == 0;
 			});
@@ -344,7 +344,7 @@ auto main() -> int {
 
 		bool insecure_replacement_ok = false;
 		{
-			const howdy::native::config_test_hooks::ScopedHooks hooks([&] -> void {
+			const howdy::native::config_file_testing::ScopedHooks hooks([&] -> void {
 				insecure_replacement_ok =
 				    rename(invariant_path.c_str(), backup_invariant.c_str()) == 0 &&
 				    WriteFile(invariant_path, "[core]\ndisabled = false\n") &&
@@ -369,7 +369,7 @@ auto main() -> int {
 		                 WriteSecureConfig(next_path, "[video]\ntimeout = 9\n") &&
 		                 chmod(next_path.c_str(), replacement_secure ? 0644 : 0666) == 0,
 		             "write config to be replaced while it is read");
-		const howdy::native::config_test_hooks::ScopedHooks hooks([&] -> void {
+		const howdy::native::config_file_testing::ScopedHooks hooks([&] -> void {
 			(void)rename(next_path.c_str(), replaced_path.c_str());
 		});
 

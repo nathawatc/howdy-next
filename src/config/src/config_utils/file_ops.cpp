@@ -1,5 +1,6 @@
 #include "config/config_limits.hpp"
 #include "config/config_utils.hpp"
+#include "config_file/secure_config_open.hpp"
 #include "config_reader/internal.hpp"
 #include "config_validation/internal.hpp"
 #include "internal.hpp"

@@ -93,7 +93,7 @@ howdy_add_native_test(
 )
 target_link_libraries(
  howdy_runtime_config_load_test
- PRIVATE howdy_runtime_config_loader howdy_runtime_paths
+ PRIVATE howdy_runtime_config_loader howdy_runtime_paths howdy_config_file_testing
 )
 
 howdy_add_native_test(

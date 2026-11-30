@@ -16,4 +16,4 @@ howdy_add_native_test(
  auth_helper_diagnostics_test.cpp
  auth_helper_descriptors_test.cpp
 )
-target_link_libraries(howdy_auth_helper_test PRIVATE howdy_auth_helper_core)
+target_link_libraries(howdy_auth_helper_test PRIVATE howdy_auth_helper_core howdy_config_file_testing)

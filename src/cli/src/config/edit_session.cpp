@@ -3,6 +3,7 @@
 #include "config/config_limits.hpp"
 #include "config/config_utils.hpp"
 #include "config/runtime_paths.hpp"
+#include "config_file/secure_config_open.hpp"
 #include "internal.hpp"
 #include "support/error_message.hpp"
 #include "support/fd_io.hpp"

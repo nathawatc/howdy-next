@@ -1,6 +1,7 @@
 #include "auth_helper/runtime_descriptors.hpp"
 #include "auth_helper_test/auth_helper_test_groups.hpp"
-#include "config/config_utils.hpp"
+#include "config_file/secure_config_open.hpp"
+#include "config_file_testing/open_hooks.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "storage/user_model_store.hpp"
 #include "support/bit_flags.hpp"
@@ -105,22 +106,21 @@ namespace {
 			    .remaining_replacements = test_case.replacements,
 			    .replacement_insecure   = test_case.replacement_insecure,
 			};
-			auto retry_sources                      = sources;
-			retry_sources.config                    = retry_config;
-			retry_sources.after_config_open_context = &hook_state;
-			retry_sources.after_config_open         = [](void *raw_context) -> void {
-				auto &state = *static_cast<ReopenHookState *>(raw_context);
-				++state.attempts;
-				if (state.remaining_replacements <= 0) {
+			auto retry_sources   = sources;
+			retry_sources.config = retry_config;
+			const howdy::native::config_file_testing::ScopedHooks hooks([&hook_state] -> void {
+				++hook_state.attempts;
+				if (hook_state.remaining_replacements <= 0) {
 					return;
 				}
-				--state.remaining_replacements;
-				const mode_t mode = state.replacement_insecure ? 0666 : 0644;
-				state.hook_ok &=
-				    WriteFile(state.staging_path, "[core]\ndisabled = false\n") &&
-				    chmod(state.staging_path.c_str(), mode) == 0 &&
-				    std::rename(state.staging_path.c_str(), state.config_path.c_str()) == 0;
-			};
+				--hook_state.remaining_replacements;
+				const mode_t mode = hook_state.replacement_insecure ? 0666 : 0644;
+				hook_state.hook_ok &=
+				    WriteFile(hook_state.staging_path, "[core]\ndisabled = false\n") &&
+				    chmod(hook_state.staging_path.c_str(), mode) == 0 &&
+				    std::rename(hook_state.staging_path.c_str(), hook_state.config_path.c_str()) ==
+				        0;
+			});
 
 			const auto opened = OpenRuntimeDescriptors("alice", retry_sources);
 			ok &= Expect(hook_state.hook_ok,

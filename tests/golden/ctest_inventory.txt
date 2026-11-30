@@ -30,6 +30,7 @@ native-compare-trailing-help
 native-compare-unknown-arg
 native-config-cli
 native-config-cross-compilation
+native-config-entry-points
 native-config-generator
 native-config-key-file-fuzz-replay
 native-config-reader

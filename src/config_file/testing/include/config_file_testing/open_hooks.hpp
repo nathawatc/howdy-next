@@ -2,7 +2,10 @@
 
 #include <functional>
 
-namespace howdy::native::config_test_hooks {
+namespace howdy::native::config_file_testing {
+
+	// Runs between opening the config and checking it, in OpenSecureConfigForRead only, so tests
+	// can replace the file in that window. Link howdy_config_file_testing to use it.
 
 	using AfterOpenBeforeRead = std::function<void()>;
 
@@ -21,4 +24,4 @@ namespace howdy::native::config_test_hooks {
 		AfterOpenBeforeRead previous_;
 	};
 
-}  // namespace howdy::native::config_test_hooks
+}  // namespace howdy::native::config_file_testing

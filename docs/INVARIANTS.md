@@ -35,6 +35,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | command_catalog | 1    | `src/command_catalog` |
 | compare         | 2    | `src/compare`         |
 | config          | 2    | `src/config`          |
+| config_file     | 2    | `src/config_file`     |
 | docs            | 1    | `src/docs`            |
 | install_paths   | 2    | `src/install_paths`   |
 | model_assets    | 2    | `src/model_assets`    |
@@ -85,6 +86,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | INV-CAP-001 | A capture device setting is parsed once for spelling (`CaptureDevicePathSyntax`: none, `/dev/video*`, one `/dev/v4l/by-{path,id}` entry, no NUL, no normalization) and verified once against the filesystem (`VerifyCaptureDevice`); config_schema and docs see only the syntax | base | 1 | `native-capture-device-path-syntax`, `native-capture-device-path`, `native-config-reader` | enforced |
 | INV-SUP-002 | Staged files commit through fsync and atomic rename; a failed post-rename sync is reported as possibly committed | support | 2 | `native-atomic-files`, `native-atomic-files-fallback` | enforced |
 | INV-CFG-001 | Config reads and writes check ownership and mode, and fail closed on any violation | config | 2 | `native-config-utils`, `native-runtime-config-load` | enforced |
+| INV-CFG-002 | Every config reader (runtime loader, CLI editor, the helper's and root PAM's descriptor opener) opens through `OpenSecureConfigForRead`: O_NOFOLLOW open, checks through the descriptor, bounded reopen after a replace; its test hook is reachable only by linking `howdy_config_file_testing` | config_file | 2 | `native-config-entry-points`, `native-auth-helper`, `native-runtime-config-load` | enforced |
 | INV-STO-001 | Model store transactions keep lock ordering and staged-file semantics, and report an uncertain commit as such | storage | 2 | `native-user-models` | enforced |
 | INV-BIN-001 | The installed binaries' linked libraries change only through reviewed goldens | bin | 2 | `native-howdy-needed-libraries`, `native-howdy-compare-needed-libraries`, `native-howdy-auth-helper-needed-libraries` | enforced |
 | UPS-001 | OpenCV 5.0.0 through 5.1.0 log a false-positive DNN target warning; Howdy filters exactly that record | vision | 1 | `native-face-model` | enforced |

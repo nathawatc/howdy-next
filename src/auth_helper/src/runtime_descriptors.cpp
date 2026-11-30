@@ -1,16 +1,13 @@
 #include "auth_helper/runtime_descriptors.hpp"
 
-#include "config/config_utils.hpp"
+#include "config_file/secure_config_open.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "storage/user_model_store.hpp"
 #include "support/error_message.hpp"
 #include "support/scoped_fd.hpp"
 
-#include <cerrno>
 #include <string>
 #include <utility>
-
-#include <fcntl.h>
 
 namespace howdy::native::auth_helper {
 
@@ -18,40 +15,25 @@ namespace howdy::native::auth_helper {
 
 		using runtime_descriptor_message::ModelState;
 
-		constexpr int kOpenFlags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
-
 		auto OpenConfig(const RuntimeDescriptorSources &sources, OpenedRuntimeDescriptors *opened)
 		    -> bool {
-			for (int attempt = 0;; ++attempt) {
-				howdy::native::ScopedFd config(open(sources.config.c_str(), kOpenFlags));
-				if (!config.Valid()) {
-					const int error_number = errno;
-					opened->error_message =
-					    "Failed to open Config file: " + sources.config.string() + " (" +
-					    SystemErrorMessage(error_number) + ")" +
-					    ConfigAccessErrorHint(error_number);
-					return false;
-				}
-				if (sources.after_config_open != nullptr) {
-					sources.after_config_open(sources.after_config_open_context);
-				}
-				// The ancestors are checked after the open, so they vouch for the file it names.
-				auto security =
-				    CheckSecureConfigFd(config.Get(), sources.config, sources.config_owner_uid,
-					                    sources.config_validation_root);
-				if (security.ok) {
-					opened->config = std::move(config);
-					return true;
-				}
-				// Bounded: each look follows a write that replaced the config. PAM re-checks the fd
-				// it receives, so a replace after this check still fails that login closed: the
-				// retry narrows the window, it does not close it.
-				if (attempt >= howdy::native::kMaxConfigReopens ||
-				    !ConfigFdWasReplaced(config.Get())) {
-					opened->error_message = std::move(security.error_message);
-					return false;
-				}
+			// The same open as every config reader. PAM re-checks the fd it receives, so a replace
+			// after this check still fails that login closed: the reopens narrow the window, they
+			// do not close it.
+			auto config = OpenSecureConfigForRead(sources.config, sources.config_owner_uid,
+			                                      sources.config_validation_root);
+			if (!config.fd.Valid()) {
+				opened->error_message = "Failed to open Config file: " + sources.config.string() +
+				                        " (" + SystemErrorMessage(config.open_error) + ")" +
+				                        ConfigAccessErrorHint(config.open_error);
+				return false;
 			}
+			if (!config.security.ok) {
+				opened->error_message = std::move(config.security.error_message);
+				return false;
+			}
+			opened->config = std::move(config.fd);
+			return true;
 		}
 
 		void OpenModel(const std::string &user, const RuntimeDescriptorSources &sources,
