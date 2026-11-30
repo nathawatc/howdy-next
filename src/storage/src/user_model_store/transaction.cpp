@@ -3,8 +3,8 @@
 #include "storage/user_model_limits.hpp"
 #include "storage/user_model_status.hpp"
 #include "storage/user_model_store.hpp"
-#include "storage/user_model_store/test_hooks.hpp"
 #include "storage/user_model_types.hpp"
+#include "storage_testing/user_model_store_faults.hpp"
 #include "support/atomic_files.hpp"
 #include "support/bit_flags.hpp"
 #include "support/eintr.hpp"
@@ -106,8 +106,8 @@ namespace howdy::native::user_model_store_internal {
 			return AtomicRename(paths, mode);
 		}
 
-		auto SyncModelsDirectory(const std::filesystem::path              &path,
-		                         const user_model_store_test_hooks::Hooks &hooks) -> bool {
+		auto SyncModelsDirectory(const std::filesystem::path           &path,
+		                         const user_model_store_testing::Hooks &hooks) -> bool {
 			return !hooks.fail_parent_sync && SyncParentDirectory(path);
 		}
 
@@ -137,7 +137,7 @@ namespace howdy::native::user_model_store_internal {
 		// Links a first model in with RENAME_NOREPLACE through InstallStagedFile, with the
 		// store's hooks standing in for the rename and the parent sync.
 		auto CommitFirstModel(StagedFile &staged, const std::filesystem::path &path,
-		                      const user_model_store_test_hooks::Hooks &hooks)
+		                      const user_model_store_testing::Hooks &hooks)
 		    -> AtomicFileCommitResult {
 			return InstallStagedFile(
 			    staged, path,
@@ -153,7 +153,7 @@ namespace howdy::native::user_model_store_internal {
 		// A failure leaves the staged file to the caller's StagedFile, which removes it before the
 		// namespace lock is released, except when the state is uncertain: then it stays on disk.
 		auto ExchangeStagedModel(StagedFile &staged, const std::filesystem::path &path,
-		                         int opened_fd, const user_model_store_test_hooks::Hooks &hooks)
+		                         int opened_fd, const user_model_store_testing::Hooks &hooks)
 		    -> AtomicFileCommitResult {
 			const auto exchange_result =
 			    RenameUnlessInjected({.from = staged.Path(), .to = path},
@@ -200,7 +200,7 @@ namespace howdy::native::user_model_store_internal {
 		// RENAME_NOREPLACE, which refuses a path another actor has filled since the open.
 		auto WriteModelsAtomically(const std::filesystem::path      &path,
 		                           const user_model_codec::Document &document, int opened_fd,
-		                           const user_model_store_test_hooks::Hooks &hooks)
+		                           const user_model_store_testing::Hooks &hooks)
 		    -> AtomicFileCommitResult {
 			const bool creating   = opened_fd < 0;
 			const auto serialized = user_model_codec::SerializeDocument(document);
@@ -253,9 +253,8 @@ namespace howdy::native::user_model_store_internal {
 		// are done; the state is uncertain when either fails, since the move aside is the
 		// commit and may be what reaches the disk.
 		auto MoveAsideBack(const std::filesystem::path &aside, const std::filesystem::path &path,
-		                   AtomicFileCommitResult                    result,
-		                   const user_model_store_test_hooks::Hooks &hooks)
-		    -> AtomicFileCommitResult {
+		                   AtomicFileCommitResult                 result,
+		                   const user_model_store_testing::Hooks &hooks) -> AtomicFileCommitResult {
 			if (AtomicRename({.from = aside, .to = path}, AtomicRenameMode::kNoReplace) !=
 			        AtomicRenameResult::kSuccess ||
 			    !SyncModelsDirectory(path, hooks)) {
@@ -270,7 +269,7 @@ namespace howdy::native::user_model_store_internal {
 		// exchange's own check does for an update. The move aside is the commit; a crash after
 		// it leaves only a staged-prefix file that the next write removes.
 		auto RemoveOpenedFile(const std::filesystem::path &path, int fd,
-		                      const user_model_store_test_hooks::Hooks &hooks)
+		                      const user_model_store_testing::Hooks &hooks)
 		    -> AtomicFileCommitResult {
 			if (fd < 0) {
 				return AtomicFileCommitResult::kNotCommitted;
@@ -521,7 +520,7 @@ namespace howdy::native::user_model_store_internal {
 		class UserModelStoreTransaction {
 		public:
 			UserModelStoreTransaction(std::filesystem::path path, ScopedFileLock namespace_lock,
-			                          ScopedFd file, user_model_store_test_hooks::Hooks hooks)
+			                          ScopedFd file, user_model_store_testing::Hooks hooks)
 			    : path_(std::move(path))
 			    , namespace_lock_(std::move(namespace_lock))
 			    , file_(std::move(file))
@@ -557,8 +556,8 @@ namespace howdy::native::user_model_store_internal {
 			// model existed and a first one is to be linked in. Not locked: the root-only
 			// namespace lock serializes writers, and a user holding a descriptor to the file from
 			// the auth helper could otherwise stall them with flock.
-			ScopedFd                           file_;
-			user_model_store_test_hooks::Hooks hooks_;
+			ScopedFd                        file_;
+			user_model_store_testing::Hooks hooks_;
 		};
 
 		auto IsMissingModelStatus(UserModelStatus status) -> bool {

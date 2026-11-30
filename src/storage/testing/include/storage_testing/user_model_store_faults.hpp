@@ -1,10 +1,13 @@
 #pragma once
 
+#include "storage/user_model_location.hpp"
+#include "storage/user_model_store.hpp"
+
 #include <filesystem>
 #include <functional>
 #include <optional>
 
-namespace howdy::native::user_model_store_test_hooks {
+namespace howdy::native::user_model_store_testing {
 
 	struct Hooks {
 		// Runs after the read-only path walk succeeds and before LoadDocument/InspectFile open().
@@ -30,4 +33,8 @@ namespace howdy::native::user_model_store_test_hooks {
 		std::optional<int> create_errno;
 	};
 
-}  // namespace howdy::native::user_model_store_test_hooks
+	// A store at `location` that runs `hooks` at its fault points. Link howdy_storage_testing.
+	[[nodiscard]] auto MakeUserModelStoreWithFaults(UserModelLocation location, Hooks hooks)
+	    -> UserModelStore;
+
+}  // namespace howdy::native::user_model_store_testing

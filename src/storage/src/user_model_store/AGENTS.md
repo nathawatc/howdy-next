@@ -9,8 +9,9 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Related:
   storage library root PAM links (through `howdy_runtime_descriptors`). Keep
   `user_model_store/internal.hpp`, the codec, writers, and test-hook consumers out of
   `readiness.cpp`.
-- Keep `include/storage/user_model_store/test_hooks.hpp` in production includes so
-  `UserModelStoreConfig` accepts deterministic fault-injection hooks (no-ops in production).
+- Fault-injection hooks live in `storage/testing/` (`storage_testing/user_model_store_faults.hpp`).
+  The private `UserModelStoreConfig` (`store_config.hpp`) embeds them, empty except in stores built
+  by `MakeUserModelStoreWithFaults`, which only tests link (`howdy_storage_testing`, INV-STO-002).
 - `transaction.cpp` owns the cohesive `Mutate` boundary (namespace lock -> secure open ->
   revalidation/identity check -> decide -> staged commit/exchange or move-aside removal ->
   rollback/cleanup -> durability); keep it in one auditable unit rather than splitting for LOC.
@@ -18,8 +19,10 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Related:
 
 ## Invariants
 
-- Configure `UserModelStore` at construction with `{models_dir, owner_uid, validation_root, hooks}`
-  (`owner_uid = 0` in production via `UserModelStore::Production()`, `geteuid()` in tests). Keep
+- Configure `UserModelStore` at construction with a `UserModelLocation`
+  `{models_dir, owner_uid, validation_root}` (`owner_uid = 0` in production via
+  `UserModelStore::Production()`, `geteuid()` in tests). The runtime descriptor opener takes a
+  location and calls `OpenUserModelDescriptor`, never a store. Keep
   owner UID explicit with no skip mode or global hook state; keep `Production()` env overrides out
   of PAM.
 - Classify writer path-walk failures identically to `CheckReadiness`: security policy violations

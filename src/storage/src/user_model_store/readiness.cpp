@@ -1,4 +1,5 @@
 #include "readiness/internal.hpp"
+#include "storage/user_model_location.hpp"
 #include "storage/user_model_path.hpp"
 #include "storage/user_model_status.hpp"
 #include "storage/user_model_store.hpp"
@@ -11,6 +12,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -203,12 +205,22 @@ namespace howdy::native::user_model_store_internal {
 // the writers, so root PAM links only this unit (see src/storage/user_model_store/AGENTS.md).
 namespace howdy::native {
 
-	UserModelStore::UserModelStore(UserModelStoreConfig config)
+	UserModelStore::UserModelStore(UserModelLocation location)
+	    : config_(std::make_shared<const UserModelStoreConfig>(
+	          UserModelStoreConfig{std::move(location), {}})) {}
+
+	UserModelStore::UserModelStore(std::shared_ptr<const UserModelStoreConfig> config)
 	    : config_(std::move(config)) {}
 
 	auto UserModelStore::OpenRuntimeDescriptor(const std::string &user) const
 	    -> UserModelDescriptorResult {
-		return user_model_store_internal::OpenRuntimeDescriptorImpl(config_, user);
+		return user_model_store_internal::OpenRuntimeDescriptorImpl(*config_, user);
+	}
+
+	auto OpenUserModelDescriptor(const UserModelLocation &location, const std::string &user)
+	    -> UserModelDescriptorResult {
+		return user_model_store_internal::OpenRuntimeDescriptorImpl(
+		    UserModelStoreConfig{location, {}}, user);
 	}
 
 }  // namespace howdy::native

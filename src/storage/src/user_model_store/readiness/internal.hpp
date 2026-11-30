@@ -1,5 +1,7 @@
 #pragma once
 
+#include "user_model_store/store_config.hpp"
+
 // Readiness contracts, implemented by readiness.cpp. No codec or writer contracts belong here:
 // readiness.cpp includes no private store header but this one, and builds into the library root
 // PAM links.

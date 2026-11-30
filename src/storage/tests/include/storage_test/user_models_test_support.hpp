@@ -2,6 +2,7 @@
 
 #include "storage/user_model_store.hpp"
 #include "storage/user_model_types.hpp"
+#include "storage_testing/user_model_store_faults.hpp"
 #include "test_support.hpp"
 
 #include <cstdio>
@@ -334,31 +335,29 @@ namespace howdy::test::user_models {
 
 	inline auto MakeTestStoreConfig(const std::filesystem::path &models_dir,
 	                                const std::filesystem::path &validation_root,
-	                                uid_t                        owner_uid = geteuid(),
-	                                howdy::native::user_model_store_test_hooks::Hooks hooks = {})
-	    -> howdy::native::UserModelStoreConfig {
+	                                uid_t                        owner_uid = geteuid())
+	    -> howdy::native::UserModelLocation {
 		return {
 		    .models_dir      = models_dir,
 		    .owner_uid       = owner_uid,
 		    .validation_root = {.path = validation_root},
-		    .hooks           = std::move(hooks),
 		};
 	}
 
-	inline auto MakeTestStore(const std::filesystem::path &models_dir,
-	                          const std::filesystem::path &validation_root,
-	                          uid_t                        owner_uid                  = geteuid(),
-	                          howdy::native::user_model_store_test_hooks::Hooks hooks = {})
+	inline auto WithTestHooks(howdy::native::UserModelLocation               location,
+	                          howdy::native::user_model_store_testing::Hooks hooks)
 	    -> howdy::native::UserModelStore {
-		return howdy::native::UserModelStore(
-		    MakeTestStoreConfig(models_dir, validation_root, owner_uid, std::move(hooks)));
+		return howdy::native::user_model_store_testing::MakeUserModelStoreWithFaults(
+		    std::move(location), std::move(hooks));
 	}
 
-	inline auto WithTestHooks(howdy::native::UserModelStoreConfig               config,
-	                          howdy::native::user_model_store_test_hooks::Hooks hooks)
+	inline auto MakeTestStore(const std::filesystem::path                   &models_dir,
+	                          const std::filesystem::path                   &validation_root,
+	                          uid_t                                          owner_uid = geteuid(),
+	                          howdy::native::user_model_store_testing::Hooks hooks     = {})
 	    -> howdy::native::UserModelStore {
-		config.hooks = std::move(hooks);
-		return howdy::native::UserModelStore(std::move(config));
+		return WithTestHooks(MakeTestStoreConfig(models_dir, validation_root, owner_uid),
+		                     std::move(hooks));
 	}
 
 	inline auto RequireSnapshot(const howdy::native::UserModelStore &store, const std::string &user)

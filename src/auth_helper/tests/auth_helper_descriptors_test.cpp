@@ -3,7 +3,7 @@
 #include "config_file/secure_config_open.hpp"
 #include "config_file_testing/open_hooks.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
-#include "storage/user_model_store.hpp"
+#include "storage/user_model_location.hpp"
 #include "support/bit_flags.hpp"
 #include "test_support.hpp"
 
@@ -159,7 +159,7 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 
 	const RuntimeDescriptorSources sources{
 	    .config                 = config,
-	    .user_models            = howdy::native::UserModelStore({
+	    .user_models            = howdy::native::UserModelLocation({
 	        .models_dir      = root / "models",
 	        .owner_uid       = geteuid(),
 	        .validation_root = {.path = root},
@@ -226,7 +226,7 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 
 	{
 		auto other_model_owner        = sources;
-		other_model_owner.user_models = howdy::native::UserModelStore({
+		other_model_owner.user_models = howdy::native::UserModelLocation({
 		    .models_dir      = root / "models",
 		    .owner_uid       = static_cast<uid_t>(geteuid() + 1),
 		    .validation_root = {.path = root},

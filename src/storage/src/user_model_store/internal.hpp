@@ -1,5 +1,7 @@
 #pragma once
 
+#include "user_model_store/store_config.hpp"
+
 // Store contracts shared by user_model_store.cpp, user_models.cpp, transaction.cpp, and
 // mutations.cpp: document loading and the Mutate transaction, which depend on the codec. Never
 // include this from readiness.cpp (see src/storage/user_model_store/AGENTS.md).

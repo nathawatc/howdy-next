@@ -182,7 +182,7 @@ namespace howdy::native {
 	auto UserModelStore::ListEntries(const std::string &user, const std::string &expected_backend,
 	                                 const std::string &expected_model) const
 	    -> UserModelListResult {
-		const auto  document = LoadDocument(config_, user,
+		const auto  document = LoadDocument(*config_, user,
 		                                    {
 		                                        .backend      = expected_backend,
 		                                        .model        = expected_model,
@@ -197,12 +197,12 @@ namespace howdy::native {
 	}
 
 	auto UserModelStore::InspectFile(const std::string &user) const -> UserModelInspectResult {
-		const auto path_result = user_model_store_internal::CheckReadiness(config_, user);
+		const auto path_result = user_model_store_internal::CheckReadiness(*config_, user);
 		if (path_result.status != UserModelStatus::kOk) {
 			return InspectFailure(path_result.status, path_result.error_message);
 		}
-		if (config_.hooks.before_read_open) {
-			config_.hooks.before_read_open(path_result.path);
+		if (config_->hooks.before_read_open) {
+			config_->hooks.before_read_open(path_result.path);
 		}
 		ScopedFd const input(
 		    open(path_result.path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
@@ -221,7 +221,7 @@ namespace howdy::native {
 			                          path_result.path, error_number));
 		}
 		auto validated = user_model_store_internal::ValidateOpenedModelFd(
-		    input.Get(), path_result.path, config_.owner_uid,
+		    input.Get(), path_result.path, config_->owner_uid,
 		    user_model_store_internal::EmptyModelPolicy::kAccept);
 		if (validated.status != UserModelStatus::kOk) {
 			return InspectFailure(validated.status, std::move(validated.error_message));
@@ -236,7 +236,7 @@ namespace howdy::native {
 	                                const std::string &expected_model) const
 	    -> UserModelLoadResult {
 		auto document = LoadDocument(
-		    config_, user,
+		    *config_, user,
 		    {.backend = expected_backend, .model = expected_model, .strict_shape = false});
 		return user_model_store_internal::FlattenLoadedModels(document);
 	}
@@ -244,20 +244,21 @@ namespace howdy::native {
 	auto UserModelStore::AppendEntry(const std::string       &user,
 	                                 const NewUserModelEntry &new_entry) const
 	    -> UserModelMutationResult {
-		return user_model_store_internal::AppendEntry(config_, user, new_entry);
+		return user_model_store_internal::AppendEntry(*config_, user, new_entry);
 	}
 
 	auto UserModelStore::RemoveEntryIfMatches(const std::string               &user,
 	                                          const UserModelEntryExpectation &expected) const
 	    -> UserModelMutationResult {
-		return user_model_store_internal::RemoveEntryIfMatches(config_, user, expected);
+		return user_model_store_internal::RemoveEntryIfMatches(*config_, user, expected);
 	}
 
 	auto
 	UserModelStore::ClearEntriesIfUnchanged(const std::string           &user,
 	                                        const UserModelFileSnapshot &expected_snapshot) const
 	    -> UserModelMutationResult {
-		return user_model_store_internal::ClearEntriesIfUnchanged(config_, user, expected_snapshot);
+		return user_model_store_internal::ClearEntriesIfUnchanged(*config_, user,
+		                                                          expected_snapshot);
 	}
 
 }  // namespace howdy::native

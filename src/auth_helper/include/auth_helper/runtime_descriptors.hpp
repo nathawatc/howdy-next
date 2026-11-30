@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocol/runtime_descriptor_message.hpp"
+#include "storage/user_model_location.hpp"
 #include "storage/user_model_store.hpp"
 #include "support/file_security/validation_root.hpp"
 #include "support/scoped_fd.hpp"
@@ -14,7 +15,7 @@ namespace howdy::native::auth_helper {
 
 	struct RuntimeDescriptorSources {
 		std::filesystem::path                  config;
-		UserModelStore                         user_models;
+		UserModelLocation                      user_models;
 		uid_t                                  config_owner_uid = 0;
 		file_security_internal::ValidationRoot config_validation_root;
 	};

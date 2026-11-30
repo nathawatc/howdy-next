@@ -144,6 +144,11 @@ add_library(
  storage/src/user_model_store/readiness/internal.hpp
 )
 howdy_configure_native_target(howdy_user_model_readiness)
+# The store's private config embeds its fault hooks; only howdy_storage_testing builds a store
+# that has any.
+target_include_directories(
+  howdy_user_model_readiness PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/storage/testing/include"
+)
 
 add_library(
  howdy_user_models
@@ -155,11 +160,22 @@ add_library(
  storage/src/user_models.cpp
 )
 howdy_configure_native_target(howdy_user_models)
+target_include_directories(
+  howdy_user_models PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/storage/testing/include"
+)
 target_link_libraries(
  howdy_user_models
  PUBLIC howdy_user_model_readiness
  PRIVATE howdy_runtime_paths howdy_user_model_codec
 )
+
+# MakeUserModelStoreWithFaults: stores with fault hooks, linked only by tests.
+add_library(howdy_storage_testing STATIC storage/testing/src/user_model_store_faults.cpp)
+howdy_configure_native_target(howdy_storage_testing)
+target_include_directories(
+  howdy_storage_testing PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/storage/testing/include"
+)
+target_link_libraries(howdy_storage_testing PUBLIC howdy_user_models)
 
 add_library(howdy_compare_args STATIC compare/src/args.cpp)
 howdy_configure_native_target(howdy_compare_args)

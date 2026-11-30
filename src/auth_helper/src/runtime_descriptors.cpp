@@ -38,7 +38,7 @@ namespace howdy::native::auth_helper {
 
 		void OpenModel(const std::string &user, const RuntimeDescriptorSources &sources,
 		               OpenedRuntimeDescriptors *opened) {
-			auto result = sources.user_models.OpenRuntimeDescriptor(user);
+			auto result = OpenUserModelDescriptor(sources.user_models, user);
 			switch (result.status) {
 				case UserModelDescriptorStatus::kReady:
 					opened->model_state = ModelState::kReady;

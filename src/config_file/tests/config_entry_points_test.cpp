@@ -1,7 +1,7 @@
 #include "auth_helper/runtime_descriptors.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_file_testing/open_hooks.hpp"
-#include "storage/user_model_store.hpp"
+#include "storage/user_model_location.hpp"
 #include "test_support.hpp"
 
 #include <array>
@@ -124,7 +124,7 @@ auto main() -> int {
 			if (through_descriptors) {
 				const howdy::native::auth_helper::RuntimeDescriptorSources sources{
 				    .config                 = config,
-				    .user_models            = howdy::native::UserModelStore({
+				    .user_models            = howdy::native::UserModelLocation({
 				        .models_dir      = root / "models",
 				        .owner_uid       = geteuid(),
 				        .validation_root = {.path = root},

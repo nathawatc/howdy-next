@@ -1,25 +1,28 @@
 #pragma once
 
+#include "storage/user_model_location.hpp"
 #include "storage/user_model_status.hpp"
-#include "storage/user_model_store/test_hooks.hpp"
 #include "storage/user_model_types.hpp"
-#include "support/file_security/validation_root.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 
 #include <sys/types.h>
 
 namespace howdy::native {
 
-	struct UserModelStoreConfig {
-		std::filesystem::path                  models_dir;
-		uid_t                                  owner_uid = 0;
-		file_security_internal::ValidationRoot validation_root;
-		user_model_store_test_hooks::Hooks     hooks;
-	};
+	// The store's private state: its location and, only in stores built for tests, fault hooks.
+	struct UserModelStoreConfig;
+	class UserModelStore;
+
+	namespace user_model_store_testing {
+		struct Hooks;
+		auto MakeUserModelStoreWithFaults(UserModelLocation location, Hooks hooks)
+		    -> UserModelStore;
+	}  // namespace user_model_store_testing
 
 	enum class UserModelDescriptorStatus : std::uint8_t {
 		kReady,
@@ -37,7 +40,7 @@ namespace howdy::native {
 
 	class UserModelStore {
 	public:
-		explicit UserModelStore(UserModelStoreConfig config);
+		explicit UserModelStore(UserModelLocation location);
 
 		[[nodiscard]] static auto Production() -> UserModelStore;
 
@@ -62,7 +65,18 @@ namespace howdy::native {
 		    -> UserModelMutationResult;
 
 	private:
-		UserModelStoreConfig config_;
+		friend auto user_model_store_testing::MakeUserModelStoreWithFaults(
+		    UserModelLocation location, user_model_store_testing::Hooks hooks) -> UserModelStore;
+
+		explicit UserModelStore(std::shared_ptr<const UserModelStoreConfig> config);
+
+		std::shared_ptr<const UserModelStoreConfig> config_;
 	};
+
+	// Opens `user`'s model read-only for compare, with the readiness walk and descriptor checks;
+	// the runtime descriptor opener (setuid helper, root PAM) uses this, not a store.
+	[[nodiscard]] auto OpenUserModelDescriptor(const UserModelLocation &location,
+	                                           const std::string       &user)
+	    -> UserModelDescriptorResult;
 
 }  // namespace howdy::native

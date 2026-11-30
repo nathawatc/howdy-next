@@ -25,7 +25,7 @@ howdy_add_native_test(
  user_models_failure_test.cpp
  user_models_verified_ops_test.cpp
 )
-target_link_libraries(howdy_user_models_test PRIVATE howdy_user_models)
+target_link_libraries(howdy_user_models_test PRIVATE howdy_user_models howdy_storage_testing)
 
 howdy_add_native_test(
  howdy_user_model_path_test
