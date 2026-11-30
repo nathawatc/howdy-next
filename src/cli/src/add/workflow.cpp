@@ -1,11 +1,11 @@
 #include "cli/add/enrollment_capture.hpp"
 #include "cli/add/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
-#include "compare/logic.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "storage/user_model_label.hpp"
 #include "storage/user_model_status.hpp"
 #include "storage/user_model_types.hpp"
+#include "vision/darkness_report.hpp"
 #include "vision/face_model.hpp"
 
 #include <cstddef>
@@ -35,10 +35,9 @@ namespace {
 				std::cerr << "Camera returned only black frames; check the IR emitter\n";
 				break;
 			case howdy::native::EnrollmentCaptureFailure::kOnlyTooDarkFrames:
-				std::cerr << howdy::native::kAllFramesTooDarkMessage << '\n';
-				std::cerr << howdy::native::kAverageDarknessLabel
-				          << (capture_result.dark_running_total / capture_result.valid_frames)
-				          << howdy::native::kThresholdLabel << dark_threshold << '\n';
+				howdy::native::WriteDarknessReport(
+				    std::cerr, capture_result.dark_running_total / capture_result.valid_frames,
+				    dark_threshold);
 				break;
 			case howdy::native::EnrollmentCaptureFailure::kNoSufficientlyBrightFrames:
 				std::cerr << "No sufficiently bright frames captured, aborting\n";

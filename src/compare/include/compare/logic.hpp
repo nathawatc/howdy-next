@@ -9,11 +9,6 @@
 #include <opencv2/core.hpp>
 
 namespace howdy::native {
-	inline constexpr auto kAllFramesTooDarkMessage =
-	    "All frames were too dark; check dark_threshold";
-	inline constexpr auto kAverageDarknessLabel = "Average darkness: ";
-	inline constexpr auto kThresholdLabel       = ", Threshold: ";
-
 	[[nodiscard]] auto TimeoutExit(int dark_tries, int valid_frames) -> CompareExit;
 	[[nodiscard]] auto CompareAbortFromCvException(const cv::Exception &error, std::ostream &stream,
 	                                               std::string_view context) -> CompareExit;

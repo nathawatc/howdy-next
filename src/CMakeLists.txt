@@ -297,7 +297,6 @@ target_link_libraries(
   howdy_test_preview
   howdy_preview_engine
   howdy_frame_processing
-  howdy_compare_logic
   PkgConfig::OPENSSL
 )
 
@@ -334,6 +333,14 @@ string(CONCAT app_cli_why "INV-APP-001: app and cli never depend on each other; 
 howdy_check_forbidden_closure(
   howdy_cli RULE LAYER INVARIANT "${app_cli_why}" DOCS "docs/INVARIANTS.md (INV-APP-001)"
   FIX "move what cli needs from app into command_catalog" FORBIDDEN howdy_cli_core
+)
+# Shared reporting for capture results lives in vision; the compare process is not a library cli
+# may link (INV-CLI-001).
+howdy_check_forbidden_closure(
+  howdy_cli RULE LAYER
+  INVARIANT "INV-CLI-001: the CLI never links the compare process's libraries"
+  FIX "move the shared piece down into vision or support" DOCS "docs/INVARIANTS.md (INV-CLI-001)"
+  FORBIDDEN_REGEX "^howdy_compare_"
 )
 howdy_check_forbidden_closure(
   howdy_cli_core RULE LAYER INVARIANT "${app_cli_why}" DOCS "docs/INVARIANTS.md (INV-APP-001)"

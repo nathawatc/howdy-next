@@ -18,6 +18,7 @@
 #include "storage/user_models.hpp"
 #include "support/cpu_topology.hpp"
 #include "support/scoped_fd.hpp"
+#include "vision/darkness_report.hpp"
 #include "vision/face_inference.hpp"
 #include "vision/face_model.hpp"
 
@@ -170,11 +171,9 @@ namespace {
 				const auto  exit_code =
 				    howdy::native::TimeoutExit(stats.dark_frames, stats.valid_frames);
 				if (exit_code == CompareExit::kTooDark) {
-					std::cerr << howdy::native::kAllFramesTooDarkMessage << '\n';
-					std::cerr << howdy::native::kAverageDarknessLabel
-					          << (stats.dark_running_total / std::max(stats.valid_frames, 1))
-					          << howdy::native::kThresholdLabel
-					          << context.video_config.get().dark_threshold << '\n';
+					howdy::native::WriteDarknessReport(
+					    std::cerr, stats.dark_running_total / std::max(stats.valid_frames, 1),
+					    context.video_config.get().dark_threshold);
 				}
 				return exit_code;
 			}
