@@ -1,6 +1,5 @@
-#include "module/pam_option_catalog.hpp"
 #include "module/pam_options.hpp"
-#include "prompt/workaround.hpp"
+#include "pam_catalog/pam_option_catalog.hpp"
 #include "test_support.hpp"
 
 #include <array>

@@ -1,6 +1,4 @@
-#include "module/pam_option_catalog.hpp"
-
-#include "prompt/workaround.hpp"
+#include "pam_catalog/pam_option_catalog.hpp"
 
 #include <algorithm>
 #include <array>

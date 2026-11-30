@@ -1,10 +1,10 @@
 #pragma once
 
+#include "pam_catalog/pam_option_catalog.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/native_prompt_conversation.hpp"
 #include "prompt/observed_prompt_conversation.hpp"
 #include "prompt/prompt_submitter.hpp"
-#include "prompt/workaround.hpp"
 #include "runtime/compare_launch.hpp"
 #include "support/scoped_fd.hpp"
 

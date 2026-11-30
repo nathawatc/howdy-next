@@ -4,6 +4,7 @@
 
 #include "prompt/prompt_coordinator.hpp"
 
+#include "pam_catalog/pam_option_catalog.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/internal_fd.hpp"
 #include "prompt/observed_prompt_conversation.hpp"

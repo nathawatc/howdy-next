@@ -1,3 +1,4 @@
+#include "pam_catalog/pam_option_catalog.hpp"
 #include "prompt/workaround.hpp"
 #include "test_support.hpp"
 

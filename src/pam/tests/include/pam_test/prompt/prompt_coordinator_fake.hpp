@@ -1,10 +1,10 @@
 #pragma once
 
+#include "pam_catalog/pam_option_catalog.hpp"
 #include "pam_test/prompt/prompt_coordinator_test_access.hpp"
 #include "pam_test/runtime/compare_process_test_support.hpp"
 #include "pam_test/support/process_test_support.hpp"
 #include "prompt/observed_prompt_conversation.hpp"
-#include "prompt/workaround.hpp"
 #include "protocol/compare_exit.hpp"
 #include "support/process_status.hpp"
 #include "test_support.hpp"

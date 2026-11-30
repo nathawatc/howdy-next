@@ -2,7 +2,7 @@
 
 #include "command_catalog/command_catalog.hpp"
 #include "config/config_schema.hpp"
-#include "module/pam_option_catalog.hpp"
+#include "pam_catalog/pam_option_catalog.hpp"
 
 #include <span>
 #include <string>

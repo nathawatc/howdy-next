@@ -22,6 +22,9 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md).
   `HelperSpawn`) across internal helpers—never bare PIDs or unowned raw `int` fds outside thin
   syscall wrappers. Lock malformed helper messages, exit/reap races, and fail-closed
   `PAM_SYSTEM_ERR` mappings with table-driven negative tests.
+- The `Workaround` modes and the option catalog (`workaround=` values, defaults) live in
+  `src/pam_catalog`, shared with the manual generator; the module keeps parsing and
+  `ShouldAskForPassword`.
 - `pam_explicit_config_path` (`HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY`) ensures PAM never loads
   config from environment overrides.
 - `pam_howdy` must not link vision, OpenCV, `howdy_user_models`/codec, yyjson, the CLI, libcurl,

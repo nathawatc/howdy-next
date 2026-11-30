@@ -516,9 +516,9 @@ howdy_configure_native_target(howdy_command_catalog)
 add_library(
  howdy_pam_option_catalog
  STATIC
- src/pam/src/module/pam_option_catalog.cpp
+ src/pam_catalog/src/pam_option_catalog.cpp
 )
-howdy_configure_pam_target(howdy_pam_option_catalog)
+howdy_configure_native_target(howdy_pam_option_catalog)
 
 # The generated manual pages, also read by native-howdy-docs.
 set(HOWDY_MAN1_PATH "${PROJECT_BINARY_DIR}/docs/howdy.1")

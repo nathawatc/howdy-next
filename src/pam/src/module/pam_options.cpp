@@ -1,7 +1,6 @@
 #include "module/pam_options.hpp"
 
-#include "module/pam_option_catalog.hpp"
-#include "prompt/workaround.hpp"
+#include "pam_catalog/pam_option_catalog.hpp"
 
 #include <cstddef>
 #include <span>

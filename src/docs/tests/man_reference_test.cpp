@@ -1,8 +1,7 @@
 #include "command_catalog/command_catalog.hpp"
 #include "config/config_schema.hpp"
 #include "docs/man_reference.hpp"
-#include "module/pam_option_catalog.hpp"
-#include "prompt/workaround.hpp"
+#include "pam_catalog/pam_option_catalog.hpp"
 #include "support/capture_device_path.hpp"
 #include "test_support.hpp"
 

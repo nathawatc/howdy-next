@@ -84,3 +84,14 @@ howdy_install(
  FILES "${HOWDY_MAN8_PATH}"
  DESTINATION "${CMAKE_INSTALL_MANDIR}/man8"
 )
+
+# The manual generator reads catalogs only; PAM's libraries and libpam stay out of it
+# (INV-DOCS-001).
+foreach(docs_target IN ITEMS howdy_man_reference howdy_docs_generator howdy_pam_option_catalog)
+  howdy_check_forbidden_closure(
+    ${docs_target} RULE LAYER
+    INVARIANT "INV-DOCS-001: documentation targets link catalogs, never the PAM module's libraries"
+    FIX "move what docs needs into src/pam_catalog" DOCS "docs/INVARIANTS.md (INV-DOCS-001)"
+    FORBIDDEN PAM::PAM FORBIDDEN_REGEX "^pam_"
+  )
+endforeach()

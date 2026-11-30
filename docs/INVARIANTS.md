@@ -38,6 +38,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | install_paths   | 2    | `src/install_paths`   |
 | model_assets    | 2    | `src/model_assets`    |
 | pam             | 2    | `src/pam`             |
+| pam_catalog     | 1    | `src/pam_catalog`     |
 | protocol        | 2    | `src/protocol`        |
 | storage         | 2    | `src/storage`         |
 | support         | 2    | `src/support`         |
@@ -68,6 +69,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | INV-PATHS-001 | Configured install locations reach code only through `install_paths/install_paths.hpp`, from linking `howdy_install_paths`; no target gets a generated header directory implicitly | install_paths | 2 | `native-runtime-paths`, `native-howdy-docs`, `pam-compare-process-runtime` | enforced |
 | INV-APP-001 | app and cli never depend on each other: the command contract (`CommandInvocation`, `CommandMains`) lives in command_catalog, and only `bin/howdy` composes app's dispatcher with cli's `ProductionCommandMains()` | app | 1 | `configure:howdy_check_forbidden_closure`, `native-howdy-production-bindings`, `native-howdy-dispatch` | enforced |
 | INV-CLI-001 | The CLI never links the compare process's libraries; what both report (the darkness report) lives in vision | cli | 1 | `configure:howdy_check_forbidden_closure`, `native-add-cli`, `native-compare-entrypoint-success` | enforced |
+| INV-DOCS-001 | Documentation targets and the PAM option catalog link no PAM library or libpam: the options docs render live in pam_catalog | docs | 1 | `configure:howdy_check_forbidden_closure`, `native-man-reference`, `native-howdy-docs` | enforced |
 | INV-PAM-ISO-001 | `pam_howdy` never links vision, OpenCV, the model store writers or codec, yyjson, the CLI, libcurl, OpenSSL, compare, or model assets | pam | 2 | `configure:howdy_check_forbidden_closure`, `pam-module-needed-libraries`, `native-howdy-link-closure` | enforced |
 | INV-PAM-ABI | The six `pam_sm_*` entry points keep Linux-PAM's fixed signatures and are the module's only exports | pam | 2 | `pam-module-exports`, `pam-abi-entrypoints` | enforced |
 | INV-PAM-THREAD-001 | The caller thread owns every PAM API call; worker threads never call PAM | pam | 2 | `pam-prompt-coordinator`, `pam-prompt-coordinator-runtime` | enforced |
@@ -97,7 +99,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | FEAT-TEST | `howdy test` | bin, app, command_catalog, cli, vision | `native-test-cli`, `native-test-preview-session` | `UPS-001` |
 | FEAT-CONFIG | `howdy config`, `howdy set` | bin, app, command_catalog, cli, config | `native-config-cli`, `native-set-cli` | `INV-CFG-001` |
 | FEAT-VERSION | `howdy version` | bin, app, command_catalog, version | `native-howdy-version`, `native-version-metadata` | `INV-BIN-001` |
-| FEAT-DOCS | build: man pages and packaged config | tools, docs, config | `native-howdy-docs`, `native-howdy-docs-generator`, `native-config-generator` | `INV-GOLDEN-001` |
+| FEAT-DOCS | build: man pages and packaged config | tools, docs, pam_catalog, config | `native-howdy-docs`, `native-howdy-docs-generator`, `native-config-generator` | `INV-GOLDEN-001` |
 | FEAT-PAM-AUTH | `pam_sm_authenticate` | pam, auth_helper, compare, protocol, model_assets, support | `pam-auth-flow-helpers`, `pam-compare-process-runtime`, `native-auth-helper`, `native-compare-entrypoint-success` | `INV-PAM-ISO-001`, `INV-PAM-THREAD-001`, `INV-PAM-CHILD-001`, `INV-CMP-ORDER-001`, `INV-AUTH-001` |
 
 ## Capabilities

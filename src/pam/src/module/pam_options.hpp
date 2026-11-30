@@ -1,6 +1,6 @@
 #pragma once
 
-#include "prompt/workaround.hpp"
+#include "pam_catalog/pam_option_catalog.hpp"
 
 namespace howdy::pam {
 

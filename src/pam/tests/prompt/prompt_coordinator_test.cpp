@@ -1,3 +1,4 @@
+#include "pam_catalog/pam_option_catalog.hpp"
 #include "pam_test/pam_test_support.hpp"
 #include "pam_test/prompt/prompt_coordinator_fake.hpp"
 #include "pam_test/prompt/prompt_coordinator_test_access.hpp"
@@ -6,7 +7,6 @@
 #include "prompt/conversation_restore.hpp"
 #include "prompt/observed_prompt_conversation.hpp"
 #include "prompt/prompt_coordinator.hpp"
-#include "prompt/workaround.hpp"
 #include "protocol/compare_exit.hpp"
 #include "support/process_status.hpp"
 #include "test_support.hpp"

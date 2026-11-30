@@ -1,7 +1,7 @@
 #include "command_catalog/command_catalog.hpp"
 #include "config/config_schema.hpp"
 #include "docs/man_reference.hpp"
-#include "module/pam_option_catalog.hpp"
+#include "pam_catalog/pam_option_catalog.hpp"
 #include "support/atomic_output.hpp"
 
 #include <array>
