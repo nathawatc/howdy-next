@@ -1,0 +1,26 @@
+# Every escape hatch production and build code may keep, one exact trimmed line per entry:
+#   <RULE>|<path>|<exact trimmed line>|<INV-/UPS- tag in docs/INVARIANTS.md>
+# Checked by native-howdy-module-boundaries (cmake/module_boundaries.cmake): a line not listed
+# here fails, and so does an entry that matches no line. Editing this file is a Tier 2 change.
+
+# Linux-PAM fixes the pam_sm_* signatures.
+SUP-PROD|pam/src/module/main/unsupported_entrypoints.cpp|// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)|INV-PAM-ABI
+SUP-PROD|pam/src/module/main/unsupported_entrypoints.cpp|// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)|INV-PAM-ABI
+SUP-PROD|pam/src/module/main/unsupported_entrypoints.cpp|// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)|INV-PAM-ABI
+SUP-PROD|pam/src/module/main/unsupported_entrypoints.cpp|// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)|INV-PAM-ABI
+SUP-PROD|pam/src/module/main/unsupported_entrypoints.cpp|// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)|INV-PAM-ABI
+
+# The ioctl request macros resolve through UAPI sub-headers that include-cleaner ignores.
+SUP-PROD|howdy/src/compare/sandbox/seccomp.cpp|#include <sys/ioctl.h>  // NOLINT(misc-include-cleaner)|UPS-003
+SUP-PROD|howdy/src/compare/sandbox/seccomp.cpp|#include <linux/ioctl.h>  // NOLINT(misc-include-cleaner)|UPS-003
+
+# glibc's <sys/pidfd.h> has no C++ linkage guard.
+DECL-HATCH|pam/src/runtime/child_process.cpp|extern "C" {|UPS-002
+
+# Partial aggregate initialization is project policy.
+CMAKE-HATCH|CMakeLists.txt|"$<${howdy_cxx_compiler}:-Wno-missing-field-initializers>"|INV-BUILD-001
+
+# Targets that rebuild another target's sources stay out of compile_commands.json.
+CMAKE-HATCH|cmake/compile_commands.cmake|get_target_property(skip_mirror ${target} HOWDY_SKIP_COMPILE_COMMANDS)|INV-TIDY-001
+CMAKE-HATCH|howdy/CMakeLists.txt|set_target_properties(${target} PROPERTIES HOWDY_SKIP_COMPILE_COMMANDS ON)|INV-TIDY-001
+CMAKE-HATCH|howdy/cmake/tests/compare.cmake|PROPERTIES HOWDY_SKIP_COMPILE_COMMANDS ON|INV-TIDY-001

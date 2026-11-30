@@ -29,7 +29,7 @@
 // glibc's <sys/pidfd.h> tests _PIDFD_H but never defines it (seen in 2.44), so a second inclusion
 // in one translation unit, which a unity build creates, redefines struct pidfd_info; this is the
 // only file that includes it. Keep C linkage
-// explicit: the header also lacks a C++ linkage guard.
+// explicit: the header also lacks a C++ linkage guard (UPS-002).
 extern "C" {
 #include <sys/pidfd.h>
 }

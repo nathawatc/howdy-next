@@ -44,7 +44,15 @@ verification and incremental `clang-tidy`.
    git diff -- '*golden*'
    ```
 
-4. **Incremental `clang-tidy`** — run whenever C/C++ files under `howdy/`, `pam/`, or
+4. **Repository rules** — `native-howdy-module-boundaries` and `native-howdy-invariant-registry`
+   run in the full suite; after editing comments, suppressions, CMake flags, `.clang-tidy`, or
+   `docs/INVARIANTS.md`, run them directly and follow each finding's `fix:` line:
+
+   ```sh
+   ctest --preset debug -R 'module-boundaries|invariant-registry'
+   ```
+
+5. **Incremental `clang-tidy`** — run whenever C/C++ files under `howdy/`, `pam/`, or
    `tests/include/` changed (matches `.github/workflows/clang_tidy.yml`):
 
    ```sh

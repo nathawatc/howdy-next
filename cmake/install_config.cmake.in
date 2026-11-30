@@ -23,7 +23,7 @@ set(_howdy_user_models_dir "@HOWDY_USER_MODELS_DIR@")
 # CMake has no O_NOFOLLOW/openat primitive, so a process that can write into the
 # staging tree can swap a component between check and use. Staging trees must
 # not be writable by untrusted users; runtime lstat-based checks still reject
-# the installed result.
+# the installed result (INV-INSTALL-001).
 
 # if() cannot report file type, link count, or mode, and opening a FIFO would
 # block, so lstat via stat(1). Fall back to fixed locations so a sanitized PATH

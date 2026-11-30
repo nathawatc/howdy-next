@@ -174,7 +174,7 @@ add_compile_options(
  "$<${howdy_cxx_compiler}:-Woverloaded-virtual>"
 
  # Partial aggregate initialization is intentional. Remaining members are
- # value-initialized by C++, while clang-tidy checks unsafe member state.
+ # value-initialized by C++, while clang-tidy checks unsafe member state (INV-BUILD-001).
  "$<${howdy_cxx_compiler}:-Wno-missing-field-initializers>"
 
  # Build hardening.

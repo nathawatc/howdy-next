@@ -30,7 +30,7 @@ endif()
 howdy_check_forbidden_closure(
   root
   RULE FIXTURE-FORBIDDEN
-  INVARIANT "INV-FIXTURE: fixture invariant"
+  INVARIANT "FIXTURE-INVARIANT: fixture invariant"
   FIX "fixture fix"
   DOCS "fixture docs"
   FORBIDDEN banned -lforbidden

@@ -125,6 +125,28 @@ if(NOT CMAKE_CROSSCOMPILING)
       -P "${PROJECT_SOURCE_DIR}/tests/cmake/golden_check_test.cmake"
   )
   add_test(
+    NAME native-howdy-module-boundaries
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            -P "${PROJECT_SOURCE_DIR}/cmake/module_boundaries.cmake"
+  )
+  add_test(
+    NAME native-howdy-invariant-registry
+    COMMAND
+      "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+      "-DCTEST=${CMAKE_CTEST_COMMAND}" "-DBUILD_DIR=${PROJECT_BINARY_DIR}"
+      -P "${PROJECT_SOURCE_DIR}/cmake/invariant_registry.cmake"
+  )
+  foreach(checker IN ITEMS module_boundaries invariant_registry)
+    string(REPLACE "_" "-" checker_name "${checker}")
+    add_test(
+      NAME native-howdy-${checker_name}-rules
+      COMMAND
+        "${CMAKE_COMMAND}" "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/${checker}-rules-test" "-DCHECKER=${checker}"
+        -P "${PROJECT_SOURCE_DIR}/tests/cmake/repository_rules_test.cmake"
+    )
+  endforeach()
+  add_test(
     NAME native-howdy-link-closure
     COMMAND
       "${CMAKE_COMMAND}"

@@ -64,8 +64,12 @@ native-howdy-install-config
 native-howdy-install-layout
 native-howdy-install-preflight
 native-howdy-install-tree labels=golden
+native-howdy-invariant-registry
+native-howdy-invariant-registry-rules
 native-howdy-link-closure
 native-howdy-main
+native-howdy-module-boundaries
+native-howdy-module-boundaries-rules
 native-howdy-needed-libraries labels=golden
 native-howdy-nonroot-path
 native-howdy-privileged-install-paths

@@ -384,7 +384,7 @@ if(BUILD_TESTING)
   endfunction()
 
   # Compile the code under test in, so libFuzzer's coverage instrumentation reaches it. The library
-  # and the replay test own these sources, so clang-tidy reads them there.
+  # and the replay test own these sources, so clang-tidy reads them there (INV-TIDY-001).
   function(howdy_add_native_fuzzer target)
     add_executable(${target} ${ARGN})
     howdy_configure_native_test_target(${target})

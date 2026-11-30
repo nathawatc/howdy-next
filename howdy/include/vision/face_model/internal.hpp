@@ -18,6 +18,7 @@ namespace howdy::native {
 	// Keep the filter for 5.0.0 through 5.1.0 even after upstream ships a fix, because those
 	// releases always print the warning. Extend the range only after confirming that a newer
 	// release still prints it. Upstream status: https://github.com/nathawatc/howdy-next/issues/2
+	// (UPS-001).
 #if CV_VERSION_MAJOR == 5 &&                                                                       \
     (CV_VERSION_MINOR == 0 || (CV_VERSION_MINOR == 1 && CV_VERSION_REVISION == 0))
 	inline constexpr bool kFiltersOpenCvTargetWarning = true;

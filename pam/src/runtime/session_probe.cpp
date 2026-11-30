@@ -18,7 +18,8 @@ namespace howdy::pam::runtime {
 		// logind signal is exact. Every heuristic either left a bypass (`su` to another user,
 		// lingering processes of an ended SSH session, sshd/xrdp stacks before a session exists,
 		// tmux started locally) or disabled local face unlock while any SSH session was open. Do
-		// not reopen this without a process-ancestry design that addresses all of those cases.
+		// not reopen this without a process-ancestry design that addresses all of those cases
+		// (INV-SSH-WONTFIX).
 		constexpr std::array<std::string_view, 4> kSshEnvironmentMarkers = {
 		    "SSH_CONNECTION",
 		    "SSH_CLIENT",

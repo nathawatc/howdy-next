@@ -13,6 +13,8 @@ local guides add detail without relaxing these invariants.
   clang-tidy workflow
 - [`ci/nix/AGENTS.md`](ci/nix/AGENTS.md): Nix CI container, flake, `nix/` derivations, and Nix
   workflow
+- [`docs/INVARIANTS.md`](docs/INVARIANTS.md): registered invariants (`INV-`), upstream constraints
+  (`UPS-`), module tiers, and the feature map
 
 ## Build and CMake
 
@@ -54,15 +56,24 @@ local guides add detail without relaxing these invariants.
   include roots out of production targets.
 - Prefer explicit dependency tables and callback structs over registries, DI containers, or
   virtual-interface frameworks.
-- Fix `clang-tidy` findings in production code instead of adding `NOLINT`; the only production
-  suppressions are the fixed `pam_sm_*` signatures (`unsupported_entrypoints.cpp`) and the seccomp
-  UAPI ioctl headers. Route tolerated exceptions through `support/best_effort.hpp`, and give
-  same-typed adjacent parameters named struct fields or `support/strong_types.hpp` types.
+- Fix `clang-tidy` findings in production code instead of adding `NOLINT`. Route tolerated
+  exceptions through `support/best_effort.hpp`, and give same-typed adjacent parameters named struct
+  fields or `support/strong_types.hpp` types. `native-howdy-module-boundaries`
+  (`cmake/module_boundaries.cmake`) fails on any production suppression, diagnostic pragma,
+  `extern "C"`/`asm`/weak symbol, or CMake check-disabling flag that is not an exact line in
+  `tests/cmake/lint_suppressions.txt`; on a bare or globbed `NOLINT`; on test suppressions above
+  `tests/cmake/test_suppression_budget.txt` (lower it when one goes); and on a `.clang-tidy` change
+  missing from `tests/cmake/lint_config.lock`. Editing those three files is a Tier 2 change.
 - Comment non-obvious *why* inline next to the code (rejected alternatives, security/ordering
   constraints, upstream workarounds) instead of narrating *what* code does or duplicating code-local
-  rationale in `AGENTS.md`.
-- Update the nearest `AGENTS.md` (and any affected `.agents/skills/*/SKILL.md`) in the same change
-  whenever invariants, subsystem boundaries, or workflows change.
+  rationale in `AGENTS.md`. A comment naming a workaround, temporary state, or known limitation
+  carries the `INV-`/`UPS-` ID of its `docs/INVARIANTS.md` row; deferred-work markers never land.
+- When a review or correction exposes a rule, encode it as a check, a type, or a dependency rule
+  first; add prose (here, or a `judgement` row in `docs/INVARIANTS.md`) only when none can express
+  it. `native-howdy-invariant-registry` keeps every row's cited tests and checks real.
+- Update the nearest `AGENTS.md`, any affected `.agents/skills/*/SKILL.md`, and the
+  `docs/INVARIANTS.md` rows in the same change whenever invariants, subsystem boundaries, or
+  workflows change.
 
 ## Edge Cases
 

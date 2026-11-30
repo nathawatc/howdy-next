@@ -57,7 +57,7 @@ namespace {
 }  // namespace
 
 // GNU ld requires these exact symbol names for syscall interposition.
-// NOLINTBEGIN(*reserved-identifier,cert-dcl*,readability-identifier-naming)
+// NOLINTBEGIN(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp,readability-identifier-naming)
 extern "C" auto __wrap_read(int fd, void *buffer, size_t count) -> ssize_t;
 extern "C" auto __real_read(int fd, void *buffer, size_t count) -> ssize_t;
 extern "C" auto __wrap___read_chk(int fd, void *buffer, size_t count, size_t buffer_size)
@@ -103,7 +103,7 @@ extern "C" auto __wrap___read_chk(int fd, void *buffer, size_t count,
 	return __wrap_read(fd, buffer, count);
 }
 
-// NOLINTEND(*reserved-identifier,cert-dcl*,readability-identifier-naming)
+// NOLINTEND(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp,readability-identifier-naming)
 
 namespace {
 

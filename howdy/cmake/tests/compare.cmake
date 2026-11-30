@@ -156,7 +156,7 @@ else()
 endif()
 
 # Big-endian and other targets without a filter, on any build: the sandbox is compiled in with the
-# filter left out.
+# filter left out. howdy_compare_sandbox owns these sources for clang-tidy (INV-TIDY-001).
 howdy_add_native_test(
  howdy_compare_sandbox_unsupported_arch_test
  native-compare-sandbox-unsupported-arch

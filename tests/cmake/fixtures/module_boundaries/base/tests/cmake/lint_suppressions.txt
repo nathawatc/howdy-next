@@ -1,0 +1,2 @@
+# Fixture allowlist.
+SUP-PROD|howdy/src/demo/allowed.cpp|int Allowed();  // NOLINT(misc-use-internal-linkage)|INV-FIX-001

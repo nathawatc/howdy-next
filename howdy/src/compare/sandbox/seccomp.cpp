@@ -13,7 +13,8 @@
 #include <sched.h>
 #include <unistd.h>
 
-// TCGETS, TIOCGWINSZ, and _IOC_TYPE* macros resolve through ignored UAPI sub-headers.
+// TCGETS, TIOCGWINSZ, and _IOC_TYPE* macros resolve through ignored UAPI sub-headers, so
+// misc-include-cleaner cannot see these includes used (UPS-003).
 #include <sys/ioctl.h>  // NOLINT(misc-include-cleaner)
 #include <sys/syscall.h>
 

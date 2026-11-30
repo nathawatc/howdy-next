@@ -48,7 +48,7 @@ endfunction()
 run_case(clean)
 run_case(link-only EXPECT
   "HOWDY-FIXTURE-FORBIDDEN" "root links forbidden banned (root -> middle -> banned)"
-  "why:  INV-FIXTURE" "fix:  fixture fix" "docs: fixture docs")
+  "why:  FIXTURE-INVARIANT" "fix:  fixture fix" "docs: fixture docs")
 run_case(regex EXPECT "root links forbidden helper_testing (root -> helper_testing)")
 run_case(plain-item EXPECT "root links forbidden -lforbidden (root -> middle -> -lforbidden)")
 run_case(unprovable EXPECT "HOWDY-LINK-GENEX" "root links '$<$<BOOL:ON>:leaf>'")
