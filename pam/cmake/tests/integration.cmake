@@ -101,7 +101,7 @@ if(HOWDY_ENABLE_PRIVILEGED_TESTS)
   installed-pam-setuid-e2e installed-pam-setuid-install-environment
   PROPERTIES
    RUN_SERIAL TRUE
-   LABELS "privileged;e2e;pam;setuid"
+   LABELS "privileged;e2e;pam;setuid;no-sanitizer"
    SKIP_RETURN_CODE 77
    TIMEOUT 180
  )

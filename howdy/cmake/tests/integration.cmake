@@ -125,6 +125,13 @@ if(NOT CMAKE_CROSSCOMPILING)
       -P "${PROJECT_SOURCE_DIR}/tests/cmake/golden_check_test.cmake"
   )
   add_test(
+    NAME native-howdy-verify
+    COMMAND
+      "${CMAKE_COMMAND}" "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+      "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/verify-test"
+      -P "${PROJECT_SOURCE_DIR}/tests/cmake/verify_test.cmake"
+  )
+  add_test(
     NAME native-howdy-module-boundaries
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
             -P "${PROJECT_SOURCE_DIR}/cmake/module_boundaries.cmake"
@@ -182,6 +189,8 @@ if(NOT CMAKE_CROSSCOMPILING)
       "CMAKE_INSTALL_FULL_BINDIR=${CMAKE_INSTALL_FULL_BINDIR}"
       "CMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
   )
+  # Several staged installs of the instrumented tree take over two minutes, past any useful timeout.
+  set_property(TEST native-howdy-install-layout APPEND PROPERTY LABELS no-sanitizer)
   # Both install from this build tree and rewrite its install_manifest.txt.
   set_tests_properties(
     native-howdy-install-layout native-howdy-install-tree

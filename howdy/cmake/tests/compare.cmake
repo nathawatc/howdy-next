@@ -176,3 +176,11 @@ set_target_properties(
  howdy_compare_sandbox_unsupported_arch_test
  PROPERTIES HOWDY_SKIP_COMPILE_COMMANDS ON
 )
+
+# ASan reserves far more address space than the sandbox's RLIMIT_AS allows and slows compare past
+# its RLIMIT_CPU, so tests that apply the real limits or filter run only uninstrumented.
+set_property(
+  TEST native-compare-sandbox native-compare-sandbox-unsupported-arch native-compare-no-model
+       native-compare-entrypoint-success
+  APPEND PROPERTY LABELS no-sanitizer
+)

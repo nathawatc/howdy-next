@@ -57,4 +57,8 @@ function(howdy_add_golden_test name)
       -P "${PROJECT_SOURCE_DIR}/cmake/golden_check.cmake"
   )
   set_tests_properties(${name} PROPERTIES LABELS golden)
+  if(DEFINED arg_DEFINES AND arg_SCRIPT MATCHES "needed_libraries\\.cmake$")
+    # Sanitizer runtimes are linked dependencies of an instrumented build.
+    set_property(TEST ${name} APPEND PROPERTY LABELS no-sanitizer)
+  endif()
 endfunction()

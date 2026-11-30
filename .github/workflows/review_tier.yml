@@ -1,0 +1,70 @@
+name: Review tier
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  tier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # cmake/verify_tier.cmake maps the changed paths to a review tier (docs/INVARIANTS.md).
+      - name: Compute the review tier
+        id: tier
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          paths=$(git diff --name-only "$BASE_SHA"...HEAD | paste -sd, -)
+          cmake -DPRINT_TIER=ON "-DPATHS=$paths" -P cmake/verify.cmake 2>&1 | tee tier.txt
+          tier=$(sed -n 's/^TIER=//p' tier.txt)
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+          if grep -qx 'REQUIRES=G10' tier.txt; then
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "## Review tier $tier"
+            echo
+            if [ "$tier" = 2 ]; then
+              echo "Review the artifacts: golden diffs, the verification report, and the public"
+              echo "header and capability diff. Tier 2 paths:"
+              echo
+              sed -n 's/^TIER2_PATH=/- /p' tier.txt
+            else
+              echo "Review the verification report and the public header diff."
+            fi
+            if grep -qx 'REQUIRES=G11' tier.txt; then
+              echo
+              echo "- Run the Arch and Nix containers: \`cmake -DWITH_CONTAINERS=ON -P cmake/verify.cmake\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Fork pull requests get a read-only token, so labelling is best effort.
+      - name: Label the pull request
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          TIER: ${{ steps.tier.outputs.tier }}
+        run: |
+          other=$((3 - TIER))
+          gh pr edit "$PR" --add-label "tier-$TIER" --remove-label "tier-$other"
+
+      - name: Require the privileged e2e summary
+        if: steps.tier.outputs.e2e == 'true'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if ! printf '%s\n' "$PR_BODY" | grep -Eq '^e2e-summary-sha256: [0-9a-f]{64}$'; then
+            echo "::error::This change touches PAM, the helpers, the binaries, or install rules."
+            echo "Run: run0 --setenv=HOWDY_E2E_USER=\"\$USER\" cmake -DGATES=G10 -P cmake/verify.cmake"
+            echo "and paste its e2e-summary-sha256 line from build/verify/report.md into the PR body."
+            exit 1
+          fi

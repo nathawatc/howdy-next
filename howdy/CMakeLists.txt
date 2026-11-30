@@ -390,7 +390,10 @@ if(BUILD_TESTING)
     howdy_configure_native_test_target(${target})
     target_compile_options(${target} PRIVATE "${HOWDY_FUZZER_SANITIZER_FLAGS}")
     target_link_options(${target} PRIVATE "${HOWDY_FUZZER_SANITIZER_FLAGS}")
-    set_target_properties(${target} PROPERTIES HOWDY_SKIP_COMPILE_COMMANDS ON)
+    set_target_properties(
+      ${target} PROPERTIES HOWDY_SKIP_COMPILE_COMMANDS ON
+                           RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/fuzzers"
+    )
   endfunction()
 
   include(cmake/tests/app.cmake)

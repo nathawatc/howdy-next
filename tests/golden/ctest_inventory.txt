@@ -14,16 +14,16 @@ native-command-catalog
 native-compare-args
 native-compare-capture-session
 native-compare-engine
-native-compare-entrypoint-success
+native-compare-entrypoint-success labels=no-sanitizer
 native-compare-help
 native-compare-logic
 native-compare-missing-user
-native-compare-no-model
+native-compare-no-model labels=no-sanitizer
 native-compare-pam-help-user
 native-compare-privileges
 native-compare-processing
-native-compare-sandbox
-native-compare-sandbox-unsupported-arch
+native-compare-sandbox labels=no-sanitizer
+native-compare-sandbox-unsupported-arch labels=no-sanitizer
 native-compare-seccomp-allowlist labels=golden
 native-compare-trailing-help
 native-compare-unknown-arg
@@ -50,9 +50,9 @@ native-fd-io
 native-file-security
 native-frame-processing
 native-fuzzing-option
-native-howdy-auth-helper-needed-libraries labels=golden
+native-howdy-auth-helper-needed-libraries labels=golden,no-sanitizer
 native-howdy-bash-completion
-native-howdy-compare-needed-libraries labels=golden
+native-howdy-compare-needed-libraries labels=golden,no-sanitizer
 native-howdy-ctest-inventory labels=golden
 native-howdy-dispatch
 native-howdy-docs
@@ -61,7 +61,7 @@ native-howdy-empty
 native-howdy-golden-check
 native-howdy-help
 native-howdy-install-config
-native-howdy-install-layout
+native-howdy-install-layout labels=no-sanitizer
 native-howdy-install-preflight
 native-howdy-install-tree labels=golden
 native-howdy-invariant-registry
@@ -70,10 +70,11 @@ native-howdy-link-closure
 native-howdy-main
 native-howdy-module-boundaries
 native-howdy-module-boundaries-rules
-native-howdy-needed-libraries labels=golden
+native-howdy-needed-libraries labels=golden,no-sanitizer
 native-howdy-nonroot-path
 native-howdy-privileged-install-paths
 native-howdy-production-bindings
+native-howdy-verify
 native-howdy-version
 native-invoking-user-env
 native-list-cli
@@ -123,7 +124,7 @@ pam-lid-probe
 pam-message-locale
 pam-module-exports labels=golden
 pam-module-imports
-pam-module-needed-libraries labels=golden
+pam-module-needed-libraries labels=golden,no-sanitizer
 pam-native-prompt-conversation
 pam-observed-prompt-conversation
 pam-options

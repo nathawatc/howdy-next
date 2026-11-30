@@ -61,6 +61,7 @@ own directory. Tier 2 modules are reviewed through their artifacts (goldens, sta
 | INV-CMT-001 | Deferred-work markers do not land in production or build code | repository | 1 | `native-howdy-module-boundaries` | enforced |
 | INV-CMT-002 | Workaround and limitation comments carry a registered tag, and every tag in code is registered | repository | 1 | `native-howdy-module-boundaries`, `native-howdy-invariant-registry` | enforced |
 | INV-REG-001 | This registry is consistent with the tests, checks, and modules it cites | repository | 2 | `native-howdy-invariant-registry` | enforced |
+| INV-VERIFY-001 | `cmake -P cmake/verify.cmake` runs every gate a change's review tier requires, and names the opt-in gates (privileged e2e, containers) it still needs | repository | 2 | `native-howdy-verify` | enforced |
 | INV-INSTALL-001 | Staged installs check path components with IS_SYMLINK before acting on them; CMake has no O_NOFOLLOW, so staging trees must not be writable by untrusted users | repository | 2 | `native-howdy-install-config` | judgement |
 | INV-PAM-ISO-001 | `pam_howdy` never links vision, OpenCV, the model store writers or codec, yyjson, the CLI, libcurl, OpenSSL, compare, or model assets | pam/module | 2 | `configure:howdy_check_forbidden_closure`, `pam-module-needed-libraries`, `native-howdy-link-closure` | enforced |
 | INV-PAM-ABI | The six `pam_sm_*` entry points keep Linux-PAM's fixed signatures and are the module's only exports | pam/module | 2 | `pam-module-exports`, `pam-abi-entrypoints` | enforced |
@@ -80,6 +81,7 @@ own directory. Tier 2 modules are reviewed through their artifacts (goldens, sta
 | UPS-001 | OpenCV 5.0.0 through 5.1.0 log a false-positive DNN target warning; Howdy filters exactly that record | howdy/vision | 1 | `native-face-model` | enforced |
 | UPS-002 | glibc's `<sys/pidfd.h>` lacks include and C++ linkage guards, so one translation unit includes it inside `extern "C"` | pam/runtime | 2 | `pam-child-spawn` | judgement |
 | UPS-003 | Kernel UAPI ioctl macros resolve through sub-headers misc-include-cleaner ignores, so `seccomp.cpp` keeps two suppressed includes | howdy/compare | 2 | `native-compare-sandbox` | judgement |
+| UPS-004 | GCC's UBSan null-pointer checks make comparing a constexpr array element's address with `nullptr` non-constant, so the asan preset drops those three checks under GCC | repository | 2 | the asan preset build (G5) | judgement |
 
 ## Feature Map
 

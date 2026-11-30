@@ -12,6 +12,7 @@ include(cmake/howdy_cross_compilation.cmake)
 include(cmake/howdy_fuzzing.cmake)
 include(cmake/howdy_golden.cmake)
 include(cmake/howdy_link_closure.cmake)
+include(cmake/howdy_sanitizers.cmake)
 include(cmake/howdy_privileged_test_paths.cmake)
 include(cmake/howdy_test_timeouts.cmake)
 
@@ -154,6 +155,8 @@ endif()
 if(BUILD_TESTING AND HOWDY_ENABLE_PRIVILEGED_TESTS)
   howdy_validate_privileged_test_prefix("${CMAKE_INSTALL_PREFIX}")
 endif()
+
+howdy_enable_sanitizers()
 
 set(howdy_cxx_compiler "$<COMPILE_LANG_AND_ID:CXX,GNU,Clang>")
 add_compile_options(

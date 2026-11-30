@@ -5,8 +5,8 @@ description: Build, test, and run incremental clang-tidy locally. Use when compi
 
 # Verify Changes Locally
 
-Run the branches matching your change. Iterate with focused tests, then finish with full preset
-verification and incremental `clang-tidy`.
+Iterate with focused builds and tests, then finish with the single entrypoint,
+`cmake -P cmake/verify.cmake`, which runs every gate the change's review tier requires.
 
 ## Steps
 
@@ -20,57 +20,44 @@ verification and incremental `clang-tidy`.
    ctest --preset debug -R <regex>
    ```
 
-2. **Full preset build and test** — run the full relevant preset before closing a change; run both
-   `release` and `debug` for broad or cross-cutting changes:
+   `cmake -DSCOPE=module:<howdy/compare|pam/runtime|...> -P cmake/verify.cmake` runs the debug
+   build and suites, incremental clang-tidy, the module's fuzzers, goldens, and repository rules.
+
+2. **Golden artifacts** — when a golden fails because of an intended change, regenerate and review
+   the diff (root `AGENTS.md`, Golden Artifacts):
 
    ```sh
-   # Release
-   cmake --preset release
-   cmake --build --preset release --parallel "$(nproc)"
-   ctest --preset release
-
-   # Debug
-   cmake --preset debug
-   cmake --build --preset debug --parallel "$(nproc)"
-   ctest --preset debug
-   ```
-
-3. **Golden artifacts** — `ctest --preset debug -L golden` runs within the full suite. When a
-   golden fails because of an intended change, regenerate and review the diff (see root
-   `AGENTS.md`, Golden Artifacts):
-
-   ```sh
-   HOWDY_UPDATE_GOLDENS=1 ctest --preset debug -L golden
+   cmake -DGATES=G7 -DUPDATE_GOLDENS=ON -P cmake/verify.cmake
    git diff -- '*golden*'
    ```
 
-4. **Repository rules** — `native-howdy-module-boundaries` and `native-howdy-invariant-registry`
-   run in the full suite; after editing comments, suppressions, CMake flags, `.clang-tidy`, or
-   `docs/INVARIANTS.md`, run them directly and follow each finding's `fix:` line:
+3. **Repository rules** — after editing comments, suppressions, CMake flags, `.clang-tidy`, or
+   `docs/INVARIANTS.md`, run the rule and registry checks and follow each finding's `fix:` line:
 
    ```sh
-   ctest --preset debug -R 'module-boundaries|invariant-registry'
+   cmake -DGATES=G8,G9 -P cmake/verify.cmake
    ```
 
-5. **Incremental `clang-tidy`** — run whenever C/C++ files under `howdy/`, `pam/`, or
-   `tests/include/` changed (matches `.github/workflows/clang_tidy.yml`):
+4. **Full verification** — before closing a change:
 
    ```sh
-   cmake --preset debug
-   cmake --build --preset debug --target howdy_version_metadata
-   cmake -DBUILD_DIR=build/debug -DBASE="$(git merge-base HEAD main)" \
-     -P cmake/tidy_incremental.cmake
+   cmake -P cmake/verify.cmake
    ```
 
-   Omit `-DBASE=...` to check only uncommitted edits against `HEAD`. Always pass
-   `BUILD_DIR=build/debug`, never `build/release` (`_FORTIFY_SOURCE=3` triggers false positives; see
-   `cmake/tidy_incremental.cmake`).
+   It prints `PASS|FAIL|SKIP <gate> <seconds>s` per gate (G1 debug, G2 release with
+   `-Werror`, G3 non-unity, G4 incremental clang-tidy against `main`, G5 ASan/UBSan, G6 fuzzers
+   for changed code, G7 goldens, G8 repository rules, G9 invariant registry, G12 test inventory),
+   then `TIER=<n> RESULT=<PASS|FAIL> REPORT=build/verify/report.md`. A failing gate prints the start
+   of its log; the full log is `build/verify/<gate>.log`. Paste the report into the pull request.
+   A `REQUIRED G10` or `REQUIRED G11` line means the change also needs the privileged e2e suite
+   (`run-privileged-e2e` skill, then `-DGATES=G10` under `run0`) or the containers
+   (`-DWITH_CONTAINERS=ON`, `run-local-ci` skill).
+
+   G4 always uses `build/debug`, never `build/release` (`_FORTIFY_SOURCE=3` triggers false
+   positives; see `cmake/tidy_incremental.cmake`), and runs a full `run-clang-tidy` when a
+   `.clang-tidy` or `tests/cmake/lint_config.lock` changed.
 
 ## Done Criteria
 
-- Every affected target builds without errors (and without warnings with
-  `-DHOWDY_WARNINGS_AS_ERRORS=ON`).
-- Every required CTest preset passes with 0 failures, including unmodified or reviewed `golden`
-  tests.
-- `cmake/tidy_incremental.cmake` against `build/debug` exits 0 with zero diagnostics on changed
-  translation units.
+- `cmake -P cmake/verify.cmake` ends with `RESULT=PASS`, and any `REQUIRED` gate was run.
+- Golden diffs in the report are intended and reviewed.

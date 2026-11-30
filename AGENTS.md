@@ -18,8 +18,11 @@ local guides add detail without relaxing these invariants.
 
 ## Build and CMake
 
-- Target CMake 3.31+ and C++23; build and test with `cmake --preset debug|release` and
-  `ctest --preset debug|release`.
+- Target CMake 3.31+ and C++23; build and test with `cmake --preset debug|release|asan|fuzz` and
+  `ctest --preset <same>`, and finish every change with `cmake -P cmake/verify.cmake` (gates for
+  the change's review tier; `verify-changes` skill). A test that cannot run instrumented (seccomp,
+  rlimits, ELF dependency goldens, privileges) carries the `no-sanitizer` label, which the `asan`
+  test preset excludes, with the reason in a comment.
 - Resolve every pkg-config dependency through `howdy_pkg_check_modules()`
   (`cmake/howdy_pkg_config.cmake`) rather than `pkg_check_modules()` directly (header explains the
   CMake `Requires` bug).
