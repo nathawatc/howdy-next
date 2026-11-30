@@ -32,7 +32,7 @@ the Clang libFuzzer + ASan/UBSan binaries.
    ```
 
 3. **Add regression inputs** — if fuzzing finds a crash or sanitizer issue, add a minimal replay
-   case in the target's `*_fuzz_replay.cpp` (`howdy/tests/protocol/` or `howdy/tests/config/`) and
+   case in the target's `*_fuzz_replay.cpp` (`src/protocol/tests/` or `src/config/tests/`) and
    verify with `ctest --preset fuzz -R fuzz-replay`.
 
 ## Done Criteria

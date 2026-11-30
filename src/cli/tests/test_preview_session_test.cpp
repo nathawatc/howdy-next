@@ -1,6 +1,6 @@
 #include "cli/test/internal.hpp"
 #include "cli/test/preview_session.hpp"
-#include "cli/test_preview_test_groups.hpp"
+#include "cli_test/test_preview_test_groups.hpp"
 #include "config/runtime_config.hpp"
 #include "test_support.hpp"
 #include "vision/face_detection.hpp"

@@ -1,6 +1,6 @@
 # Config Guidelines
 
-Parent: [`../../AGENTS.md`](../../AGENTS.md).
+Parent: [`../AGENTS.md`](../AGENTS.md).
 
 ## Boundaries
 

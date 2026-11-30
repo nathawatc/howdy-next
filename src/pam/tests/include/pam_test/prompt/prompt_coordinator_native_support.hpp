@@ -1,6 +1,6 @@
 #pragma once
-#include "pam_test_support.hpp"
-#include "prompt/prompt_coordinator_fake.hpp"
+#include "pam_test/pam_test_support.hpp"
+#include "pam_test/prompt/prompt_coordinator_fake.hpp"
 #include "test_support.hpp"
 
 #include <fcntl.h>

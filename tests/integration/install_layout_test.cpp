@@ -419,9 +419,12 @@ auto main(int argc, char **argv) -> int {
 			different_prefix += "-different";
 		}
 		for (const auto &[directory, name] : {
-		         std::pair{fixture.build / "pam", "direct pam install root-ทดสอบ"},
-		         std::pair{fixture.build / "howdy", "direct howdy install root-ทดสอบ"},
-		         std::pair{fixture.build / "pam/po", "direct pam-po install root-ทดสอบ"},
+		         std::pair{fixture.build / "src", "direct src install root-ทดสอบ"},
+		         std::pair{fixture.build / "src/pam/po", "direct pam-po install root-ทดสอบ"},
+		         std::pair{fixture.build / "bin/pam_howdy", "direct pam install root-ทดสอบ"},
+		         std::pair{fixture.build / "bin/howdy", "direct howdy install root-ทดสอบ"},
+		         std::pair{fixture.build / "docs", "direct docs install root-ทดสอบ"},
+		         std::pair{fixture.build / "completions", "direct completions install root-ทดสอบ"},
 		     }) {
 			const auto direct_stage = fixture.build / name;
 			fixture.cleanup.push_back(direct_stage);

@@ -2,11 +2,11 @@
 #	define _GNU_SOURCE
 #endif
 
-#include "../child_process/internal.hpp"
 #include "paths.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_verdict.hpp"
 #include "runtime/child_process.hpp"
+#include "runtime/child_process/internal.hpp"
 #include "runtime/compare_launch.hpp"
 #include "runtime/compare_process.hpp"
 #include "support/bit_flags.hpp"

@@ -116,9 +116,9 @@ auto main(int argc, char **argv) -> int {
 		            date == Date(man8_text, "PAM_HOWDY", 8),
 		        "man pages do not share an ISO UTC date");
 		for (const auto &path : {
-		         source / "howdy/howdy.1.in",
-		         source / "howdy/howdy.ini.5.in",
-		         source / "pam/pam_howdy.8.in",
+		         source / "docs/man/howdy.1.in",
+		         source / "docs/man/howdy.ini.5.in",
+		         source / "docs/man/pam_howdy.8.in",
 		     }) {
 			Require(!std::regex_search(Read(path), std::regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")),
 			        "hardcoded calendar date in " + path.string());
@@ -179,8 +179,11 @@ auto main(int argc, char **argv) -> int {
 		Contains(man8_text, RoffPath(args.at(10)), man8);
 		Contains(man5_text, RoffPath(args.at(7)), man5);
 
-		for (const auto &path :
-		     {source / "howdy/howdy.1", source / "howdy/howdy.ini.5", source / "pam/pam_howdy.8"}) {
+		for (const auto &path : {
+		         source / "docs/man/howdy.1",
+		         source / "docs/man/howdy.ini.5",
+		         source / "docs/man/pam_howdy.8",
+		     }) {
 			Require(!fs::exists(path), "checked-in generated man page: " + path.string());
 		}
 		const auto readme = Read(source / "README.md");
@@ -190,11 +193,11 @@ auto main(int argc, char **argv) -> int {
 		         source / "README.md");
 		Contains(readme, "See `pam_howdy(8)` for PAM configuration and workaround modes.",
 		         source / "README.md");
-		const auto pam_readme = Read(source / "pam/README.md");
+		const auto pam_readme = Read(source / "src/pam/README.md");
 		Require(!std::regex_search(pam_readme,
 		                           std::regex("workaround=(off|input|native|native-input)")),
-		        "pam/README.md still contains workaround reference values");
-		Contains(pam_readme, "pam_howdy(8)", source / "pam/README.md");
+		        "src/pam/README.md still contains workaround reference values");
+		Contains(pam_readme, "pam_howdy(8)", source / "src/pam/README.md");
 
 		const auto manifest = build / "install_manifest.txt";
 		if (fs::is_regular_file(manifest)) {

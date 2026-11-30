@@ -1,5 +1,5 @@
-#include "../../src/config/config_utils/internal.hpp"
-#include "config/config_key_file_fuzz.hpp"
+#include "config_test/config_key_file_fuzz.hpp"
+#include "config_utils/internal.hpp"
 #include "test_support.hpp"
 
 #include <cstddef>

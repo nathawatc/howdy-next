@@ -1,6 +1,6 @@
-#include "compare/compare_privileges_test_groups.hpp"
-#include "compare/compare_privileges_test_support.hpp"
 #include "compare/privileges/internal.hpp"
+#include "compare_test/compare_privileges_test_groups.hpp"
+#include "compare_test/compare_privileges_test_support.hpp"
 #include "protocol/compare_exit.hpp"
 #include "test_support.hpp"
 

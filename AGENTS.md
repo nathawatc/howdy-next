@@ -5,9 +5,9 @@ local guides add detail without relaxing these invariants.
 
 ## Map
 
-- [`howdy/AGENTS.md`](howdy/AGENTS.md): native CLI, helpers, config, storage, vision, compare, and
+- [`src/AGENTS.md`](src/AGENTS.md): native CLI, helpers, config, storage, vision, compare, and
   tests
-- [`pam/AGENTS.md`](pam/AGENTS.md): PAM module, prompt handling, process runtime, translations, and
+- [`src/pam/AGENTS.md`](src/pam/AGENTS.md): PAM module, prompt handling, process runtime, translations, and
   tests
 - [`ci/archlinux/AGENTS.md`](ci/archlinux/AGENTS.md): Arch Linux CI container, build workflow, and
   clang-tidy workflow
@@ -26,17 +26,16 @@ local guides add detail without relaxing these invariants.
 - Resolve every pkg-config dependency through `howdy_pkg_check_modules()`
   (`cmake/howdy_pkg_config.cmake`) rather than `pkg_check_modules()` directly (header explains the
   CMake `Requires` bug).
-- A CTest logical suite may span multiple translation units; inspect `howdy/cmake/tests/*.cmake` or
-  `pam/cmake/tests/*.cmake` before assuming one file owns a suite.
+- A CTest logical suite may span multiple translation units; inspect
+  `src/<module>/tests/CMakeLists.txt` before assuming one file owns a suite.
 - Cover every install-time path rule in `cmake/install_config.cmake.in` with a case in
   `tests/cmake/install_config_test.cmake` (`native-howdy-install-config`).
 
 ## Golden Artifacts
 
 - `howdy_add_golden_test()` (`cmake/howdy_golden.cmake`, label `golden`) compares a generated
-  artifact with a committed file: `DT_NEEDED` lists (`howdy/tests/golden/`,
-  `pam/tests/golden/needed.txt`), PAM exports, the compare seccomp listing
-  (`howdy/tests/compare/golden/`), the staged install tree, and the CTest inventory
+  artifact with a committed file: `DT_NEEDED` lists (`bin/*/golden/`), PAM exports, the compare
+  seccomp listing (`src/compare/tests/golden/`), the staged install tree, and the CTest inventory
   (`tests/golden/`; superset, so tests may be added but not dropped or relabeled).
 - Never hand-edit a golden. Regenerate with `HOWDY_UPDATE_GOLDENS=1 ctest --preset debug -L golden`
   and commit the diff with the change that caused it; the diff is the review surface.

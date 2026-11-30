@@ -1,5 +1,5 @@
 #include "cli/snapshot/internal.hpp"
-#include "cli/snapshot_writer_test_support.hpp"
+#include "cli_test/snapshot_writer_test_support.hpp"
 #include "support/atomic_files.hpp"
 #include "support/eintr.hpp"
 #include "test_support.hpp"

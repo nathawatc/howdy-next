@@ -1,24 +1,13 @@
-add_library(howdy_man_reference STATIC src/docs/man_reference.cpp)
+install(SCRIPT "${PROJECT_BINARY_DIR}/cmake_install_prefix_guard.cmake")
+install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
+
+add_library(howdy_man_reference STATIC "${PROJECT_SOURCE_DIR}/src/docs/src/man_reference.cpp")
 howdy_configure_native_target(howdy_man_reference)
 target_link_libraries(
  howdy_man_reference
  PRIVATE howdy_command_catalog howdy_config_schema
 )
-target_include_directories(
- howdy_man_reference
- PUBLIC "${PROJECT_SOURCE_DIR}/pam/include"
-)
 
-add_executable(howdy_docs_generator src/tools/generate_docs.cpp)
-howdy_configure_native_target(howdy_docs_generator)
-target_link_libraries(
- howdy_docs_generator
- PRIVATE
-  howdy_command_catalog
-  howdy_pam_option_catalog
-  howdy_config_schema
-  howdy_man_reference
-)
 
 set(HOWDY_DOC_REFERENCE_DIR "${PROJECT_BINARY_DIR}/generated/docs")
 set(
@@ -34,9 +23,9 @@ set(
  HOWDY_CONFIG_REFERENCE_PATH
  "${HOWDY_DOC_REFERENCE_DIR}/howdy-ini-options.roff"
 )
-set(HOWDY_MAN1_PATH "${CMAKE_CURRENT_BINARY_DIR}/howdy.1")
-set(HOWDY_MAN5_PATH "${CMAKE_CURRENT_BINARY_DIR}/howdy.ini.5")
-set(HOWDY_MAN8_PATH "${CMAKE_CURRENT_BINARY_DIR}/pam_howdy.8")
+
+
+
 set(HOWDY_MAN_COMPOSE_SCRIPT "${PROJECT_SOURCE_DIR}/cmake/compose_man.cmake")
 
 add_custom_command(
@@ -53,11 +42,11 @@ add_custom_command(
   --output-dir "${HOWDY_DOC_REFERENCE_DIR}"
  COMMAND
   "${CMAKE_COMMAND}"
-  "-DMAN1_TEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/howdy.1.in"
+  "-DMAN1_TEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/man/howdy.1.in"
   "-DMAN1_OUTPUT_PATH=${HOWDY_MAN1_PATH}"
-  "-DMAN5_TEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/howdy.ini.5.in"
+  "-DMAN5_TEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/man/howdy.ini.5.in"
   "-DMAN5_OUTPUT_PATH=${HOWDY_MAN5_PATH}"
-  "-DMAN8_TEMPLATE=${PROJECT_SOURCE_DIR}/pam/pam_howdy.8.in"
+  "-DMAN8_TEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/man/pam_howdy.8.in"
   "-DMAN8_OUTPUT_PATH=${HOWDY_MAN8_PATH}"
   "-DCOMMAND_REFERENCE=${HOWDY_COMMAND_REFERENCE_PATH}"
   "-DOPTION_REFERENCE=${HOWDY_OPTION_REFERENCE_PATH}"
@@ -73,9 +62,9 @@ add_custom_command(
   -P "${HOWDY_MAN_COMPOSE_SCRIPT}"
  DEPENDS
   howdy_docs_generator
-  "${CMAKE_CURRENT_SOURCE_DIR}/howdy.1.in"
-  "${CMAKE_CURRENT_SOURCE_DIR}/howdy.ini.5.in"
-  "${PROJECT_SOURCE_DIR}/pam/pam_howdy.8.in"
+  "${CMAKE_CURRENT_SOURCE_DIR}/man/howdy.1.in"
+  "${CMAKE_CURRENT_SOURCE_DIR}/man/howdy.ini.5.in"
+  "${CMAKE_CURRENT_SOURCE_DIR}/man/pam_howdy.8.in"
   "${HOWDY_MAN_COMPOSE_SCRIPT}"
  COMMENT "Generating and composing Howdy manual pages"
  VERBATIM

@@ -1,9 +1,9 @@
-set(pam_integration_dir "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration")
+set(pam_integration_dir "${CMAKE_CURRENT_SOURCE_DIR}")
 add_executable(pam_installed_path_validator
-               tests/integration/installed_pam_path_validator.cpp)
+               installed_pam_path_validator.cpp)
 howdy_configure_pam_test_target(pam_installed_path_validator)
 add_executable(pam_installed_state_verifier
-               tests/integration/installed_pam_state_verifier.cpp)
+               installed_pam_state_verifier.cpp)
 howdy_configure_pam_test_target(pam_installed_state_verifier)
 target_link_libraries(pam_installed_state_verifier PRIVATE howdy_runtime_descriptor_message)
 add_test(
@@ -12,7 +12,6 @@ add_test(
 )
 add_test(NAME pam-installed-setuid-state-verifier
  COMMAND pam_installed_state_verifier --self-test)
-howdy_set_test_timeouts()
 
 if(HOWDY_ENABLE_PRIVILEGED_TESTS)
   set(
@@ -30,22 +29,22 @@ if(HOWDY_ENABLE_PRIVILEGED_TESTS)
   if(HOWDY_HAVE_PAM_START_CONFDIR)
     add_executable(
    pam_installed_e2e_driver
-   tests/integration/installed_pam_driver.cpp
+   installed_pam_driver.cpp
   )
     howdy_configure_pam_target(pam_installed_e2e_driver)
     target_link_libraries(pam_installed_e2e_driver PRIVATE PAM::PAM)
     add_executable(
    pam_installed_compare_e2e_probe
-   tests/integration/installed_compare_e2e_probe.cpp
+   installed_compare_e2e_probe.cpp
   )
     howdy_configure_pam_target(pam_installed_compare_e2e_probe)
     add_executable(
    pam_installed_runtime_e2e_driver
-   tests/integration/installed_runtime_e2e_driver.cpp
+   installed_runtime_e2e_driver.cpp
   )
     howdy_configure_pam_target(pam_installed_runtime_e2e_driver)
     add_executable(pam_installed_install_environment_test
-   tests/integration/installed_pam_install_environment_test.cpp)
+   installed_pam_install_environment_test.cpp)
     howdy_configure_pam_test_target(pam_installed_install_environment_test)
     target_link_libraries(
    pam_installed_runtime_e2e_driver

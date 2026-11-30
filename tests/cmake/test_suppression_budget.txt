@@ -1,17 +1,14 @@
 # Test-tree clang-tidy suppressions and diagnostic pragmas per directory (SUP-TEST).
 # The count must equal the budget: lower it when a suppression goes, and treat raising it as
 # a Tier 2 change. Checked by native-howdy-module-boundaries.
-howdy/tests/auth_helper 1
-howdy/tests/cli 2
-howdy/tests/compare 4
-howdy/tests/config 2
-howdy/tests/include 4
-howdy/tests/integration 3
-howdy/tests/protocol 3
-howdy/tests/storage 3
-howdy/tests/support 3
-howdy/tests/vision 5
-pam/tests/include 6
-pam/tests/integration 7
-pam/tests/prompt 1
-pam/tests/runtime 5
+src/auth_helper/tests 1
+src/cli/tests 2
+src/compare/tests 6
+src/config/tests 2
+src/pam/tests 12
+src/protocol/tests 3
+src/storage/tests 3
+src/support/tests 3
+src/vision/tests 7
+tests/e2e 7
+tests/integration 3

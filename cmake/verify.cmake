@@ -50,7 +50,7 @@ endif()
 if(FUZZ_SECONDS STREQUAL "")
   set(FUZZ_SECONDS 60)
 endif()
-if(NOT SCOPE MATCHES "^(auto|all|module:[a-z_/]+)$")
+if(NOT SCOPE MATCHES "^(auto|all|module:[a-z_]+)$")
   message(FATAL_ERROR "SCOPE must be auto, all or module:<name>, not '${SCOPE}'")
 endif()
 if(NOT FUZZ_SECONDS MATCHES "^[0-9]+$")
@@ -116,8 +116,7 @@ foreach(entry IN LISTS HOWDY_FUZZER_PATHS)
   endif()
   set(fuzzer_scope_paths "${changed_paths}")
   if(SCOPE MATCHES "^module:(.+)$")
-    string(REGEX REPLACE "^[a-z]+/" "" module_dir "${CMAKE_MATCH_1}")
-    set(fuzzer_scope_paths "howdy/src/${module_dir}/")
+    set(fuzzer_scope_paths "src/${CMAKE_MATCH_1}/")
   endif()
   foreach(path IN LISTS fuzzer_scope_paths)
     if(path MATCHES "${fuzzer_regex}")
@@ -179,7 +178,7 @@ set(G4_commands
 if(tidy_full)
   # A lint configuration change can affect every translation unit.
   list(APPEND G4_commands &&
-    run-clang-tidy -p build/debug -quiet "${source_dir}/(howdy|pam|tests)/")
+    run-clang-tidy -p build/debug -quiet "${source_dir}/(src|bin|tools|tests)/")
 endif()
 set(G5_commands
   "${CMAKE_COMMAND}" --preset asan &&

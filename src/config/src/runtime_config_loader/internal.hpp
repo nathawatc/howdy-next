@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../config_reader/internal.hpp"
 #include "config/config_schema.hpp"
+#include "config_reader/internal.hpp"
 #include "support/ascii.hpp"
 
 #include <algorithm>

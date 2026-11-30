@@ -1,6 +1,6 @@
-#include "atomic_output.hpp"
 #include "config/config_schema.hpp"
 #include "config/config_template.hpp"
+#include "support/atomic_output.hpp"
 
 #include <cstddef>
 #include <filesystem>

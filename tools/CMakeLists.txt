@@ -1,0 +1,3 @@
+add_subdirectory(generate_config)
+add_subdirectory(generate_docs)
+add_subdirectory(install_preflight)

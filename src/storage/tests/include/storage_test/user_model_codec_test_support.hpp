@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../../../src/storage/user_model_codec/internal.hpp"
 #include "test_support.hpp"
+#include "user_model_codec/internal.hpp"
 
 #include <cstddef>
 #include <string>

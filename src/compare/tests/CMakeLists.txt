@@ -21,7 +21,7 @@ howdy_assert_binary_result(native-compare-missing-user howdy_compare 12 "" "")
 howdy_add_native_test(
  howdy_compare_entrypoint_test
  native-compare-no-model
- tests/compare/compare_entrypoint_test.cpp
+ compare_entrypoint_test.cpp
 )
 set(
  compare_no_model_root
@@ -41,7 +41,7 @@ set(compare_success_root "${CMAKE_CURRENT_BINARY_DIR}/compare-success-test")
 howdy_add_native_test(
  howdy_compare_entrypoint_success_test
  native-compare-entrypoint-success
- tests/compare/compare_entrypoint_success_test.cpp
+ compare_entrypoint_success_test.cpp
 )
 target_compile_definitions(
  howdy_compare_entrypoint_success_test
@@ -62,14 +62,14 @@ set_tests_properties(
 howdy_add_native_test(
  howdy_compare_args_test
  native-compare-args
- tests/compare/compare_args_test.cpp
+ compare_args_test.cpp
 )
 target_link_libraries(howdy_compare_args_test PRIVATE howdy_compare_args)
 
 howdy_add_native_test(
  howdy_compare_logic_test
  native-compare-logic
- tests/compare/compare_logic_test.cpp
+ compare_logic_test.cpp
 )
 target_link_libraries(
  howdy_compare_logic_test PRIVATE howdy_compare_logic howdy_opencv
@@ -78,9 +78,9 @@ target_link_libraries(
 howdy_add_native_test(
  howdy_compare_engine_test
  native-compare-engine
- tests/compare/compare_engine_test.cpp
- tests/compare/compare_engine_frame_test.cpp
- tests/compare/compare_engine_inference_test.cpp
+ compare_engine_test.cpp
+ compare_engine_frame_test.cpp
+ compare_engine_inference_test.cpp
 )
 target_link_libraries(
  howdy_compare_engine_test
@@ -92,7 +92,7 @@ target_link_libraries(
 howdy_add_native_test(
  howdy_compare_capture_session_test
  native-compare-capture-session
- tests/compare/compare_capture_session_test.cpp
+ compare_capture_session_test.cpp
 )
 target_link_libraries(
  howdy_compare_capture_session_test
@@ -102,10 +102,10 @@ target_link_libraries(
 howdy_add_native_test(
  howdy_compare_privileges_test
  native-compare-privileges
- tests/compare/compare_privileges_test.cpp
- tests/compare/compare_privileges_non_root_test.cpp
- tests/compare/compare_privileges_privileged_test.cpp
- tests/compare/compare_privileges_fatal_test.cpp
+ compare_privileges_test.cpp
+ compare_privileges_non_root_test.cpp
+ compare_privileges_privileged_test.cpp
+ compare_privileges_fatal_test.cpp
 )
 target_link_libraries(
  howdy_compare_privileges_test PRIVATE howdy_compare_privileges
@@ -114,7 +114,7 @@ target_link_libraries(
 howdy_add_native_test(
  howdy_compare_processing_test
  native-compare-processing
- tests/compare/compare_processing_test.cpp
+ compare_processing_test.cpp
 )
 target_link_libraries(
  howdy_compare_processing_test PRIVATE howdy_compare_processing
@@ -123,15 +123,15 @@ target_link_libraries(
 howdy_add_native_test(
  howdy_compare_sandbox_test
  native-compare-sandbox
- tests/compare/compare_sandbox_test.cpp
- tests/compare/compare_sandbox_limit_test.cpp
- tests/compare/compare_sandbox_tracing_test.cpp
- tests/compare/compare_sandbox_seccomp_test.cpp
- tests/compare/compare_sandbox_seccomp_exec_test.cpp
+ compare_sandbox_test.cpp
+ compare_sandbox_limit_test.cpp
+ compare_sandbox_tracing_test.cpp
+ compare_sandbox_seccomp_test.cpp
+ compare_sandbox_seccomp_exec_test.cpp
 )
 target_link_libraries(howdy_compare_sandbox_test PRIVATE howdy_compare_sandbox)
 
-add_executable(howdy_seccomp_allowlist_dump tests/compare/seccomp_allowlist_dump.cpp)
+add_executable(howdy_seccomp_allowlist_dump seccomp_allowlist_dump.cpp)
 howdy_configure_native_test_target(howdy_seccomp_allowlist_dump)
 target_link_libraries(howdy_seccomp_allowlist_dump PRIVATE howdy_compare_sandbox)
 set(howdy_seccomp_arch "${CMAKE_SYSTEM_PROCESSOR}")
@@ -141,7 +141,7 @@ elseif(howdy_seccomp_arch STREQUAL "arm64")
   set(howdy_seccomp_arch aarch64)
 endif()
 set(howdy_seccomp_golden
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/compare/golden/seccomp_allowlist-${howdy_seccomp_arch}.txt")
+    "${CMAKE_CURRENT_SOURCE_DIR}/golden/seccomp_allowlist-${howdy_seccomp_arch}.txt")
 # Each architecture has its own syscall table and needs its own reviewed golden. To add one, create
 # the empty file, reconfigure, and run the test with HOWDY_UPDATE_GOLDENS=1.
 if(EXISTS "${howdy_seccomp_golden}")
@@ -160,13 +160,13 @@ endif()
 howdy_add_native_test(
  howdy_compare_sandbox_unsupported_arch_test
  native-compare-sandbox-unsupported-arch
- tests/compare/compare_sandbox_test.cpp
- tests/compare/compare_sandbox_limit_test.cpp
- tests/compare/compare_sandbox_tracing_test.cpp
- tests/compare/compare_sandbox_seccomp_test.cpp
- tests/compare/compare_sandbox_seccomp_exec_test.cpp
- src/compare/sandbox.cpp
- src/compare/sandbox/seccomp.cpp
+ compare_sandbox_test.cpp
+ compare_sandbox_limit_test.cpp
+ compare_sandbox_tracing_test.cpp
+ compare_sandbox_seccomp_test.cpp
+ compare_sandbox_seccomp_exec_test.cpp
+ ${PROJECT_SOURCE_DIR}/src/compare/src/sandbox.cpp
+ ${PROJECT_SOURCE_DIR}/src/compare/src/sandbox/seccomp.cpp
 )
 target_compile_definitions(
  howdy_compare_sandbox_unsupported_arch_test

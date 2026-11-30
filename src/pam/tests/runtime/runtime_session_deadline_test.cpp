@@ -1,8 +1,8 @@
+#include "pam_test/runtime/runtime_session_process_test_support.hpp"
+#include "pam_test/runtime/runtime_session_test_groups.hpp"
+#include "pam_test/support/process_test_support.hpp"
 #include "runtime/auth_helper_process.hpp"
 #include "runtime/runtime_session.hpp"
-#include "runtime/runtime_session_process_test_support.hpp"
-#include "runtime/runtime_session_test_groups.hpp"
-#include "support/process_test_support.hpp"
 #include "support/scoped_fd.hpp"
 #include "test_support.hpp"
 

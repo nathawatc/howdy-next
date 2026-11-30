@@ -4,11 +4,11 @@
 // mutations.cpp: document loading and the Mutate transaction, which depend on the codec. Never
 // include this from readiness.cpp (see src/storage/user_model_store/AGENTS.md).
 
-#include "../user_model_codec/internal.hpp"
 #include "readiness/internal.hpp"
 #include "storage/user_model_status.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage/user_model_types.hpp"
+#include "user_model_codec/internal.hpp"
 
 #include <cstdint>
 #include <filesystem>

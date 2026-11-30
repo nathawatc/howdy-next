@@ -11,22 +11,24 @@ file(REMOVE_RECURSE "${HOWDY_TEST_ROOT}")
 
 # <expected tier>|<path>
 set(tier_cases
-  "1|howdy/src/cli/add.cpp"
-  "1|howdy/src/vision/face_model.cpp"
-  "1|howdy/src/config/config_schema.cpp"
-  "1|howdy/src/storage/user_model_codec.cpp"
-  "1|howdy/tests/cli/add_test.cpp"
+  "1|src/cli/src/add.cpp"
+  "1|src/vision/src/face_model.cpp"
+  "1|src/config/src/config_schema.cpp"
+  "1|src/storage/src/user_model_codec.cpp"
+  "1|src/cli/tests/add_test.cpp"
   "1|README.md"
   "1|AGENTS.md"
-  "2|howdy/src/compare/sandbox/seccomp.cpp"
-  "2|howdy/include/support/file_security.hpp"
-  "2|howdy/src/storage/user_model_store/transaction.cpp"
-  "2|howdy/src/storage/user_model_store/mutations.cpp"
-  "2|howdy/src/config/config_utils/file_ops.cpp"
-  "2|pam/src/runtime/child_process.cpp"
+  "2|src/compare/src/sandbox/seccomp.cpp"
+  "2|src/support/include/support/file_security.hpp"
+  "2|src/storage/src/user_model_store/transaction.cpp"
+  "2|src/storage/src/user_model_store/mutations.cpp"
+  "2|src/config/src/config_utils/file_ops.cpp"
+  "2|src/pam/src/runtime/child_process.cpp"
   "2|cmake/verify.cmake"
   "2|CMakeLists.txt"
-  "2|howdy/CMakeLists.txt"
+  "2|src/CMakeLists.txt"
+  "2|bin/pam_howdy/CMakeLists.txt"
+  "1|src/cli/tests/CMakeLists.txt"
   "2|CMakePresets.json"
   "2|.clang-tidy"
   "2|tests/cmake/lint_suppressions.txt"
@@ -44,7 +46,7 @@ foreach(case IN LISTS tier_cases)
     message(FATAL_ERROR "${path}: tier ${tier}, expected ${expected}")
   endif()
 endforeach()
-howdy_review_tier("howdy/src/cli/add.cpp;pam/src/module/auth_flow.cpp" mixed)
+howdy_review_tier("src/cli/src/add.cpp;src/pam/src/module/auth_flow.cpp" mixed)
 if(NOT mixed EQUAL 2)
   message(FATAL_ERROR "the highest tier in a change must win, got ${mixed}")
 endif()
@@ -74,12 +76,12 @@ endfunction()
 
 # The PR workflow reads these lines.
 run_verify(tier_output tier_result -DPRINT_TIER=ON
-           "-DPATHS=pam/src/module/auth_flow.cpp,cmake/x.cmake")
+           "-DPATHS=src/pam/src/module/auth_flow.cpp,cmake/x.cmake")
 expect("${tier_output}" "TIER=2\n" "PRINT_TIER")
-expect("${tier_output}" "TIER2_PATH=pam/src/module/auth_flow.cpp\n" "PRINT_TIER")
+expect("${tier_output}" "TIER2_PATH=src/pam/src/module/auth_flow.cpp\n" "PRINT_TIER")
 expect("${tier_output}" "REQUIRES=G10\n" "PRINT_TIER")
 expect("${tier_output}" "REQUIRES=G11\n" "PRINT_TIER")
-run_verify(tier1_output tier1_result -DPRINT_TIER=ON "-DPATHS=howdy/src/cli/add.cpp")
+run_verify(tier1_output tier1_result -DPRINT_TIER=ON "-DPATHS=src/cli/src/add.cpp")
 expect("${tier1_output}" "TIER=1\n" "PRINT_TIER Tier 1")
 string(FIND "${tier1_output}" "REQUIRES=" requires_position)
 if(NOT requires_position EQUAL -1)
@@ -87,7 +89,7 @@ if(NOT requires_position EQUAL -1)
 endif()
 
 # A dry run plans every gate in order and ends with the contract line.
-run_verify(plan_output plan_result -DDRY_RUN=ON -DSCOPE=all "-DPATHS=howdy/src/cli/add.cpp")
+run_verify(plan_output plan_result -DDRY_RUN=ON -DSCOPE=all "-DPATHS=src/cli/src/add.cpp")
 if(NOT plan_result EQUAL 0)
   message(FATAL_ERROR "dry run failed:\n${plan_output}")
 endif()
@@ -104,8 +106,8 @@ if(NOT EXISTS "${HOWDY_TEST_ROOT}/report.md")
   message(FATAL_ERROR "no report.md in ${HOWDY_TEST_ROOT}")
 endif()
 
-run_verify(module_output module_result -DDRY_RUN=ON -DSCOPE=module:howdy/protocol
-           "-DPATHS=howdy/src/cli/add.cpp")
+run_verify(module_output module_result -DDRY_RUN=ON -DSCOPE=module:protocol
+           "-DPATHS=src/cli/src/add.cpp")
 string(REGEX MATCHALL "PLAN (G[0-9]+) " module_plans "${module_output}")
 string(REGEX REPLACE "PLAN (G[0-9]+) " "\\1" module_planned "${module_plans}")
 if(NOT module_planned STREQUAL "G1;G4;G6;G7;G8;G9;G12")

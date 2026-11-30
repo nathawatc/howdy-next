@@ -1,0 +1,3 @@
+void Spin() {
+	asm("nop");
+}

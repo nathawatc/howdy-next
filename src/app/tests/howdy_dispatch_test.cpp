@@ -1,7 +1,7 @@
 #include "app/command_catalog.hpp"
 #include "app/command_invocation.hpp"
 #include "app/howdy/internal.hpp"
-#include "app/howdy_dispatch_test_support.hpp"
+#include "app_test/howdy_dispatch_test_support.hpp"
 #include "support/invoking_user.hpp"
 #include "test_support.hpp"
 

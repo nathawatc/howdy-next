@@ -1,4 +1,4 @@
-#include "cli/download_models_test_support.hpp"
+#include "cli_test/download_models_test_support.hpp"
 
 #include <algorithm>
 #include <array>

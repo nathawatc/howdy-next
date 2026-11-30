@@ -1,6 +1,6 @@
 # Howdy Test Guidelines
 
-Parent: [`../AGENTS.md`](../AGENTS.md). Read the matching `src/<subsystem>/AGENTS.md` before
+Parent: [`../src/AGENTS.md`](../src/AGENTS.md). Read the matching `src/<subsystem>/AGENTS.md` before
 changing tests for a subsystem.
 
 ## Rules

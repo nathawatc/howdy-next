@@ -25,7 +25,7 @@ namespace howdy::test {
 	inline auto PamStartForTest(const char *service, const char *username,
 	                            const struct pam_conv *conversation, pam_handle_t **handle) -> int {
 #ifdef HOWDY_PAM_TEST_CONFDIR
-		// pam/tests/confdir holds only an empty "other" service, which Linux-PAM uses for every
+		// src/pam/tests/confdir holds only an empty "other" service, which Linux-PAM uses for every
 		// service name without its own file, so these tests never read /etc/pam.d.
 		return pam_start_confdir(service, username, conversation, HOWDY_PAM_TEST_CONFDIR, handle);
 #else

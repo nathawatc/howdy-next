@@ -1,5 +1,5 @@
 #include "config/config_utils.hpp"
-#include "config/config_utils_test_support.hpp"
+#include "config_test/config_utils_test_support.hpp"
 #include "support/bit_flags.hpp"
 #include "test_support.hpp"
 

@@ -1,11 +1,11 @@
+#include "pam_test/prompt/prompt_coordinator_fake.hpp"
+#include "pam_test/runtime/compare_process_test_support.hpp"
+#include "pam_test/support/process_test_support.hpp"
 #include "prompt/prompt_coordinator.hpp"
-#include "prompt/prompt_coordinator_fake.hpp"
 #include "prompt/workaround.hpp"
 #include "runtime/child_process.hpp"
 #include "runtime/compare_launch.hpp"
 #include "runtime/compare_process.hpp"
-#include "runtime/compare_process_test_support.hpp"
-#include "support/process_test_support.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>

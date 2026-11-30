@@ -1,6 +1,6 @@
 #include "module/entrypoint.hpp"
 #include "module/pam_options.hpp"
-#include "pam_test_support.hpp"
+#include "pam_test/pam_test_support.hpp"
 #include "test_support.hpp"
 
 #include <array>

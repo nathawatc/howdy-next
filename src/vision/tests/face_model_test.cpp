@@ -7,8 +7,8 @@
 #include "vision/face_encoding.hpp"
 #include "vision/face_inference.hpp"
 #include "vision/face_model.hpp"
-#include "vision/face_model_test_access.hpp"
-#include "vision/face_model_test_support.hpp"
+#include "vision_test/face_model_test_access.hpp"
+#include "vision_test/face_model_test_support.hpp"
 
 #include <array>
 #include <cstddef>

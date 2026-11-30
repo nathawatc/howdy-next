@@ -3,8 +3,8 @@
 #include "test_support.hpp"
 #include "vision/face_model.hpp"
 #include "vision/face_model/internal.hpp"
-#include "vision/face_model_test_access.hpp"
-#include "vision/face_model_test_support.hpp"
+#include "vision_test/face_model_test_access.hpp"
+#include "vision_test/face_model_test_support.hpp"
 
 #include <array>
 #include <cstdlib>

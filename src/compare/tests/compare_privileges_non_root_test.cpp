@@ -1,6 +1,6 @@
-#include "compare/compare_privileges_test_groups.hpp"
-#include "compare/compare_privileges_test_support.hpp"
 #include "compare/privileges.hpp"
+#include "compare_test/compare_privileges_test_groups.hpp"
+#include "compare_test/compare_privileges_test_support.hpp"
 
 #include <algorithm>
 #include <array>

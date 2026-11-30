@@ -14,16 +14,16 @@ file(
 howdy_add_native_test(
  howdy_file_security_test
  native-file-security
- tests/support/file_security_test.cpp
+ file_security_test.cpp
 )
 
 howdy_add_native_test(
  howdy_atomic_files_test
  native-atomic-files
- tests/support/atomic_files_test.cpp
+ atomic_files_test.cpp
 )
 
-set_tests_properties(
+howdy_set_tests_properties(
  native-auth-helper
  native-config-utils
  native-runtime-config-load
@@ -40,7 +40,7 @@ set_tests_properties(
  PROPERTIES WORKING_DIRECTORY "${howdy_security_test_workdir}"
 )
 
-set_tests_properties(
+howdy_set_tests_properties(
  native-runtime-config-load
  native-runtime-config
  PROPERTIES ENVIRONMENT "TMPDIR=${howdy_security_test_workdir}"
@@ -49,13 +49,13 @@ set_tests_properties(
 howdy_add_native_test(
  howdy_atomic_files_fallback_test
  native-atomic-files-fallback
- tests/support/atomic_files_fallback_test.cpp
+ atomic_files_fallback_test.cpp
 )
 
 howdy_add_native_test(
  howdy_fd_io_test
  native-fd-io
- tests/support/fd_io_test.cpp
+ fd_io_test.cpp
 )
 target_link_options(howdy_fd_io_test PRIVATE "LINKER:--wrap=read"
                       "LINKER:--wrap=__read_chk" "LINKER:--wrap=write")
@@ -63,56 +63,56 @@ target_link_options(howdy_fd_io_test PRIVATE "LINKER:--wrap=read"
 howdy_add_native_test(
  howdy_user_names_test
  native-user-names
- tests/support/user_names_test.cpp
+ user_names_test.cpp
 )
 
 howdy_add_native_test(
  howdy_passwd_lookup_test
  native-passwd-lookup
- tests/support/passwd_lookup_test.cpp
+ passwd_lookup_test.cpp
 )
 
 howdy_add_native_test(
  howdy_invoking_user_env_test
  native-invoking-user-env
- tests/support/invoking_user_env_test.cpp
+ invoking_user_env_test.cpp
 )
 
 howdy_add_native_test(
  howdy_wayland_display_test
  native-wayland-display
- tests/support/wayland_display_test.cpp
+ wayland_display_test.cpp
 )
 
 howdy_add_native_test(
  howdy_capture_device_path_test
  native-capture-device-path
- tests/support/capture_device_path_test.cpp
+ capture_device_path_test.cpp
 )
 
 howdy_add_native_test(
  howdy_capture_exposure_test
  native-capture-exposure
- tests/support/capture_exposure_test.cpp
+ capture_exposure_test.cpp
 )
 target_link_libraries(howdy_capture_exposure_test PRIVATE howdy_opencv)
 
 howdy_add_native_test(
  howdy_best_effort_test
  native-best-effort
- tests/support/best_effort_test.cpp
+ best_effort_test.cpp
 )
 
 howdy_add_native_test(
  howdy_cpu_topology_test
  native-cpu-topology
- tests/support/cpu_topology_test.cpp
+ cpu_topology_test.cpp
 )
 
 howdy_add_native_test(
  howdy_runtime_descriptor_message_test
  native-runtime-descriptor-message
- tests/protocol/runtime_descriptor_message_test.cpp
+ ${PROJECT_SOURCE_DIR}/src/protocol/tests/runtime_descriptor_message_test.cpp
 )
 target_link_libraries(
  howdy_runtime_descriptor_message_test
@@ -123,8 +123,8 @@ target_link_libraries(
 howdy_add_native_test(
  howdy_runtime_descriptor_message_fuzz_replay
  native-runtime-descriptor-message-fuzz-replay
- tests/protocol/runtime_descriptor_message_fuzz.cpp
- tests/protocol/runtime_descriptor_message_fuzz_replay.cpp
+ ${PROJECT_SOURCE_DIR}/src/protocol/tests/runtime_descriptor_message_fuzz.cpp
+ ${PROJECT_SOURCE_DIR}/src/protocol/tests/runtime_descriptor_message_fuzz_replay.cpp
 )
 target_link_libraries(
  howdy_runtime_descriptor_message_fuzz_replay
@@ -134,7 +134,7 @@ target_link_libraries(
 if(HOWDY_BUILD_FUZZERS)
   howdy_add_native_fuzzer(
   howdy_runtime_descriptor_message_fuzzer
-  tests/protocol/runtime_descriptor_message_fuzz.cpp
-  src/protocol/runtime_descriptor_message.cpp
+  ${PROJECT_SOURCE_DIR}/src/protocol/tests/runtime_descriptor_message_fuzz.cpp
+  ${PROJECT_SOURCE_DIR}/src/protocol/src/runtime_descriptor_message.cpp
  )
 endif()

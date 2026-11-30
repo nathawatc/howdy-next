@@ -2,7 +2,7 @@
 
 #include "model_assets/model_file.hpp"
 #include "test_support.hpp"
-#include "vision/face_model_test_access.hpp"
+#include "vision_test/face_model_test_access.hpp"
 
 #include <filesystem>
 #include <new>

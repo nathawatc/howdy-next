@@ -1,5 +1,5 @@
 #include "cli/download_models/internal.hpp"
-#include "cli/download_models_test_support.hpp"
+#include "cli_test/download_models_test_support.hpp"
 #include "support/atomic_files.hpp"
 #include "support/scoped_stream_capture.hpp"
 #include "test_support.hpp"

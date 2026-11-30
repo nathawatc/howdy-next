@@ -1,7 +1,7 @@
 # User-Model Store Guidelines
 
-Parent: [`../AGENTS.md`](../AGENTS.md). Related:
-[`../../auth_helper/AGENTS.md`](../../auth_helper/AGENTS.md).
+Parent: [`../../AGENTS.md`](../../AGENTS.md). Related:
+[`../../../auth_helper/AGENTS.md`](../../../auth_helper/AGENTS.md).
 
 ## Boundaries
 

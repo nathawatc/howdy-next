@@ -1,4 +1,4 @@
-#include "compare/compare_engine_test_support.hpp"
+#include "compare_test/compare_engine_test_support.hpp"
 
 auto main() -> int {
 	bool ok = true;

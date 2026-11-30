@@ -1,7 +1,7 @@
-#include "pam_test_support.hpp"
+#include "pam_test/pam_test_support.hpp"
+#include "pam_test/prompt/native_prompt_test_groups.hpp"
+#include "pam_test/prompt/native_prompt_test_support.hpp"
 #include "prompt/native_prompt_conversation.hpp"
-#include "prompt/native_prompt_test_groups.hpp"
-#include "prompt/native_prompt_test_support.hpp"
 #include "support/eintr.hpp"
 #include "test_support.hpp"
 

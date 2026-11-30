@@ -1,4 +1,4 @@
-#include "auth_helper/auth_helper_test_groups.hpp"
+#include "auth_helper_test/auth_helper_test_groups.hpp"
 #include "test_support.hpp"
 
 #include <filesystem>

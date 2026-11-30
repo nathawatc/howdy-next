@@ -1,6 +1,6 @@
 # PAM Package Guidelines
 
-Parent: [`../AGENTS.md`](../AGENTS.md).
+Parent: [`../../AGENTS.md`](../../AGENTS.md).
 
 ## Subsystems
 
@@ -26,7 +26,8 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
   config from environment overrides.
 - `pam_howdy` must not link vision, OpenCV, `howdy_user_models`/codec, yyjson, the CLI, libcurl,
   OpenSSL, compare, or model assets: `howdy_check_forbidden_closure(pam_howdy ...)` in
-  `pam/CMakeLists.txt` fails configuration, and `pam-module-needed-libraries` and
+  `bin/pam_howdy/CMakeLists.txt` fails configuration, and `pam-module-needed-libraries` and
   `pam-module-exports` lock `DT_NEEDED` and the six `pam_sm_*` exports as goldens.
-- `pam/CMakeLists.txt` owns module and install targets; `pam/po/` owns gettext catalogs (`POTFILES`
+- `src/pam/CMakeLists.txt` owns the PAM libraries and `bin/pam_howdy/CMakeLists.txt` the module and
+  its install rule; `src/pam/po/` owns gettext catalogs (`POTFILES`
   and `LINGUAS`, validated by `pam-translation-catalogs`).

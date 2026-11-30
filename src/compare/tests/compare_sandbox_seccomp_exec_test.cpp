@@ -1,6 +1,6 @@
-#include "compare/compare_sandbox_test_groups.hpp"
 #include "compare/sandbox.hpp"
 #include "compare/sandbox/internal.hpp"
+#include "compare_test/compare_sandbox_test_groups.hpp"
 #include "support/eintr.hpp"
 #include "test_support.hpp"
 

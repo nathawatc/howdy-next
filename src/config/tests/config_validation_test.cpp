@@ -1,7 +1,7 @@
-#include "../../src/config/config_reader/internal.hpp"
-#include "../../src/config/config_validation/internal.hpp"
-#include "../../src/config/runtime_config_loader/internal.hpp"
 #include "config/config_schema.hpp"
+#include "config_reader/internal.hpp"
+#include "config_validation/internal.hpp"
+#include "runtime_config_loader/internal.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>

@@ -1,0 +1,2 @@
+add_executable(howdy_install_preflight main.cpp)
+howdy_configure_native_target(howdy_install_preflight)

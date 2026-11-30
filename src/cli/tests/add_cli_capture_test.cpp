@@ -1,6 +1,6 @@
 #include "cli/add/enrollment_capture.hpp"
 #include "cli/add/internal.hpp"
-#include "cli/add_cli_test_support.hpp"
+#include "cli_test/add_cli_test_support.hpp"
 
 #include <iostream>
 #include <sstream>

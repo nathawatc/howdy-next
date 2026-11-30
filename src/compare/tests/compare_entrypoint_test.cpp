@@ -1,7 +1,7 @@
-#include "compare/compare_descriptor_test_support.hpp"
 #include "compare/entrypoint.hpp"
 #include "compare/entrypoint/dependencies.hpp"
 #include "compare/sandbox.hpp"
+#include "compare_test/compare_descriptor_test_support.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_exit.hpp"
@@ -25,6 +25,7 @@
 
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <sys/wait.h>
 
 #ifndef HOWDY_PACKAGED_CONFIG_PATH

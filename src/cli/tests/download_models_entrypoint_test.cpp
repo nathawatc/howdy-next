@@ -1,5 +1,5 @@
 #include "cli/download_models/internal.hpp"
-#include "cli/download_models_test_support.hpp"
+#include "cli_test/download_models_test_support.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>

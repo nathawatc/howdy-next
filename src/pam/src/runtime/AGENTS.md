@@ -2,7 +2,7 @@
 
 Parent: [`../../AGENTS.md`](../../AGENTS.md). Child:
 [`auth_helper_process/AGENTS.md`](auth_helper_process/AGENTS.md). Related:
-[`../../../howdy/src/compare/AGENTS.md`](../../../howdy/src/compare/AGENTS.md).
+[`../../../compare/AGENTS.md`](../../../compare/AGENTS.md).
 
 ## Runtime Session
 

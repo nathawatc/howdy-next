@@ -1,4 +1,4 @@
-#include "storage/user_model_codec_test_support.hpp"
+#include "storage_test/user_model_codec_test_support.hpp"
 
 #include <exception>
 #include <iostream>

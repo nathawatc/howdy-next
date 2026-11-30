@@ -12,8 +12,8 @@ howdy_assert_binary_result_nonroot(
 howdy_add_native_test(
  howdy_auth_helper_test
  native-auth-helper
- tests/auth_helper/auth_helper_test.cpp
- tests/auth_helper/auth_helper_diagnostics_test.cpp
- tests/auth_helper/auth_helper_descriptors_test.cpp
+ auth_helper_test.cpp
+ auth_helper_diagnostics_test.cpp
+ auth_helper_descriptors_test.cpp
 )
 target_link_libraries(howdy_auth_helper_test PRIVATE howdy_auth_helper_core)

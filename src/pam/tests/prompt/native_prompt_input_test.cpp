@@ -1,7 +1,7 @@
+#include "pam_test/prompt/native_prompt_test_groups.hpp"
+#include "pam_test/prompt/native_prompt_test_support.hpp"
 #include "prompt/native_prompt_conversation.hpp"
 #include "prompt/native_prompt_input.hpp"
-#include "prompt/native_prompt_test_groups.hpp"
-#include "prompt/native_prompt_test_support.hpp"
 #include "support/fd_io.hpp"
 #include "test_support.hpp"
 
@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include <sys/poll.h>
+#include <sys/types.h>
 
 using howdy::test::Expect;
 

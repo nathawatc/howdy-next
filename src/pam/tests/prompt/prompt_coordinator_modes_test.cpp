@@ -1,12 +1,12 @@
+#include "pam_test/prompt/prompt_coordinator_fake.hpp"
+#include "pam_test/prompt/prompt_coordinator_native_support.hpp"
+#include "pam_test/prompt/prompt_coordinator_test_groups.hpp"
+#include "pam_test/support/process_test_support.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/prompt_coordinator.hpp"
-#include "prompt/prompt_coordinator_fake.hpp"
-#include "prompt/prompt_coordinator_native_support.hpp"
-#include "prompt/prompt_coordinator_test_groups.hpp"
 #include "prompt/workaround.hpp"
 #include "protocol/compare_exit.hpp"
 #include "support/process_status.hpp"
-#include "support/process_test_support.hpp"
 #include "test_support.hpp"
 
 #include <chrono>

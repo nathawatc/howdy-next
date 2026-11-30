@@ -1,4 +1,4 @@
-#include "cli/config_cli_test_support.hpp"
+#include "cli_test/config_cli_test_support.hpp"
 
 #include <unistd.h>
 

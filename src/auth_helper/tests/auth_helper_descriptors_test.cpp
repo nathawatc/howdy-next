@@ -1,5 +1,5 @@
-#include "auth_helper/auth_helper_test_groups.hpp"
 #include "auth_helper/runtime_descriptors.hpp"
+#include "auth_helper_test/auth_helper_test_groups.hpp"
 #include "config/config_utils.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "storage/user_model_store.hpp"

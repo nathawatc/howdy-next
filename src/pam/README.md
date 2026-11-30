@@ -2,7 +2,7 @@
 
 ## Requirements
 
-Build the PAM module through the root CMake project. See the [root README](../README.md)
+Build the PAM module through the root CMake project. See the [root README](../../README.md)
 for the complete build dependency list.
 
 PAM-specific dependencies:
@@ -10,7 +10,7 @@ PAM-specific dependencies:
 - Linux >= 5.3 and glibc >= 2.36 (pidfd-based compare waits)
 - Linux-PAM
 - libevdev
-- gettext (`libintl` / `pam/po/` message catalogs)
+- gettext (`libintl` / `src/pam/po/` message catalogs)
 
 ## Source Layout
 
@@ -30,7 +30,7 @@ pam/
 
 The root CMake project builds the PAM module and its native tests.
 
-See [CONTRIBUTING.md](../CONTRIBUTING.md) for build and contribution guidance.
+See [CONTRIBUTING.md](../../CONTRIBUTING.md) for build and contribution guidance.
 
 ## PAM Integration
 

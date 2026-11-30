@@ -1,4 +1,4 @@
-#include "pam_test_support.hpp"
+#include "pam_test/pam_test_support.hpp"
 #include "prompt/conversation_response.hpp"
 #include "prompt/pam_conversation.hpp"
 #include "test_support.hpp"

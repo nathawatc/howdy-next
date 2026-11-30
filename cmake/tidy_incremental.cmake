@@ -27,7 +27,7 @@ find_program(git_executable NAMES git REQUIRED)
 find_program(clang_scan_deps_executable NAMES clang-scan-deps REQUIRED)
 find_program(run_clang_tidy_executable NAMES run-clang-tidy REQUIRED)
 
-set(watched_paths howdy pam tests/include)
+set(watched_paths src bin tools tests)
 execute_process(COMMAND "${git_executable}" -c core.quotePath=false diff
                 --name-only "${BASE}" -- ${watched_paths} WORKING_DIRECTORY
                 "${project_root}" OUTPUT_VARIABLE changed_output
@@ -40,7 +40,7 @@ set(worktree_output "${changed_output}${untracked_output}")
 string(REPLACE "\r\n" "\n" worktree_output "${worktree_output}")
 string(REGEX REPLACE "\n+$" "" worktree_output "${worktree_output}")
 if(worktree_output STREQUAL "")
-  message(STATUS "No changed files under howdy/, pam/, or tests/include/")
+  message(STATUS "No changed files under src/, bin/, tools/, or tests/")
   return()
 endif()
 string(REPLACE ";" "\\;" worktree_output "${worktree_output}")

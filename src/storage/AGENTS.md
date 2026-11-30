@@ -1,7 +1,7 @@
 # Storage Guidelines
 
-Parent: [`../../AGENTS.md`](../../AGENTS.md). Child:
-[`user_model_store/AGENTS.md`](user_model_store/AGENTS.md). Related:
+Parent: [`../AGENTS.md`](../AGENTS.md). Child:
+[`src/user_model_store/AGENTS.md`](src/user_model_store/AGENTS.md). Related:
 [`../config/AGENTS.md`](../config/AGENTS.md).
 
 ## Boundaries
@@ -13,7 +13,7 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Child:
   `user_model_codec/internal.hpp`) is internal to `howdy_user_models`; `user_models.cpp` exposes the
   descriptor-only `LoadUserModelsFromFd` entrypoint.
 - Store construction, `howdy_user_model_readiness` PAM isolation, locking, and write transactions
-  live in [`user_model_store/AGENTS.md`](user_model_store/AGENTS.md).
+  live in [`src/user_model_store/AGENTS.md`](src/user_model_store/AGENTS.md).
 
 ## Codec and Descriptor-Load Invariants
 

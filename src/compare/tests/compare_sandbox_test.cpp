@@ -1,4 +1,4 @@
-#include "compare/compare_sandbox_test_groups.hpp"
+#include "compare_test/compare_sandbox_test_groups.hpp"
 
 #include <cstddef>
 #include <span>

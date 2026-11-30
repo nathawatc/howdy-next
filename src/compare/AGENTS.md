@@ -1,7 +1,7 @@
 # Compare Guidelines
 
-Parent: [`../../AGENTS.md`](../../AGENTS.md). Related:
-[`../../../pam/src/runtime/AGENTS.md`](../../../pam/src/runtime/AGENTS.md).
+Parent: [`../AGENTS.md`](../AGENTS.md). Related:
+[`../pam/src/runtime/AGENTS.md`](../pam/src/runtime/AGENTS.md).
 
 ## Boundaries
 

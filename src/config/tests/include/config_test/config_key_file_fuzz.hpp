@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../../src/config/config_utils/internal.hpp"
+#include "config_utils/internal.hpp"
 
 #include <cstdint>
 #include <optional>

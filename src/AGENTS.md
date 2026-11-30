@@ -4,15 +4,15 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 
 ## Subsystems
 
-- [`src/app/AGENTS.md`](src/app/AGENTS.md): CLI dispatch, command catalog, completion
-- [`src/auth_helper/AGENTS.md`](src/auth_helper/AGENTS.md): setuid helper that opens runtime
+- [`app/AGENTS.md`](app/AGENTS.md): CLI dispatch, command catalog, completion
+- [`auth_helper/AGENTS.md`](auth_helper/AGENTS.md): setuid helper that opens runtime
   descriptors
-- [`src/cli/AGENTS.md`](src/cli/AGENTS.md): user-facing subcommands
-- [`src/compare/AGENTS.md`](src/compare/AGENTS.md): compare process, privilege drop, sandbox
-- [`src/config/AGENTS.md`](src/config/AGENTS.md): config schema, loader, secure writes
-- [`src/storage/AGENTS.md`](src/storage/AGENTS.md): user-model codec, fd loader, and store
-- [`src/vision/AGENTS.md`](src/vision/AGENTS.md): camera capture, OpenCV 5 DNN pipeline, preview
-- [`tests/AGENTS.md`](tests/AGENTS.md): native test layout, fuzzers, and fixtures
+- [`cli/AGENTS.md`](cli/AGENTS.md): user-facing subcommands
+- [`compare/AGENTS.md`](compare/AGENTS.md): compare process, privilege drop, sandbox
+- [`config/AGENTS.md`](config/AGENTS.md): config schema, loader, secure writes
+- [`storage/AGENTS.md`](storage/AGENTS.md): user-model codec, fd loader, and store
+- [`vision/AGENTS.md`](vision/AGENTS.md): camera capture, OpenCV 5 DNN pipeline, preview
+- [`../tests/AGENTS.md`](../tests/AGENTS.md): native test layout, fuzzers, and fixtures
 
 ## Package Invariants
 
@@ -39,10 +39,13 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 - Cross-process wire formats live in `include/protocol/` (`runtime_descriptor_message.hpp`,
   `compare_descriptors.hpp`, `compare_verdict.hpp`); use their shared constants/codec and reject any
   deviation.
-- `howdy/CMakeLists.txt` and `howdy/cmake/tests/*.cmake` own target membership: keep each
-  translation unit in one intended target and keep `howdy/src` off global include paths. The
-  exceptions rebuild units in another configuration: fuzzers, for coverage, and
-  `howdy_compare_sandbox_unsupported_arch_test`.
-- `howdy/cmake/docs.cmake` (`howdy_docs`) generates `howdy.1`, `howdy.ini.5`, and `pam_howdy.8`
-  from `howdy_command_catalog`, `howdy_pam_option_catalog`, `howdy_config_schema`, and `*.in`
+- `src/CMakeLists.txt` (transitional: today's library targets, until each module gets its own
+  `howdy_add_module()`), `bin/*/CMakeLists.txt`, `tools/*/CMakeLists.txt`, and
+  `src/<module>/tests/CMakeLists.txt` own target membership: keep each translation unit in one
+  intended target. The exceptions rebuild units in another configuration: fuzzers, for coverage,
+  and `howdy_compare_sandbox_unsupported_arch_test`. `HOWDY_LEGACY_INCLUDE_DIRS` (root
+  `CMakeLists.txt`) still puts every module's `include/` and `src/` on each target's path; include
+  another module's private `src/` headers only where the code already did.
+- `docs/CMakeLists.txt` (`howdy_docs`) generates `howdy.1`, `howdy.ini.5`, and `pam_howdy.8`
+  from `howdy_command_catalog`, `howdy_pam_option_catalog`, `howdy_config_schema`, and `docs/man/*.in`
   templates; update catalogs, schema, or templates rather than generated output.

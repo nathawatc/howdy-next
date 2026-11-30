@@ -11,7 +11,7 @@ Iterate with focused builds and tests, then finish with the single entrypoint,
 ## Steps
 
 1. **Focused iteration** — configure a preset, build the affected target, and run matching CTest
-   suites (check `howdy/cmake/tests/*.cmake` or `pam/cmake/tests/*.cmake` when a suite spans
+   suites (check `src/<module>/tests/CMakeLists.txt` when a suite spans
    multiple TUs):
 
    ```sh

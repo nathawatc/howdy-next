@@ -1,5 +1,5 @@
-#include "compare/compare_engine_test_support.hpp"
 #include "compare/engine.hpp"
+#include "compare_test/compare_engine_test_support.hpp"
 #include "test_support.hpp"
 #include "vision/frame_processing.hpp"
 

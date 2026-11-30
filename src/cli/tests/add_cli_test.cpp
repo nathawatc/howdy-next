@@ -1,4 +1,4 @@
-#include "cli/add_cli_test_support.hpp"
+#include "cli_test/add_cli_test_support.hpp"
 
 auto main() -> int {
 	using howdy::test::add_cli::RunAddCliArgumentTests;

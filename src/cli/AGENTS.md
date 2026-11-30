@@ -1,6 +1,6 @@
 # CLI Guidelines
 
-Parent: [`../../AGENTS.md`](../../AGENTS.md). Related: [`../app/AGENTS.md`](../app/AGENTS.md).
+Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../app/AGENTS.md`](../app/AGENTS.md).
 
 ## Boundaries
 

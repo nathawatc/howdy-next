@@ -1,8 +1,8 @@
 #include "config/runtime_config.hpp"
 #include "config/runtime_config_loader.hpp"
+#include "pam_test/runtime/runtime_session_test_groups.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/runtime_session.hpp"
-#include "runtime/runtime_session_test_groups.hpp"
 #include "support/scoped_fd.hpp"
 #include "test_support.hpp"
 

@@ -1,1 +1,1 @@
-howdy/tests/demo 3
+src/demo/tests 3

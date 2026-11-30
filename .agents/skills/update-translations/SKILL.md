@@ -5,14 +5,14 @@ description: Update and validate PAM gettext catalogs. Use when editing translat
 
 # Update PAM Translations
 
-Keep `pam/po/POTFILES`, `pam/po/LINGUAS`, and `pam/po/*.po` aligned whenever translatable PAM
-messages change (`Translate(...)` calls).
+Keep `src/pam/po/POTFILES`, `src/pam/po/LINGUAS`, and `src/pam/po/*.po` aligned whenever
+translatable PAM messages change (`Translate(...)` calls).
 
 ## Steps
 
 1. **Sync catalog lists** — if you added or moved a source file calling `Translate(...)`, update
-   `pam/po/POTFILES`. If you added a locale, list it in `pam/po/LINGUAS` and create
-   `pam/po/<locale>.po`.
+   `src/pam/po/POTFILES`. If you added a locale, list it in `src/pam/po/LINGUAS` and create
+   `src/pam/po/<locale>.po`.
 
 2. **Extract template and merge `.po` catalogs** (configure `release` first if `build/release` does
    not exist):
@@ -23,7 +23,7 @@ messages change (`Translate(...)` calls).
    cmake --build --preset release --target howdy-update-po --parallel "$(nproc)"
    ```
 
-3. **Edit translations** — update new or fuzzy entries in `pam/po/*.po`. Keep `pam/po/howdy.pot`
+3. **Edit translations** — update new or fuzzy entries in `src/pam/po/*.po`. Keep `src/pam/po/howdy.pot`
    untracked (it is generated and gitignored).
 
 4. **Compile and validate catalogs**:

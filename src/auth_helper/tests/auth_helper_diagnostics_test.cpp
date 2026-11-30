@@ -1,5 +1,5 @@
-#include "auth_helper/auth_helper_test_groups.hpp"
 #include "auth_helper/command.hpp"
+#include "auth_helper_test/auth_helper_test_groups.hpp"
 #include "support/scoped_stream_capture.hpp"
 #include "test_support.hpp"
 

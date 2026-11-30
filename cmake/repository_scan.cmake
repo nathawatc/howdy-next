@@ -12,7 +12,7 @@ string(ASCII 31 HOWDY_SCAN_CLOSE_BRACKET)
 
 # Top-level directories that hold tracked sources; build trees, caches, editor state and vendored
 # code stay out of every scan.
-set(HOWDY_SCAN_ROOTS .agents .github ci cmake howdy nix pam tests)
+set(HOWDY_SCAN_ROOTS .agents .github bin ci cmake completions docs nix src tests tools)
 
 # Fixture trees hold deliberate violations for the rule tests themselves.
 set(HOWDY_SCAN_EXCLUDE_REGEX "^tests/cmake/(fixtures|[^/]*_fixture)/")

@@ -131,7 +131,7 @@ if(BUILD_TESTING)
    "-DMSGATTRIB=${GETTEXT_MSGATTRIB_EXECUTABLE}"
    "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/validation"
    -P
-   "${CMAKE_CURRENT_SOURCE_DIR}/../cmake/tests/check_translations.cmake"
+   "${CMAKE_CURRENT_SOURCE_DIR}/../tests/cmake/check_translations.cmake"
  )
   set_tests_properties(pam-translation-catalogs PROPERTIES TIMEOUT 30)
 endif()

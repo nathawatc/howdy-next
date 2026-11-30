@@ -6,10 +6,11 @@
 
 set(HOWDY_TIER2_PATH_REGEXES
   # OS-facing and security-boundary modules.
-  "^howdy/(src|include)/(auth_helper|bin|compare|model_assets|protocol|support)/"
-  "^howdy/src/config/(config_utils/file_ops\\.cpp|runtime_config_loader|runtime_paths)"
-  "^howdy/src/storage/user_model_store/(mutations\\.cpp|readiness|transaction\\.cpp)"
-  "^pam/"
+  "^src/(auth_helper|compare|model_assets|pam|protocol|support)/"
+  "^src/config/src/(config_utils/file_ops\\.cpp|runtime_config_loader|runtime_paths)"
+  "^src/storage/src/user_model_store/(mutations\\.cpp|readiness|transaction\\.cpp)"
+  "^bin/"
+  "^tests/e2e/"
   # Test seams, suppression and lint configuration.
   "(^|/)testing/"
   "(^|/)lint_suppressions\\.txt$"
@@ -17,7 +18,7 @@ set(HOWDY_TIER2_PATH_REGEXES
   "(^|/)\\.clang-tidy$"
   # Build, install, packaging, CI and the invariant registry.
   "^cmake/"
-  "^(howdy/|pam/)?CMakeLists\\.txt$"
+  "^(src/|bin/[^/]+/|tools/[^/]+/|docs/|completions/)?CMakeLists\\.txt$"
   "^CMakePresets\\.json$"
   "^flake\\.(nix|lock)$"
   "^nix/"
@@ -30,15 +31,16 @@ set(HOWDY_TIER2_PATH_REGEXES
 
 # Changes that need the privileged installed end-to-end suite (G10).
 set(HOWDY_E2E_PATH_REGEXES
-  "^pam/"
-  "^howdy/(src|include)/(auth_helper|bin|compare)/"
+  "^src/(auth_helper|compare|pam)/"
+  "^bin/"
+  "^tests/e2e/"
   "^cmake/install_"
 )
 
 # Changes that need the Arch and Nix container builds (G11).
 set(HOWDY_CONTAINER_PATH_REGEXES
   "^cmake/"
-  "^(howdy/|pam/)?CMakeLists\\.txt$"
+  "^(src/|bin/[^/]+/|tools/[^/]+/|docs/|completions/)?CMakeLists\\.txt$"
   "^CMakePresets\\.json$"
   "^flake\\.(nix|lock)$"
   "^nix/"
@@ -47,8 +49,8 @@ set(HOWDY_CONTAINER_PATH_REGEXES
 
 # Fuzz targets and the paths whose change makes G6 run them.
 set(HOWDY_FUZZER_PATHS
-  "howdy_runtime_descriptor_message_fuzzer=^howdy/(src|include|tests)/protocol/"
-  "howdy_config_key_file_fuzzer=^howdy/(src|include|tests)/config/"
+  "howdy_runtime_descriptor_message_fuzzer=^src/protocol/"
+  "howdy_config_key_file_fuzzer=^src/config/"
 )
 
 # Sets <output> to the paths in <paths> matching any regex in the list named <regexes>.

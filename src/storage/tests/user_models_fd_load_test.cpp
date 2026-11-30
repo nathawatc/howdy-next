@@ -2,7 +2,7 @@
 #include "storage/user_model_status.hpp"
 #include "storage/user_model_types.hpp"
 #include "storage/user_models.hpp"
-#include "storage/user_models_test_support.hpp"
+#include "storage_test/user_models_test_support.hpp"
 #include "test_support.hpp"
 
 #include <array>

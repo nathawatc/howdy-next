@@ -1,8 +1,8 @@
 # Auth Helper Guidelines
 
-Parent: [`../../AGENTS.md`](../../AGENTS.md). Related: [`../config/AGENTS.md`](../config/AGENTS.md),
-[`../storage/user_model_store/AGENTS.md`](../storage/user_model_store/AGENTS.md),
-[`../../../pam/src/runtime/auth_helper_process/AGENTS.md`](../../../pam/src/runtime/auth_helper_process/AGENTS.md).
+Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../config/AGENTS.md`](../config/AGENTS.md),
+[`../storage/src/user_model_store/AGENTS.md`](../storage/src/user_model_store/AGENTS.md),
+[`../pam/src/runtime/auth_helper_process/AGENTS.md`](../pam/src/runtime/auth_helper_process/AGENTS.md).
 
 ## Boundaries
 
