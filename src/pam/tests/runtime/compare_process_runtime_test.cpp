@@ -1,3 +1,5 @@
+#include "base/bit_flags.hpp"
+#include "base/strong_types.hpp"
 #include "install_paths/install_paths.hpp"
 #include "pam_test/runtime/compare_process_test_support.hpp"
 #include "pam_test/support/process_test_support.hpp"
@@ -7,10 +9,8 @@
 #include "runtime/child_process.hpp"
 #include "runtime/compare_launch.hpp"
 #include "runtime/compare_process.hpp"
-#include "support/bit_flags.hpp"
 #include "support/process_status.hpp"
 #include "support/scoped_fd.hpp"
-#include "support/strong_types.hpp"
 #include "test_support.hpp"
 
 #include <array>

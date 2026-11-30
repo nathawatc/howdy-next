@@ -1,5 +1,6 @@
 #include "app/howdy.hpp"
 
+#include "base/user_names.hpp"
 #include "command_catalog/command_catalog.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "howdy/cli/internal.hpp"
@@ -7,7 +8,6 @@
 #include "howdy/version.hpp"
 #include "howdy/version_format.hpp"
 #include "support/invoking_user.hpp"
-#include "support/user_names.hpp"
 
 #include <cstddef>
 #include <iostream>

@@ -1,9 +1,9 @@
 #include "auth_helper/runtime_descriptors.hpp"
 
+#include "base/error_message.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "storage/user_model_store.hpp"
-#include "support/error_message.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <string>

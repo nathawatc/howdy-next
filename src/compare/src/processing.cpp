@@ -1,9 +1,9 @@
 #include "compare/processing.hpp"
 
+#include "base/best_effort.hpp"
 #include "compare/capture_session.hpp"
 #include "compare/privileges.hpp"
 #include "protocol/compare_exit.hpp"
-#include "support/best_effort.hpp"
 
 #include <exception>
 #include <functional>

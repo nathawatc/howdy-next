@@ -131,3 +131,16 @@ if(late_result EQUAL 0)
   message(FATAL_ERROR "-D after -P must fail:\n${late_output}")
 endif()
 expect("${late_output}" "before -P" "late -D option")
+
+# Converted modules take their tier from the module graph; a Tier 1 module's TIER2_PATHS review
+# as Tier 2.
+file(WRITE "${HOWDY_TEST_ROOT}/graph.json" [=[{"modules":[
+  {"name":"leaf","tier":1,"tier2_paths":["src/leaf/src/commit.cpp"],"deps":[]},
+  {"name":"gate","tier":2,"tier2_paths":[],"deps":[]}]}]=])
+foreach(case IN ITEMS "1|src/leaf/src/parse.cpp" "2|src/leaf/src/commit.cpp" "2|src/gate/src/x.cpp")
+  string(REGEX REPLACE "\\|.*$" "" expected "${case}")
+  string(REGEX REPLACE "^[^|]*\\|" "" path "${case}")
+  run_verify(graph_output graph_result -DPRINT_TIER=ON "-DPATHS=${path}"
+             "-DGRAPH=${HOWDY_TEST_ROOT}/graph.json")
+  expect("${graph_output}" "TIER=${expected}\n" "graph tier for ${path}")
+endforeach()

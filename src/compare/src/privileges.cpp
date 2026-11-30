@@ -1,8 +1,8 @@
 #include "compare/privileges.hpp"
 
+#include "base/error_message.hpp"
 #include "compare/privileges/internal.hpp"
 #include "privileges/internal.hpp"
-#include "support/error_message.hpp"
 
 #include <cerrno>
 

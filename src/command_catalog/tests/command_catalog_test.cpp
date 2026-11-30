@@ -1,5 +1,5 @@
+#include "base/bit_flags.hpp"
 #include "command_catalog/command_catalog.hpp"
-#include "support/bit_flags.hpp"
 #include "test_support.hpp"
 
 #include <array>

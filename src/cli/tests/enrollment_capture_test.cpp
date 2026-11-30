@@ -1,6 +1,6 @@
+#include "base/frame_limits.hpp"
 #include "cli/add/enrollment_capture.hpp"
 #include "config/runtime_config.hpp"
-#include "support/frame_limits.hpp"
 #include "test_support.hpp"
 #include "vision/face_detection.hpp"
 

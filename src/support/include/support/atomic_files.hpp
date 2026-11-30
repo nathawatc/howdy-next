@@ -1,6 +1,6 @@
 #pragma once
 
-#include "support/bit_flags.hpp"
+#include "base/bit_flags.hpp"
 #include "support/eintr.hpp"
 #include "support/fd_io.hpp"
 #include "support/scoped_fd.hpp"

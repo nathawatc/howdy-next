@@ -1,3 +1,4 @@
+#include "base/face_metric.hpp"
 #include "storage/user_model_limits.hpp"
 #include "storage/user_model_location.hpp"
 #include "storage/user_model_status.hpp"
@@ -5,7 +6,6 @@
 #include "storage/user_model_types.hpp"
 #include "storage_test/user_models_test_support.hpp"
 #include "storage_testing/user_model_store_faults.hpp"
-#include "support/face_metric.hpp"
 #include "test_support.hpp"
 
 #include <array>

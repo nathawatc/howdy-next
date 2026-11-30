@@ -1,6 +1,6 @@
 #include "test/gui_probe.hpp"
 
-#include "support/error_message.hpp"
+#include "base/error_message.hpp"
 #include "support/invoking_user.hpp"
 
 #include <cerrno>

@@ -12,6 +12,7 @@ include(cmake/howdy_cross_compilation.cmake)
 include(cmake/howdy_fuzzing.cmake)
 include(cmake/howdy_golden.cmake)
 include(cmake/howdy_link_closure.cmake)
+include(cmake/howdy_module.cmake)
 include(cmake/howdy_sanitizers.cmake)
 include(cmake/howdy_privileged_test_paths.cmake)
 include(cmake/howdy_test_timeouts.cmake)
@@ -410,16 +411,6 @@ configure_file(
  @ONLY
 )
 
-# The configured install locations (install_paths/install_paths.hpp).
-add_library(howdy_install_paths INTERFACE)
-target_include_directories(howdy_install_paths INTERFACE "${HOWDY_GENERATED_INSTALL_PATHS_DIR}")
-
-# Build version metadata (howdy/version.hpp, regenerated on every build) and its formatting.
-add_library(howdy_version INTERFACE)
-target_include_directories(
-  howdy_version INTERFACE "${HOWDY_GENERATED_VERSION_DIR}" "${PROJECT_SOURCE_DIR}/src/version/include"
-)
-add_dependencies(howdy_version howdy_version_metadata)
 
 include(cmake/compile_commands.cmake)
 
@@ -438,6 +429,7 @@ list(APPEND HOWDY_LEGACY_TEST_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/tests/include"
 
 function(howdy_configure_native_target target)
   howdy_configure_common_target(${target})
+  set_target_properties(${target} PROPERTIES HOWDY_LEGACY_TARGET TRUE)
   target_include_directories(${target} PRIVATE ${HOWDY_LEGACY_INCLUDE_DIRS})
 endfunction()
 
@@ -505,20 +497,6 @@ function(howdy_set_tests_properties)
   endif()
 endfunction()
 
-add_library(
- howdy_command_catalog
- STATIC
- src/command_catalog/src/command_catalog.cpp
- src/command_catalog/src/command_catalog/validation.cpp
-)
-howdy_configure_native_target(howdy_command_catalog)
-
-add_library(
- howdy_pam_option_catalog
- STATIC
- src/pam_catalog/src/pam_option_catalog.cpp
-)
-howdy_configure_native_target(howdy_pam_option_catalog)
 
 # The generated manual pages, also read by native-howdy-docs.
 set(HOWDY_MAN1_PATH "${PROJECT_BINARY_DIR}/docs/howdy.1")
@@ -534,6 +512,7 @@ if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()
 howdy_set_test_timeouts()
+howdy_finalize_modules()
 
 get_property(destinations GLOBAL PROPERTY HOWDY_INSTALL_DESTINATIONS)
 file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/install_destinations-$<CONFIG>.txt"

@@ -1,8 +1,8 @@
+#include "base/bit_flags.hpp"
 #include "compare/privileges.hpp"
 #include "compare/privileges/internal.hpp"
 #include "internal.hpp"
 #include "protocol/compare_exit.hpp"
-#include "support/bit_flags.hpp"
 #include "support/fd_io.hpp"
 
 #include <algorithm>

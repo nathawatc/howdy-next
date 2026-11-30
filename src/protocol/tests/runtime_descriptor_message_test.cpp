@@ -1,5 +1,5 @@
+#include "base/bit_flags.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
-#include "support/bit_flags.hpp"
 #include "support/scoped_fd.hpp"
 #include "test_support.hpp"
 

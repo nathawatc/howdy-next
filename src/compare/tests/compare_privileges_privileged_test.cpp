@@ -1,7 +1,7 @@
+#include "base/error_message.hpp"
 #include "compare/privileges.hpp"
 #include "compare_test/compare_privileges_test_groups.hpp"
 #include "compare_test/compare_privileges_test_support.hpp"
-#include "support/error_message.hpp"
 
 #include <array>
 #include <cerrno>

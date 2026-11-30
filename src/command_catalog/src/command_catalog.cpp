@@ -1,6 +1,6 @@
 #include "command_catalog/command_catalog.hpp"
 
-#include "support/bit_flags.hpp"
+#include "base/bit_flags.hpp"
 
 #include <array>
 #include <cstddef>

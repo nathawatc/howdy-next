@@ -1,7 +1,7 @@
 #pragma once
 
+#include "base/bit_flags.hpp"
 #include "prompt/native_prompt_conversation.hpp"
-#include "support/bit_flags.hpp"
 #include "support/eintr.hpp"
 #include "test_support.hpp"
 

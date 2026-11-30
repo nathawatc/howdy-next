@@ -1,9 +1,9 @@
+#include "base/bit_flags.hpp"
+#include "base/face_metric.hpp"
 #include "storage/user_model_status.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage/user_model_types.hpp"
 #include "storage_test/user_models_test_support.hpp"
-#include "support/bit_flags.hpp"
-#include "support/face_metric.hpp"
 #include "test_support.hpp"
 
 #include <filesystem>

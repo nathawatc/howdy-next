@@ -1,5 +1,5 @@
+#include "base/frame_limits.hpp"
 #include "config/runtime_config.hpp"
-#include "support/frame_limits.hpp"
 #include "test_support.hpp"
 #include "vision/frame_processing.hpp"
 #include "vision/frame_validation.hpp"

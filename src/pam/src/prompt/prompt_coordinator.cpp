@@ -4,6 +4,7 @@
 
 #include "prompt/prompt_coordinator.hpp"
 
+#include "base/error_message.hpp"
 #include "pam_catalog/pam_option_catalog.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/internal_fd.hpp"
@@ -13,7 +14,6 @@
 #include "protocol/compare_exit.hpp"
 #include "runtime/compare_launch.hpp"
 #include "support/eintr.hpp"
-#include "support/error_message.hpp"
 #include "support/process_status.hpp"
 
 #include <array>

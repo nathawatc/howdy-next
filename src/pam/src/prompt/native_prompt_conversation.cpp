@@ -1,11 +1,11 @@
 #include "prompt/native_prompt_conversation.hpp"
 
+#include "base/bit_flags.hpp"
 #include "conversation_restore/internal.hpp"
 #include "prompt/conversation_response.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/internal_fd.hpp"
 #include "prompt/native_prompt_input.hpp"
-#include "support/bit_flags.hpp"
 #include "support/eintr.hpp"
 #include "support/scoped_fd.hpp"
 

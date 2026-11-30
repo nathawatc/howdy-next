@@ -1,10 +1,10 @@
 #include "docs/man_reference.hpp"
 
 #include "base/capture_device_path_syntax.hpp"
+#include "base/face_metric.hpp"
 #include "command_catalog/command_catalog.hpp"
 #include "config/config_schema.hpp"
 #include "pam_catalog/pam_option_catalog.hpp"
-#include "support/face_metric.hpp"
 
 #include <algorithm>
 #include <cstddef>

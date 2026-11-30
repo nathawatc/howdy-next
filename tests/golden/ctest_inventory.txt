@@ -6,6 +6,7 @@ native-auth-helper-empty
 native-auth-helper-help
 native-auth-helper-open-guard
 native-auth-helper-unknown-command
+native-base-types
 native-best-effort
 native-capture-device-path
 native-capture-device-path-syntax
@@ -72,6 +73,7 @@ native-howdy-link-closure
 native-howdy-main
 native-howdy-module-boundaries
 native-howdy-module-boundaries-rules
+native-howdy-module-rules
 native-howdy-needed-libraries labels=golden,no-sanitizer
 native-howdy-nonroot-path
 native-howdy-privileged-install-paths

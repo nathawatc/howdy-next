@@ -1,5 +1,5 @@
-#include "support/best_effort.hpp"
-#include "support/strong_types.hpp"
+#include "base/best_effort.hpp"
+#include "base/strong_types.hpp"
 #include "test_support.hpp"
 
 #include <exception>

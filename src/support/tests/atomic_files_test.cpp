@@ -1,5 +1,5 @@
+#include "base/bit_flags.hpp"
 #include "support/atomic_files.hpp"
-#include "support/bit_flags.hpp"
 #include "support/fd_io.hpp"
 #include "support/scoped_fd.hpp"
 #include "test_support.hpp"

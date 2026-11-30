@@ -1,6 +1,11 @@
 install(SCRIPT "${PROJECT_BINARY_DIR}/cmake_install_prefix_guard.cmake")
 install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 
+# Converted modules, leaves first; each folder is one howdy_add_module() target.
+foreach(module IN ITEMS base version install_paths command_catalog pam_catalog)
+  add_subdirectory(${module})
+endforeach()
+
 # The one secure open for reading the config (secure_config_open.hpp). Its test seam, the hook
 # between open and check, is exposed only through howdy_config_file_testing.
 add_library(howdy_config_file STATIC config_file/src/secure_config_open.cpp)

@@ -60,11 +60,6 @@ howdy_add_native_test(
 target_link_options(howdy_fd_io_test PRIVATE "LINKER:--wrap=read"
                       "LINKER:--wrap=__read_chk" "LINKER:--wrap=write")
 
-howdy_add_native_test(
- howdy_user_names_test
- native-user-names
- user_names_test.cpp
-)
 
 howdy_add_native_test(
  howdy_passwd_lookup_test
@@ -97,11 +92,6 @@ howdy_add_native_test(
 )
 target_link_libraries(howdy_capture_exposure_test PRIVATE howdy_opencv)
 
-howdy_add_native_test(
- howdy_best_effort_test
- native-best-effort
- best_effort_test.cpp
-)
 
 howdy_add_native_test(
  howdy_cpu_topology_test

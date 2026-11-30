@@ -1,3 +1,5 @@
 # sha256 of every .clang-tidy (TIDY-LOCK). Update with cmake -E sha256sum <path>; any change
 # here is a Tier 2 change. Checked by native-howdy-module-boundaries.
 451a64e1d83cb8b984e734feb103a1f4fb0474570657f711d6386d506e56a182  .clang-tidy
+2c75068fe165606bac978c9297950cf515bdb665c04ce114270685437336bbe4  src/command_catalog/src/.clang-tidy
+2c75068fe165606bac978c9297950cf515bdb665c04ce114270685437336bbe4  src/pam_catalog/src/.clang-tidy

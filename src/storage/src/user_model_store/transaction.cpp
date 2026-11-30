@@ -1,3 +1,4 @@
+#include "base/bit_flags.hpp"
 #include "internal.hpp"
 #include "readiness/internal.hpp"
 #include "storage/user_model_limits.hpp"
@@ -6,7 +7,6 @@
 #include "storage/user_model_types.hpp"
 #include "storage_testing/user_model_store_faults.hpp"
 #include "support/atomic_files.hpp"
-#include "support/bit_flags.hpp"
 #include "support/eintr.hpp"
 #include "support/fd_io.hpp"
 #include "support/file_lock.hpp"

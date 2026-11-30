@@ -1,8 +1,8 @@
 #include "prompt/prompt_submitter.hpp"
 
+#include "base/error_message.hpp"
 #include "prompt/internal_fd.hpp"
 #include "support/eintr.hpp"
-#include "support/error_message.hpp"
 
 #include <array>
 #include <cerrno>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "support/strong_types.hpp"
+#include "base/strong_types.hpp"
 
 // clang-format off
 // Declare pid_t from <sys/types.h> before <chrono>/<spawn.h> can declare it in <time.h>/<sched.h>.

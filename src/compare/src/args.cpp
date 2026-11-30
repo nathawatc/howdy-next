@@ -1,7 +1,7 @@
 #include "compare/args.hpp"
 
+#include "base/user_names.hpp"
 #include "protocol/compare_exit.hpp"
-#include "support/user_names.hpp"
 
 #include <algorithm>
 #include <cstddef>

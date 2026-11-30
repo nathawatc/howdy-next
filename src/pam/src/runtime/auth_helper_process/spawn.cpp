@@ -2,6 +2,8 @@
 #	define _GNU_SOURCE
 #endif
 
+#include "base/bit_flags.hpp"
+#include "base/error_message.hpp"
 #include "install_paths/install_paths.hpp"
 #include "internal.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
@@ -9,8 +11,6 @@
 #include "runtime/auth_helper_process/wait.hpp"
 #include "runtime/child_process.hpp"
 #include "runtime/child_process/internal.hpp"
-#include "support/bit_flags.hpp"
-#include "support/error_message.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <array>

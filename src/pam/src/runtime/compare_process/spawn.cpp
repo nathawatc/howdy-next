@@ -2,6 +2,8 @@
 #	define _GNU_SOURCE
 #endif
 
+#include "base/bit_flags.hpp"
+#include "base/error_message.hpp"
 #include "install_paths/install_paths.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_verdict.hpp"
@@ -9,8 +11,6 @@
 #include "runtime/child_process/internal.hpp"
 #include "runtime/compare_launch.hpp"
 #include "runtime/compare_process.hpp"
-#include "support/bit_flags.hpp"
-#include "support/error_message.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <array>

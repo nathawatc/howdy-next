@@ -4,12 +4,12 @@
 
 #include "runtime/compare_process.hpp"
 
+#include "base/bit_flags.hpp"
+#include "base/error_message.hpp"
 #include "protocol/compare_exit.hpp"
 #include "runtime/child_process.hpp"
 #include "runtime/compare_launch.hpp"
-#include "support/bit_flags.hpp"
 #include "support/eintr.hpp"
-#include "support/error_message.hpp"
 #include "support/process_status.hpp"
 
 #include <algorithm>

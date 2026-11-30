@@ -102,6 +102,14 @@ if(NOT CMAKE_CROSSCOMPILING)
     )
   endforeach()
   add_test(
+    NAME native-howdy-module-rules
+    COMMAND
+      "${CMAKE_COMMAND}" "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+      "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/module-rules-test"
+      "-DHOWDY_CMAKE_GENERATOR=${CMAKE_GENERATOR}"
+      -P "${PROJECT_SOURCE_DIR}/tests/cmake/module_rules_test.cmake"
+  )
+  add_test(
     NAME native-howdy-link-closure
     COMMAND
       "${CMAKE_COMMAND}"

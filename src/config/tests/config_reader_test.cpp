@@ -1,9 +1,9 @@
+#include "base/face_metric.hpp"
 #include "config/config_schema.hpp"
 #include "config_reader/internal.hpp"
 #include "config_validation/internal.hpp"
 #include "runtime_config_loader/internal.hpp"
 #include "support/capture_device_path.hpp"
-#include "support/face_metric.hpp"
 #include "test_support.hpp"
 
 #include <clocale>

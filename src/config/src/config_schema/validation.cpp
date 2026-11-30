@@ -1,6 +1,6 @@
+#include "base/face_metric.hpp"
 #include "config/config_schema.hpp"
 #include "internal.hpp"
-#include "support/face_metric.hpp"
 
 #include <algorithm>
 #include <cmath>

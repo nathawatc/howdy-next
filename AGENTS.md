@@ -48,6 +48,12 @@ local guides add detail without relaxing these invariants.
   identifiers (`CamelCase` functions/methods/types, `kCamelCase` non-local/enum constants,
   `lower_case` variables/parameters/local constants with trailing `_` on private/protected members,
   `UPPER_CASE` macros); preserve tabs in C/C++ (`.clang-format`, `.editorconfig`).
+- A converted module is one folder and one target: `howdy_add_module()` (`cmake/howdy_module.cmake`)
+  with `KIND` (pure, domain, os_boundary, interface) and `TIER`; `include/` is public and `src/`
+  private, so modules see each other only by linking. `howdy_finalize_modules()` fails configuration
+  on unmanaged targets, cycles, impure dependencies of pure modules, OpenCV outside vision/cli, and
+  non-PIC code in PAM, and writes `module_graph.json`, which `verify.cmake` reads for review tiers.
+  Unconverted targets still use `HOWDY_LEGACY_INCLUDE_DIRS`.
 - Expose one module-level pair per production component (`src/<module>/<component>.cpp` +
   `include/<module>/<component>.hpp`). Place subordinate implementation under
   `src/<module>/<component>/`, private cross-TU contracts at
@@ -59,8 +65,8 @@ local guides add detail without relaxing these invariants.
 - Prefer explicit dependency tables and callback structs over registries, DI containers, or
   virtual-interface frameworks.
 - Fix `clang-tidy` findings in production code instead of adding `NOLINT`. Route tolerated
-  exceptions through `support/best_effort.hpp`, and give same-typed adjacent parameters named struct
-  fields or `support/strong_types.hpp` types. `native-howdy-module-boundaries`
+  exceptions through `base/best_effort.hpp`, and give same-typed adjacent parameters named struct
+  fields or `base/strong_types.hpp` types. `native-howdy-module-boundaries`
   (`cmake/module_boundaries.cmake`) fails on any production suppression, diagnostic pragma,
   `extern "C"`/`asm`/weak symbol, or CMake check-disabling flag that is not an exact line in
   `tests/cmake/lint_suppressions.txt`; on a bare or globbed `NOLINT`; on test suppressions above

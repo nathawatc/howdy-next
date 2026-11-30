@@ -1,7 +1,7 @@
+#include "base/bit_flags.hpp"
 #include "cli/download_models/internal.hpp"
 #include "cli_test/download_models_test_support.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
-#include "support/bit_flags.hpp"
 #include "test_support.hpp"
 
 #include <array>

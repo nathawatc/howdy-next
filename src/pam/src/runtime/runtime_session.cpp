@@ -1,12 +1,12 @@
 #include "runtime/runtime_session.hpp"
 
 #include "auth_helper/runtime_descriptors.hpp"
+#include "base/bit_flags.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/auth_helper_process.hpp"
 #include "storage/user_model_location.hpp"
 #include "storage/user_model_path.hpp"
-#include "support/bit_flags.hpp"
 #include "support/file_security.hpp"
 
 #include <expected>

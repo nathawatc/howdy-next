@@ -1,7 +1,7 @@
 #pragma once
 
+#include "base/bit_flags.hpp"
 #include "protocol/compare_descriptors.hpp"
-#include "support/bit_flags.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <array>

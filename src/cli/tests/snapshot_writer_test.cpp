@@ -1,7 +1,7 @@
+#include "base/frame_limits.hpp"
 #include "cli/snapshot/internal.hpp"
 #include "cli_test/snapshot_writer_test_support.hpp"
 #include "support/atomic_files.hpp"
-#include "support/frame_limits.hpp"
 #include "test_support.hpp"
 
 #include <filesystem>

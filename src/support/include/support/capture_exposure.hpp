@@ -1,6 +1,6 @@
 #pragma once
 
-#include "support/best_effort.hpp"
+#include "base/best_effort.hpp"
 
 #include <opencv2/core/exception.hpp>
 #include <opencv2/videoio.hpp>

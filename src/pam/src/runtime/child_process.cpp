@@ -4,12 +4,12 @@
 
 #include "runtime/child_process.hpp"
 
+#include "base/bit_flags.hpp"
+#include "base/strong_types.hpp"
 #include "child_process/internal.hpp"
-#include "support/bit_flags.hpp"
 #include "support/eintr.hpp"
 #include "support/process_status.hpp"
 #include "support/scoped_fd.hpp"
-#include "support/strong_types.hpp"
 
 #include <algorithm>
 #include <cerrno>

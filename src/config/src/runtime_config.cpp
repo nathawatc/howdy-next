@@ -1,7 +1,7 @@
 #include "config/runtime_config.hpp"
 
+#include "base/face_metric.hpp"
 #include "config/config_schema.hpp"
-#include "support/face_metric.hpp"
 
 #include <string>
 

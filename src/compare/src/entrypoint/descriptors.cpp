@@ -1,7 +1,7 @@
+#include "base/bit_flags.hpp"
 #include "internal.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_verdict.hpp"
-#include "support/bit_flags.hpp"
 #include "support/eintr.hpp"
 #include "support/scoped_fd.hpp"
 

@@ -49,5 +49,5 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
   `CMakeLists.txt`) still puts every module's `include/` and `src/` on each target's path; include
   another module's private `src/` headers only where the code already did.
 - `docs/CMakeLists.txt` (`howdy_docs`) generates `howdy.1`, `howdy.ini.5`, and `pam_howdy.8`
-  from `howdy_command_catalog`, `howdy_pam_option_catalog`, `howdy_config_schema`, and `docs/man/*.in`
+  from `howdy_command_catalog`, `howdy_pam_catalog`, `howdy_config_schema`, and `docs/man/*.in`
   templates; update catalogs, schema, or templates rather than generated output.

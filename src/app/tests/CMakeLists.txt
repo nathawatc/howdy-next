@@ -8,7 +8,7 @@ target_link_libraries(
  PRIVATE
   howdy_man_reference
   howdy_command_catalog
-  howdy_pam_option_catalog
+  howdy_pam_catalog
   howdy_config_schema
 )
 

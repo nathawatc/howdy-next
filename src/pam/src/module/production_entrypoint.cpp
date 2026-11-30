@@ -1,5 +1,6 @@
 #include "module/production_entrypoint.hpp"
 
+#include "base/error_message.hpp"
 #include "module/auth_eligibility.hpp"
 #include "module/auth_flow.hpp"
 #include "module/entrypoint.hpp"
@@ -11,7 +12,6 @@
 #include "runtime/compare_launch.hpp"
 #include "runtime/compare_process.hpp"
 #include "runtime/runtime_session.hpp"
-#include "support/error_message.hpp"
 
 #include <cerrno>
 #include <memory>

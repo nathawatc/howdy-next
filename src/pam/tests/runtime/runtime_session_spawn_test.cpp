@@ -1,3 +1,4 @@
+#include "base/bit_flags.hpp"
 #include "install_paths/install_paths.hpp"
 #include "pam_test/runtime/runtime_session_process_test_support.hpp"
 #include "pam_test/runtime/runtime_session_test_groups.hpp"
@@ -5,7 +6,6 @@
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/auth_helper_process.hpp"
 #include "runtime/runtime_session.hpp"
-#include "support/bit_flags.hpp"
 #include "support/scoped_fd.hpp"
 #include "test_support.hpp"
 

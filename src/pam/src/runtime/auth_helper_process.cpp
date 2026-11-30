@@ -5,10 +5,10 @@
 #include "runtime/auth_helper_process.hpp"
 
 #include "auth_helper_process/internal.hpp"
+#include "base/bit_flags.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/auth_helper_process/wait.hpp"
 #include "runtime/runtime_session.hpp"
-#include "support/bit_flags.hpp"
 
 #include <cerrno>
 #include <chrono>

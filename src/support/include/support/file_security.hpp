@@ -1,7 +1,7 @@
 #pragma once
 
-#include "support/bit_flags.hpp"
-#include "support/error_message.hpp"
+#include "base/bit_flags.hpp"
+#include "base/error_message.hpp"
 #include "support/file_security/validation_root.hpp"
 #include "support/scoped_fd.hpp"
 

@@ -1,5 +1,7 @@
 #include "config/runtime_config_loader.hpp"
 
+#include "base/error_message.hpp"
+#include "base/face_metric.hpp"
 #include "config/config_schema.hpp"
 #include "config/config_utils.hpp"
 #include "config/runtime_config.hpp"
@@ -7,8 +9,6 @@
 #include "config_reader/internal.hpp"
 #include "config_validation/internal.hpp"
 #include "runtime_config_loader/internal.hpp"
-#include "support/error_message.hpp"
-#include "support/face_metric.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"
 #include "support/scoped_fd.hpp"

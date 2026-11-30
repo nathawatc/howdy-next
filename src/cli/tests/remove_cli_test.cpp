@@ -1,9 +1,9 @@
 
+#include "base/face_metric.hpp"
 #include "cli/remove/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "storage/user_model_status.hpp"
 #include "storage/user_model_types.hpp"
-#include "support/face_metric.hpp"
 #include "test_support.hpp"
 
 #include <iostream>

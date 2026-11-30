@@ -1,5 +1,6 @@
 #include "cli/download_models.hpp"
 
+#include "base/error_message.hpp"
 #include "cli/download_models/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_paths.hpp"
@@ -7,7 +8,6 @@
 #include "model_assets/opencv_model_manifest.hpp"
 #include "support/atomic_files.hpp"
 #include "support/eintr.hpp"
-#include "support/error_message.hpp"
 #include "support/fd_io.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"

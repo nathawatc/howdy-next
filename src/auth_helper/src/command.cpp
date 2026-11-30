@@ -1,12 +1,12 @@
 #include "auth_helper/command.hpp"
 
 #include "auth_helper/runtime_descriptors.hpp"
+#include "base/scoped_stream_capture.hpp"
+#include "base/user_names.hpp"
 #include "config/runtime_paths.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "storage/user_model_location.hpp"
 #include "support/passwd_lookup.hpp"
-#include "support/scoped_stream_capture.hpp"
-#include "support/user_names.hpp"
 
 #include <algorithm>
 #include <array>

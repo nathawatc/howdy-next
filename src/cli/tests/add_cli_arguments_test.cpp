@@ -1,6 +1,6 @@
+#include "base/face_metric.hpp"
 #include "cli_test/add_cli_test_support.hpp"
 #include "storage/user_model_status.hpp"
-#include "support/face_metric.hpp"
 #include "vision/face_model.hpp"
 
 #include <iosfwd>

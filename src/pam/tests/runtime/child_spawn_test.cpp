@@ -1,5 +1,5 @@
+#include "base/bit_flags.hpp"
 #include "runtime/child_process.hpp"
-#include "support/bit_flags.hpp"
 #include "support/scoped_fd.hpp"
 #include "test_support.hpp"
 

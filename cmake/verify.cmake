@@ -9,7 +9,7 @@ cmake_minimum_required(VERSION 3.31)
 # Other options: BASE (default main), GATES=G1,G7 (explicit list), FUZZ_SECONDS (default 60),
 # PATHS (comma-separated changed paths instead of git), PRINT_TIER=ON (print the tier and exit),
 # DRY_RUN=ON (print the plan without running it), VERIFY_DIR (logs and report, default
-# build/verify).
+# build/verify), GRAPH (module graph for tiers, default build/debug/module_graph.json).
 #
 # Output: one "PASS|FAIL|SKIP <gate> <seconds>s" line per gate, the start of a failing gate's log,
 # and a final "TIER=<n> RESULT=<PASS|FAIL|PLANNED> REPORT=build/verify/report.md" line. Logs are in
@@ -86,8 +86,15 @@ else()
   string(REPLACE "\n" ";" changed_paths "${all_paths}")
   list(REMOVE_DUPLICATES changed_paths)
 endif()
-howdy_review_tier("${changed_paths}" tier)
+if(NOT DEFINED GRAPH OR GRAPH STREQUAL "")
+  set(GRAPH "${source_dir}/build/debug/module_graph.json")
+endif()
 howdy_paths_matching("${changed_paths}" HOWDY_TIER2_PATH_REGEXES tier2_paths)
+howdy_graph_tier2_paths("${changed_paths}" "${GRAPH}" tier2_paths)
+set(tier 1)
+if(tier2_paths)
+  set(tier 2)
+endif()
 howdy_paths_matching("${changed_paths}" HOWDY_E2E_PATH_REGEXES e2e_paths)
 howdy_paths_matching("${changed_paths}" HOWDY_CONTAINER_PATH_REGEXES container_paths)
 

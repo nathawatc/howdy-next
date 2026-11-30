@@ -1,3 +1,4 @@
+#include "base/frame_limits.hpp"
 #include "cli/snapshot/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
@@ -5,7 +6,6 @@
 #include "support/fd_io.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"
-#include "support/frame_limits.hpp"
 #include "vision/frame_validation.hpp"
 #include "vision/video_capture.hpp"
 

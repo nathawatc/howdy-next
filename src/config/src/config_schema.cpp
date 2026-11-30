@@ -1,10 +1,10 @@
 #include "config/config_schema.hpp"
 
+#include "base/ascii.hpp"
 #include "base/capture_device_path_syntax.hpp"
+#include "base/face_metric.hpp"
+#include "base/frame_limits.hpp"
 #include "config_schema/internal.hpp"
-#include "support/ascii.hpp"
-#include "support/face_metric.hpp"
-#include "support/frame_limits.hpp"
 
 #include <algorithm>
 #include <array>

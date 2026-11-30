@@ -1,9 +1,9 @@
+#include "base/bit_flags.hpp"
 #include "pam_test/pam_test_support.hpp"
 #include "pam_test/prompt/native_prompt_test_groups.hpp"
 #include "pam_test/prompt/native_prompt_test_support.hpp"
 #include "prompt/internal_fd.hpp"
 #include "prompt/native_prompt_conversation.hpp"
-#include "support/bit_flags.hpp"
 
 #include <algorithm>
 #include <array>

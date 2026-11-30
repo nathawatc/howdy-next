@@ -1,5 +1,6 @@
 #include "module/auth_flow.hpp"
 
+#include "base/bit_flags.hpp"
 #include "config/runtime_config.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "install_paths/install_paths.hpp"
@@ -13,7 +14,6 @@
 #include "protocol/compare_exit.hpp"
 #include "runtime/compare_launch.hpp"
 #include "runtime/runtime_session.hpp"
-#include "support/bit_flags.hpp"
 
 #include <chrono>
 #include <string>

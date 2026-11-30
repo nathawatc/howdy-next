@@ -1,6 +1,6 @@
+#include "base/face_metric.hpp"
 #include "compare/engine.hpp"
 #include "compare_test/compare_engine_test_support.hpp"
-#include "support/face_metric.hpp"
 #include "test_support.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_encoding.hpp"

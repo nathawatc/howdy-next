@@ -49,8 +49,8 @@ string(CONCAT justify_regex "(^|[^a-z])(work ?around|temporar(y|ily)|for now|qui
 set(tag_regex "(INV-[A-Z0-9][A-Z0-9-]*|UPS-[0-9][0-9][0-9])")
 
 # Message text for the longer findings.
-string(CONCAT fix_sup_prod "fix the finding (support/best_effort.hpp for tolerated exceptions, "
-                           "named struct fields or support/strong_types.hpp for swappable "
+string(CONCAT fix_sup_prod "fix the finding (base/best_effort.hpp for tolerated exceptions, "
+                           "named struct fields or base/strong_types.hpp for swappable "
                            "parameters), and allowlist only an ABI or upstream constraint in "
                            "${allowlist_path} with its INV-/UPS- tag")
 string(CONCAT why_decl "INV-DECL-001: production code does not declare C linkage, inline assembly, "

@@ -1,7 +1,7 @@
 #pragma once
 
+#include "base/bit_flags.hpp"
 #include "cli/snapshot/internal.hpp"
-#include "support/bit_flags.hpp"
 #include "test_support.hpp"
 
 #include <cstddef>

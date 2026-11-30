@@ -1,10 +1,10 @@
 #include "auth_helper/runtime_descriptors.hpp"
 #include "auth_helper_test/auth_helper_test_groups.hpp"
+#include "base/bit_flags.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_file_testing/open_hooks.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "storage/user_model_location.hpp"
-#include "support/bit_flags.hpp"
 #include "test_support.hpp"
 
 #include <array>
