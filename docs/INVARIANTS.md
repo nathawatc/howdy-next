@@ -82,6 +82,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | UPS-002 | glibc's `<sys/pidfd.h>` lacks include and C++ linkage guards, so one translation unit includes it inside `extern "C"` | pam | 2 | `pam-child-spawn` | judgement |
 | UPS-003 | Kernel UAPI ioctl macros resolve through sub-headers misc-include-cleaner ignores, so `seccomp.cpp` keeps two suppressed includes | compare | 2 | `native-compare-sandbox` | judgement |
 | UPS-004 | GCC's UBSan null-pointer checks make comparing a constexpr array element's address with `nullptr` non-constant, so the asan preset drops those three checks under GCC | repository | 2 | the asan preset build (G5) | judgement |
+| UPS-005 | Nix links yyjson statically while Arch links it dynamically, so the `DT_NEEDED` goldens leave `libyyjson.so` out | repository | 2 | `native-howdy-needed-libraries` | judgement |
 
 ## Feature Map
 
