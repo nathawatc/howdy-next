@@ -1,6 +1,6 @@
 #pragma once
 
-#include "app/command_invocation.hpp"
+#include "command_catalog/command_invocation.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage/user_model_types.hpp"
 

@@ -1,7 +1,7 @@
-#include "app/command_catalog.hpp"
-#include "app/howdy/internal.hpp"
+#include "app/howdy.hpp"
 #include "cli/add.hpp"
 #include "cli/clear.hpp"
+#include "cli/command_table.hpp"
 #include "cli/config.hpp"
 #include "cli/disable.hpp"
 #include "cli/download_models.hpp"
@@ -10,6 +10,8 @@
 #include "cli/set.hpp"
 #include "cli/snapshot.hpp"
 #include "cli/test.hpp"
+#include "command_catalog/command_catalog.hpp"
+#include "command_catalog/command_mains.hpp"
 #include "test_support.hpp"
 
 #include <array>
@@ -25,7 +27,7 @@ namespace {
 	using howdy::native::CommandCatalog;
 	using howdy::native::CommandId;
 	using howdy::native::CommandKind;
-	using howdy::native::howdy_internal::CommandMains;
+	using howdy::native::CommandMains;
 	using howdy::test::Expect;
 
 	auto ExpectedCommandMains() -> CommandMains {
@@ -59,11 +61,11 @@ namespace {
 		std::ostringstream const error;
 		auto                    *old_output = std::cout.rdbuf(output.rdbuf());
 		auto                    *old_error  = std::cerr.rdbuf(error.rdbuf());
-		const int                status = howdy::native::howdy_internal::HowdyMainWithDependencies(
+		const int                status     = howdy::native::HowdyMainWithDependencies(
 		    static_cast<int>(argv.size()), argv.data(),
 		    {
 		        .effective_uid = RootForDispatch,
-		        .command_mains = howdy::native::howdy_internal::ProductionCommandMains(),
+		        .command_mains = howdy::native::ProductionCommandMains(),
 		    });
 		std::cout.rdbuf(old_output);
 		std::cerr.rdbuf(old_error);
@@ -78,7 +80,7 @@ namespace {
 }  // namespace
 
 auto main() -> int {
-	const auto actual   = howdy::native::howdy_internal::ProductionCommandMains();
+	const auto actual   = howdy::native::ProductionCommandMains();
 	const auto expected = ExpectedCommandMains();
 	bool       ok       = true;
 	for (const auto &command : CommandCatalog()) {

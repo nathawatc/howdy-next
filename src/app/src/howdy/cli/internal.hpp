@@ -1,7 +1,7 @@
 #pragma once
 
-#include "app/command_catalog.hpp"
-#include "app/command_invocation.hpp"
+#include "command_catalog/command_catalog.hpp"
+#include "command_catalog/command_invocation.hpp"
 
 #include <cstddef>
 #include <cstdint>

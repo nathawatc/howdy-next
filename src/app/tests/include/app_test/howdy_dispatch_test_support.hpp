@@ -1,7 +1,7 @@
 #pragma once
 
-#include "app/command_catalog.hpp"
-#include "app/howdy/internal.hpp"
+#include "app/howdy.hpp"
+#include "command_catalog/command_catalog.hpp"
 
 #include <array>
 #include <optional>
@@ -12,7 +12,7 @@
 
 namespace howdy::test::dispatch {
 
-	using CommandMain = howdy::native::howdy_internal::CommandMain;
+	using CommandMain = howdy::native::CommandMain;
 	using CommandMains =
 	    std::array<CommandMain, static_cast<std::size_t>(howdy::native::CommandId::kCount)>;
 

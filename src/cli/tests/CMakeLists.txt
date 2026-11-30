@@ -127,3 +127,11 @@ howdy_add_native_test(
 )
 target_link_libraries(howdy_download_models_test PRIVATE howdy_cli
                        PkgConfig::LIBCURL Threads::Threads)
+
+howdy_add_native_test(
+ howdy_production_bindings_test
+ native-howdy-production-bindings
+ command_table_test.cpp
+)
+# Composes app with the production table, as bin/howdy does.
+target_link_libraries(howdy_production_bindings_test PRIVATE howdy_cli howdy_cli_core)

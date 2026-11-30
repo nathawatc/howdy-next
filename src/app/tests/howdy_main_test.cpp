@@ -1,4 +1,4 @@
-#include "app/howdy_entrypoint.hpp"
+#include "app/howdy.hpp"
 #include "config/runtime_paths.hpp"
 #include "install_paths/install_paths.hpp"
 #include "test_support.hpp"

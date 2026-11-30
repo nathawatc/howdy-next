@@ -1,4 +1,4 @@
-#include "app/command_catalog.hpp"
+#include "command_catalog/command_catalog.hpp"
 
 #include <algorithm>
 #include <array>

@@ -249,6 +249,7 @@ add_library(
  app/src/howdy/completion.cpp
  app/src/howdy/completion/internal.hpp
  app/src/howdy_entrypoint.cpp
+ app/src/production_dependencies.cpp
 )
 howdy_configure_native_target(howdy_cli_core)
 target_link_libraries(
@@ -260,7 +261,7 @@ target_link_libraries(
 add_library(
  howdy_cli
  STATIC
- app/src/howdy/production.cpp
+ cli/src/command_table.cpp
  cli/src/add.cpp
  cli/src/add/workflow.cpp
  cli/src/clear.cpp
@@ -284,10 +285,10 @@ add_library(
 howdy_configure_native_target(howdy_cli)
 target_link_libraries(
  howdy_cli
+ PUBLIC howdy_command_catalog
  PRIVATE
   PkgConfig::LIBCURL
   howdy_opencv
-  howdy_cli_core
   howdy_config
   howdy_runtime_config_loader
   howdy_face_model
@@ -321,11 +322,24 @@ if(BUILD_TESTING)
     )
   endfunction()
 
-  foreach(module IN ITEMS app auth_helper compare config storage vision cli support)
+  foreach(module IN ITEMS command_catalog app auth_helper compare config storage vision cli support)
     add_subdirectory(${module}/tests)
   endforeach()
 endif()
 
+
+# app dispatches commands and cli implements them; only bin/howdy links both (INV-APP-001).
+string(CONCAT app_cli_why "INV-APP-001: app and cli never depend on each other; the command contract "
+                          "lives in command_catalog and bin/howdy composes them")
+howdy_check_forbidden_closure(
+  howdy_cli RULE LAYER INVARIANT "${app_cli_why}" DOCS "docs/INVARIANTS.md (INV-APP-001)"
+  FIX "move what cli needs from app into command_catalog" FORBIDDEN howdy_cli_core
+)
+howdy_check_forbidden_closure(
+  howdy_cli_core RULE LAYER INVARIANT "${app_cli_why}" DOCS "docs/INVARIANTS.md (INV-APP-001)"
+  FIX "take the command entrypoints through CommandMains instead of linking cli"
+  FORBIDDEN howdy_cli
+)
 
 howdy_install_destination(D "${HOWDY_CONFIG_DIR}")
 howdy_install_destination(D "${HOWDY_USER_MODELS_DIR}")

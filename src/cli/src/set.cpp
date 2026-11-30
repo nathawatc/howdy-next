@@ -1,7 +1,7 @@
 #include "cli/set.hpp"
 
-#include "app/command_invocation.hpp"
 #include "cli/set/internal.hpp"
+#include "command_catalog/command_invocation.hpp"
 #include "config/config_utils.hpp"
 #include "config/runtime_paths.hpp"
 #include "support/file_security/validation_root.hpp"

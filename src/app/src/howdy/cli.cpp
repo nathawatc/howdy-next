@@ -1,6 +1,6 @@
-#include "app/command_catalog.hpp"
-#include "app/command_invocation.hpp"
 #include "cli/internal.hpp"
+#include "command_catalog/command_catalog.hpp"
+#include "command_catalog/command_invocation.hpp"
 
 #include <algorithm>
 #include <cstddef>

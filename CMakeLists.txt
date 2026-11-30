@@ -508,8 +508,8 @@ endfunction()
 add_library(
  howdy_command_catalog
  STATIC
- src/app/src/command_catalog.cpp
- src/app/src/command_catalog/validation.cpp
+ src/command_catalog/src/command_catalog.cpp
+ src/command_catalog/src/command_catalog/validation.cpp
 )
 howdy_configure_native_target(howdy_command_catalog)
 

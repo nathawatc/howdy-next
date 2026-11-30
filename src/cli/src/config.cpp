@@ -1,8 +1,8 @@
 #include "cli/config.hpp"
 
-#include "app/command_invocation.hpp"
 #include "cli/config/edit_session.hpp"
 #include "cli/config/internal.hpp"
+#include "command_catalog/command_invocation.hpp"
 #include "config/config_utils.hpp"
 
 #include <cstddef>

@@ -1,8 +1,8 @@
 #include "cli/add.hpp"
 
-#include "app/command_invocation.hpp"
 #include "cli/add/enrollment_capture.hpp"
 #include "cli/add/internal.hpp"
+#include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "storage/user_model_status.hpp"

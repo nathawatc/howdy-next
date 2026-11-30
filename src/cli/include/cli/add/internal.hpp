@@ -1,7 +1,7 @@
 #pragma once
 
-#include "app/command_invocation.hpp"
 #include "cli/add/enrollment_capture.hpp"
+#include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "storage/user_model_types.hpp"
 

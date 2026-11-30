@@ -1,5 +1,4 @@
-#include "app/howdy_entrypoint.hpp"
-
+#include "app/howdy.hpp"
 #include "config/runtime_paths.hpp"
 
 #include <exception>

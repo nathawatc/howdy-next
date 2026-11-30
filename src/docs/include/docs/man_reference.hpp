@@ -1,6 +1,6 @@
 #pragma once
 
-#include "app/command_catalog.hpp"
+#include "command_catalog/command_catalog.hpp"
 #include "config/config_schema.hpp"
 #include "module/pam_option_catalog.hpp"
 

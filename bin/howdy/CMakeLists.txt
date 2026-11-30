@@ -3,7 +3,7 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 
 add_executable(howdy main.cpp)
 howdy_configure_native_target(howdy)
-target_link_libraries(howdy PRIVATE howdy_cli)
+target_link_libraries(howdy PRIVATE howdy_cli howdy_cli_core)
 howdy_install(TARGETS howdy RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 
 if(BUILD_TESTING)

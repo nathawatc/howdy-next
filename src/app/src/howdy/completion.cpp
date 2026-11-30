@@ -1,4 +1,4 @@
-#include "app/command_catalog.hpp"
+#include "command_catalog/command_catalog.hpp"
 #include "completion/internal.hpp"
 #include "config/config_schema.hpp"
 

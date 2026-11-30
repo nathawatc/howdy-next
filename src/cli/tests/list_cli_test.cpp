@@ -1,6 +1,6 @@
 
-#include "app/command_invocation.hpp"
 #include "cli/list/internal.hpp"
+#include "command_catalog/command_invocation.hpp"
 #include "storage/user_model_status.hpp"
 #include "storage/user_model_types.hpp"
 #include "test_support.hpp"

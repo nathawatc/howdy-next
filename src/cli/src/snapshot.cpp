@@ -1,7 +1,7 @@
 #include "cli/snapshot.hpp"
 
-#include "app/command_invocation.hpp"
 #include "cli/snapshot/internal.hpp"
+#include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config/runtime_paths.hpp"

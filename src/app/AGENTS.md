@@ -4,13 +4,15 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../cli/AGENTS.md`](../cli/AGE
 
 ## Boundaries
 
-- `howdy_cli_core` (`howdy.cpp`, `howdy/cli.cpp`, `howdy/completion.cpp`, `howdy_entrypoint.cpp`)
-  stays independent of concrete command implementations; `howdy_cli` (`howdy/production.cpp` +
-  `src/cli/`) owns production composition.
-- Keep `src/bin/howdy_main.cpp` as a thin process entrypoint only.
-- Keep catalog data and lookup APIs in `command_catalog.cpp` and structural validation in
-  `command_catalog/validation.cpp`.
-- Tests under `tests/app/` may use `include/app/howdy/internal.hpp` as the shared injection seam.
+- `howdy_cli_core` (`howdy.cpp`, `howdy/cli.cpp`, `howdy/completion.cpp`, `howdy_entrypoint.cpp`,
+  `production_dependencies.cpp`) never links cli: commands arrive as `CommandMains`
+  (`src/command_catalog`), and `bin/howdy/main.cpp` passes in cli's `ProductionCommandMains()`
+  (INV-APP-001, checked at configure time).
+- Keep `bin/howdy/main.cpp` a thin composition of app and cli.
+- Catalog data, lookup and structural validation live in `src/command_catalog`.
+- `app/howdy.hpp` is the whole public surface: `HowdyDependencies`, `HowdyMainWithDependencies`,
+  `ProductionHowdyDependencies`, and `RunHowdyEntrypoint`; tests inject through
+  `HowdyDependencies`.
 
 ## Invariants
 

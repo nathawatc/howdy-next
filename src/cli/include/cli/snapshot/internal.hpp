@@ -1,6 +1,6 @@
 #pragma once
 
-#include "app/command_invocation.hpp"
+#include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "support/atomic_files.hpp"
 #include "support/file_security/validation_root.hpp"

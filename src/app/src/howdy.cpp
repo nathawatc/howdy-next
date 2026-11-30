@@ -1,6 +1,7 @@
-#include "app/command_catalog.hpp"
-#include "app/command_invocation.hpp"
-#include "app/howdy/internal.hpp"
+#include "app/howdy.hpp"
+
+#include "command_catalog/command_catalog.hpp"
+#include "command_catalog/command_invocation.hpp"
 #include "howdy/cli/internal.hpp"
 #include "howdy/completion/internal.hpp"
 #include "howdy/version.hpp"
@@ -18,10 +19,10 @@
 namespace {
 
 	using howdy::native::CommandInvocation;
+	using howdy::native::HowdyDependencies;
 	using howdy::native::howdy_cli_internal::CliSyntaxError;
 	using howdy::native::howdy_cli_internal::CliSyntaxErrorKind;
 	using howdy::native::howdy_cli_internal::ParsedCommandLine;
-	using howdy::native::howdy_internal::HowdyDependencies;
 
 	auto HandleSpecialCommand(const ParsedCommandLine &parsed) -> std::optional<int> {
 		if (!parsed.command.has_value()) {
@@ -90,9 +91,8 @@ namespace {
 
 }  // namespace
 
-auto howdy::native::howdy_internal::HowdyMainWithDependencies(int argc, char **argv,
-                                                              const HowdyDependencies &dependencies)
-    -> int {
+auto howdy::native::HowdyMainWithDependencies(int argc, char **argv,
+                                              const HowdyDependencies &dependencies) -> int {
 	if (const auto error =
 	        howdy::native::ValidateCommandCatalog(howdy::native::CommandCatalog(), true)) {
 		std::cerr << "howdy: command catalog validation failed: " << *error << '\n';

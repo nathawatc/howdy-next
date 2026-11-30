@@ -1,7 +1,8 @@
-#include "app/command_catalog.hpp"
-#include "app/command_invocation.hpp"
-#include "app/howdy/internal.hpp"
+#include "app/howdy.hpp"
 #include "app_test/howdy_dispatch_test_support.hpp"
+#include "command_catalog/command_catalog.hpp"
+#include "command_catalog/command_invocation.hpp"
+#include "command_catalog/command_mains.hpp"
 #include "support/invoking_user.hpp"
 #include "test_support.hpp"
 
@@ -21,8 +22,8 @@ namespace howdy::test::dispatch {
 	namespace {
 
 		using howdy::native::CommandId;
-		using howdy::native::howdy_internal::CommandMain;
-		using howdy::native::howdy_internal::HowdyDependencies;
+		using howdy::native::CommandMain;
+		using howdy::native::HowdyDependencies;
 
 		auto ActiveContext() -> Context *& {
 			static Context *context = nullptr;
@@ -129,7 +130,7 @@ namespace howdy::test::dispatch {
 		auto                    *old_error  = std::cerr.rdbuf(error.rdbuf());
 		ActiveContext()                     = &context;
 		command_mains.at(static_cast<std::size_t>(CommandId::kList)) = list_callback;
-		const auto status = howdy::native::howdy_internal::HowdyMainWithDependencies(
+		const auto status = howdy::native::HowdyMainWithDependencies(
 		    static_cast<int>(argv.size()), argv.data(),
 		    HowdyDependencies{
 		        .context                   = &context,
@@ -153,7 +154,7 @@ namespace howdy::test::dispatch {
 		auto                    *old_output = std::cout.rdbuf(output.rdbuf());
 		auto                    *old_error  = std::cerr.rdbuf(error.rdbuf());
 		ActiveContext()                     = &context;
-		const auto status = howdy::native::howdy_internal::HowdyMainWithDependencies(
+		const auto status                   = howdy::native::HowdyMainWithDependencies(
 		    argc, argv,
 		    HowdyDependencies{
 		        .context                   = &context,

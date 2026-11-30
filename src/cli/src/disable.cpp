@@ -1,7 +1,7 @@
 #include "cli/disable.hpp"
 
-#include "app/command_invocation.hpp"
 #include "cli/disable/internal.hpp"
+#include "command_catalog/command_invocation.hpp"
 #include "config/config_schema.hpp"
 #include "config/config_utils.hpp"
 #include "config/runtime_config_loader.hpp"

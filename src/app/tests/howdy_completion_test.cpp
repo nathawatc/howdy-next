@@ -1,6 +1,6 @@
-#include "app/command_catalog.hpp"
-#include "app/howdy/internal.hpp"
 #include "app_test/howdy_dispatch_test_support.hpp"
+#include "command_catalog/command_catalog.hpp"
+#include "command_catalog/command_mains.hpp"
 #include "config/config_schema.hpp"
 #include "howdy/version.hpp"
 #include "howdy/version_format.hpp"
@@ -19,7 +19,7 @@ namespace howdy::test::dispatch {
 
 		using howdy::native::CommandCatalog;
 		using howdy::native::CommandId;
-		using howdy::native::howdy_internal::CommandMain;
+		using howdy::native::CommandMain;
 
 		auto ExpectedRuntimeConfigKeys() -> std::string {
 			std::string expected;

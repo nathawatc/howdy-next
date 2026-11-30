@@ -1,6 +1,6 @@
-#include "app/command_invocation.hpp"
 #include "cli/test/internal.hpp"
 #include "cli/test/preview_session.hpp"
+#include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "storage/user_model_status.hpp"

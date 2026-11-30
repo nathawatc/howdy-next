@@ -1,6 +1,5 @@
-#include "app/command_catalog.hpp"
-#include "app/howdy.hpp"
-#include "app/howdy/internal.hpp"
+#include "cli/command_table.hpp"
+
 #include "cli/add.hpp"
 #include "cli/clear.hpp"
 #include "cli/config.hpp"
@@ -11,27 +10,15 @@
 #include "cli/set.hpp"
 #include "cli/snapshot.hpp"
 #include "cli/test.hpp"
-#include "support/invoking_user.hpp"
+#include "command_catalog/command_catalog.hpp"
+#include "command_catalog/command_mains.hpp"
 
 #include <cstddef>
 
-#include <unistd.h>
-
-#include <sys/types.h>
-
 namespace {
 
-	auto ResolveInvokingIdentityDependency([[maybe_unused]] void *context)
-	    -> howdy::native::InvokingIdentityResult {
-		return howdy::native::ResolveInvokingIdentity();
-	}
-
-	auto EffectiveUid([[maybe_unused]] void *context) -> uid_t {
-		return geteuid();
-	}
-
 	constexpr auto MainForCommand(howdy::native::CommandId id) noexcept
-	    -> howdy::native::howdy_internal::CommandMain {
+	    -> howdy::native::CommandMain {
 		switch (id) {
 			case howdy::native::CommandId::kAdd:
 				return AddMain;
@@ -62,20 +49,10 @@ namespace {
 
 }  // namespace
 
-auto howdy::native::howdy_internal::ProductionCommandMains() -> CommandMains {
+auto howdy::native::ProductionCommandMains() -> CommandMains {
 	CommandMains command_mains{};
 	for (std::size_t index = 0; index < command_mains.size(); ++index) {
 		command_mains.at(index) = MainForCommand(static_cast<CommandId>(index));
 	}
 	return command_mains;
-}
-
-auto HowdyMain(int argc, char **argv) -> int {
-	return howdy::native::howdy_internal::HowdyMainWithDependencies(
-	    argc, argv,
-	    {
-	        .resolve_invoking_identity = ResolveInvokingIdentityDependency,
-	        .effective_uid             = EffectiveUid,
-	        .command_mains             = howdy::native::howdy_internal::ProductionCommandMains(),
-	    });
 }

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "app/command_invocation.hpp"
 #include "cli/config/edit_session.hpp"
+#include "command_catalog/command_invocation.hpp"
 
 namespace howdy::native::config_internal {
 
