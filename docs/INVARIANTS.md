@@ -28,6 +28,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | Module          | Tier | Paths                 |
 | --------------- | ---- | --------------------- |
 | app             | 1    | `src/app`             |
+| base            | 1    | `src/base`            |
 | auth_helper     | 2    | `src/auth_helper`     |
 | bin             | 2    | `bin`                 |
 | cli             | 1    | `src/cli`             |
@@ -81,6 +82,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | INV-PROTO-001 | Cross-process wire formats go through the shared codec and reject any deviation | protocol | 2 | `native-runtime-descriptor-message`, `native-runtime-descriptor-message-fuzz-replay` | enforced |
 | INV-MODEL-001 | Model readiness and integrity are checked before inference or authentication | model_assets | 2 | `native-model-file`, `native-model-provenance` | enforced |
 | INV-SUP-001 | Path security parses and normalizes once at the `file_security` boundary; every entry point rejects the shared malformed-path matrix | support | 2 | `native-file-security` | enforced |
+| INV-CAP-001 | A capture device setting is parsed once for spelling (`CaptureDevicePathSyntax`: none, `/dev/video*`, one `/dev/v4l/by-{path,id}` entry, no NUL, no normalization) and verified once against the filesystem (`VerifyCaptureDevice`); config_schema and docs see only the syntax | base | 1 | `native-capture-device-path-syntax`, `native-capture-device-path`, `native-config-reader` | enforced |
 | INV-SUP-002 | Staged files commit through fsync and atomic rename; a failed post-rename sync is reported as possibly committed | support | 2 | `native-atomic-files`, `native-atomic-files-fallback` | enforced |
 | INV-CFG-001 | Config reads and writes check ownership and mode, and fail closed on any violation | config | 2 | `native-config-utils`, `native-runtime-config-load` | enforced |
 | INV-STO-001 | Model store transactions keep lock ordering and staged-file semantics, and report an uncertain commit as such | storage | 2 | `native-user-models` | enforced |

@@ -1,8 +1,8 @@
+#include "base/capture_device_path_syntax.hpp"
 #include "command_catalog/command_catalog.hpp"
 #include "config/config_schema.hpp"
 #include "docs/man_reference.hpp"
 #include "pam_catalog/pam_option_catalog.hpp"
-#include "support/capture_device_path.hpp"
 #include "test_support.hpp"
 
 #include <array>

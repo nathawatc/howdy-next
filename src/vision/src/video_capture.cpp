@@ -1,5 +1,6 @@
 #include "vision/video_capture.hpp"
 
+#include "base/capture_device_path_syntax.hpp"
 #include "config/runtime_config.hpp"
 #include "support/capture_device_path.hpp"
 #include "support/frame_limits.hpp"

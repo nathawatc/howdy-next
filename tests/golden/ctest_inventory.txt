@@ -8,6 +8,7 @@ native-auth-helper-open-guard
 native-auth-helper-unknown-command
 native-best-effort
 native-capture-device-path
+native-capture-device-path-syntax
 native-capture-exposure
 native-clear-cli
 native-command-catalog

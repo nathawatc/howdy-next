@@ -1,8 +1,8 @@
 #include "config/config_schema.hpp"
 
+#include "base/capture_device_path_syntax.hpp"
 #include "config_schema/internal.hpp"
 #include "support/ascii.hpp"
-#include "support/capture_device_path.hpp"
 #include "support/face_metric.hpp"
 #include "support/frame_limits.hpp"
 

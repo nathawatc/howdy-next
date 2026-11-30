@@ -2,6 +2,7 @@
 #include "test_support.hpp"
 
 #include <filesystem>
+#include <string_view>
 #include <system_error>
 
 namespace {
@@ -56,6 +57,15 @@ auto main() -> int {
 	fs::create_directories(temp_root / "dev/v4l/by-id", ec);
 	fs::create_directories(temp_root / "dev/v4l/by-path", ec);
 	ok &= Expect(!ec, "create temp device tree");
+
+	using namespace std::string_view_literals;
+	ok &= Expect(!howdy::native::IsAllowedCaptureDevicePath("/dev/video0\0/../null"sv),
+	             "a path with an embedded NUL is rejected before any lookup");
+	const auto video_directory = temp_root / "dev" / "video-directory";
+	fs::create_directories(video_directory, ec);
+	ok &= Expect(
+	    !howdy::native::detail::IsAllowedCaptureDevicePath(video_directory.string(), temp_root),
+	    "a directory named like a video node is rejected");
 
 	const auto fake_regular = temp_root / "dev" / "video-test";
 	ok &= Expect(WriteFile(fake_regular, "not a character device"), "write fake regular device");

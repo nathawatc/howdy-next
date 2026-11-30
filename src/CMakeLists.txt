@@ -321,7 +321,7 @@ if(BUILD_TESTING)
     )
   endfunction()
 
-  foreach(module IN ITEMS command_catalog app auth_helper compare config storage vision cli support)
+  foreach(module IN ITEMS base command_catalog app auth_helper compare config storage vision cli support)
     add_subdirectory(${module}/tests)
   endforeach()
 endif()
