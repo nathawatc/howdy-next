@@ -36,6 +36,8 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 - Run shared model readiness/integrity checks (`model_assets/model_file.hpp`) before inference or
   authentication.
 - Expose OpenCV headers as system includes through `howdy_opencv`.
+- Generated headers are reached only by linking their INTERFACE target: `howdy_install_paths`
+  (`install_paths/install_paths.hpp`) and `howdy_version` (`howdy/version.hpp`).
 - Cross-process wire formats live in `include/protocol/` (`runtime_descriptor_message.hpp`,
   `compare_descriptors.hpp`, `compare_verdict.hpp`); use their shared constants/codec and reject any
   deviation.

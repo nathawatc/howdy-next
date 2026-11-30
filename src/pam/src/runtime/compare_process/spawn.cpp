@@ -2,7 +2,7 @@
 #	define _GNU_SOURCE
 #endif
 
-#include "paths.hpp"
+#include "install_paths/install_paths.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_verdict.hpp"
 #include "runtime/child_process.hpp"

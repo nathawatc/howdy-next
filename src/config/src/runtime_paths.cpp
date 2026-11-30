@@ -4,7 +4,7 @@
 
 #include "config/runtime_paths.hpp"
 
-#include "paths.hpp"
+#include "install_paths/install_paths.hpp"
 
 #include <filesystem>
 

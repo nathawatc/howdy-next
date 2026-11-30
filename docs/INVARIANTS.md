@@ -25,23 +25,24 @@ gets its own `howdy_add_module()` target, a module directory may still hold seve
 the transitional include roots let any module include another's headers. Tier 2 modules are
 reviewed through their artifacts (goldens, state, fault matrices).
 
-| Module       | Tier | Paths              |
-| ------------ | ---- | ------------------ |
-| app          | 1    | `src/app`          |
-| auth_helper  | 2    | `src/auth_helper`  |
-| bin          | 2    | `bin`              |
-| cli          | 1    | `src/cli`          |
-| compare      | 2    | `src/compare`      |
-| config       | 2    | `src/config`       |
-| docs         | 1    | `src/docs`         |
-| model_assets | 2    | `src/model_assets` |
-| pam          | 2    | `src/pam`          |
-| protocol     | 2    | `src/protocol`     |
-| storage      | 2    | `src/storage`      |
-| support      | 2    | `src/support`      |
-| tools        | 1    | `tools`            |
-| version      | 1    | `src/version`      |
-| vision       | 1    | `src/vision`       |
+| Module        | Tier | Paths               |
+| ------------- | ---- | ------------------- |
+| app           | 1    | `src/app`           |
+| auth_helper   | 2    | `src/auth_helper`   |
+| bin           | 2    | `bin`               |
+| cli           | 1    | `src/cli`           |
+| compare       | 2    | `src/compare`       |
+| config        | 2    | `src/config`        |
+| docs          | 1    | `src/docs`          |
+| install_paths | 2    | `src/install_paths` |
+| model_assets  | 2    | `src/model_assets`  |
+| pam           | 2    | `src/pam`           |
+| protocol      | 2    | `src/protocol`      |
+| storage       | 2    | `src/storage`       |
+| support       | 2    | `src/support`       |
+| tools         | 1    | `tools`             |
+| version       | 1    | `src/version`       |
+| vision        | 1    | `src/vision`        |
 
 ## Invariants
 
@@ -63,6 +64,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | INV-REG-001 | This registry is consistent with the tests, checks, and modules it cites | repository | 2 | `native-howdy-invariant-registry` | enforced |
 | INV-VERIFY-001 | `cmake -P cmake/verify.cmake` runs every gate a change's review tier requires, and names the opt-in gates (privileged e2e, containers) it still needs | repository | 2 | `native-howdy-verify` | enforced |
 | INV-INSTALL-001 | Staged installs check path components with IS_SYMLINK before acting on them; CMake has no O_NOFOLLOW, so staging trees must not be writable by untrusted users | repository | 2 | `native-howdy-install-config` | judgement |
+| INV-PATHS-001 | Configured install locations reach code only through `install_paths/install_paths.hpp`, from linking `howdy_install_paths`; no target gets a generated header directory implicitly | install_paths | 2 | `native-runtime-paths`, `native-howdy-docs`, `pam-compare-process-runtime` | enforced |
 | INV-PAM-ISO-001 | `pam_howdy` never links vision, OpenCV, the model store writers or codec, yyjson, the CLI, libcurl, OpenSSL, compare, or model assets | pam | 2 | `configure:howdy_check_forbidden_closure`, `pam-module-needed-libraries`, `native-howdy-link-closure` | enforced |
 | INV-PAM-ABI | The six `pam_sm_*` entry points keep Linux-PAM's fixed signatures and are the module's only exports | pam | 2 | `pam-module-exports`, `pam-abi-entrypoints` | enforced |
 | INV-PAM-THREAD-001 | The caller thread owns every PAM API call; worker threads never call PAM | pam | 2 | `pam-prompt-coordinator`, `pam-prompt-coordinator-runtime` | enforced |

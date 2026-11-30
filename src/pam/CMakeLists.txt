@@ -39,6 +39,7 @@ target_link_libraries(
  pam_runtime
  PUBLIC PAM::PAM howdy_runtime_descriptor_message
  PRIVATE howdy_runtime_config_loader howdy_runtime_descriptors pam_explicit_config_path
+         howdy_install_paths
 )
 
 add_library(
@@ -100,7 +101,7 @@ target_compile_definitions(
 target_link_libraries(
  pam_module
  PUBLIC PAM::PAM
- PRIVATE pam_options pam_prompt pam_runtime pam_explicit_config_path
+ PRIVATE pam_options pam_prompt pam_runtime pam_explicit_config_path howdy_install_paths
 )
 
 add_library(pam_entrypoint STATIC src/module/entrypoint.cpp)

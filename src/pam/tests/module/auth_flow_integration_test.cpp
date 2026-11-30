@@ -1,4 +1,5 @@
 #include "config/runtime_config_loader.hpp"
+#include "install_paths/install_paths.hpp"
 #include "module/entrypoint.hpp"
 #include "module/pam_options.hpp"
 #include "module/production_entrypoint.hpp"
@@ -6,7 +7,6 @@
 #include "pam_test/module/auth_flow_test_support.hpp"
 #include "pam_test/prompt/prompt_coordinator_fake.hpp"
 #include "pam_test/support/process_test_support.hpp"
-#include "paths.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/native_prompt_conversation.hpp"
 #include "prompt/observed_prompt_conversation.hpp"

@@ -3,10 +3,10 @@
 #include "app/howdy/internal.hpp"
 #include "howdy/cli/internal.hpp"
 #include "howdy/completion/internal.hpp"
+#include "howdy/version.hpp"
 #include "howdy/version_format.hpp"
 #include "support/invoking_user.hpp"
 #include "support/user_names.hpp"
-#include "version.hpp"
 
 #include <cstddef>
 #include <iostream>

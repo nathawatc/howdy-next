@@ -2,6 +2,7 @@
 
 #include "config/runtime_config.hpp"
 #include "config/runtime_config_loader.hpp"
+#include "install_paths/install_paths.hpp"
 #include "module/auth_eligibility.hpp"
 #include "module/confirmation_message.hpp"
 #include "module/pam_options.hpp"
@@ -15,7 +16,6 @@
 #include "support/bit_flags.hpp"
 
 #include <chrono>
-#include <paths.hpp>
 #include <string>
 #include <string_view>
 

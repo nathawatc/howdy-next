@@ -2,6 +2,7 @@
 #	define _GNU_SOURCE
 #endif
 
+#include "install_paths/install_paths.hpp"
 #include "internal.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/auth_helper_process.hpp"
@@ -14,7 +15,6 @@
 
 #include <array>
 #include <cerrno>
-#include <paths.hpp>
 #include <string>
 #include <string_view>
 #include <utility>

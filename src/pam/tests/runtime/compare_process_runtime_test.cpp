@@ -1,6 +1,6 @@
+#include "install_paths/install_paths.hpp"
 #include "pam_test/runtime/compare_process_test_support.hpp"
 #include "pam_test/support/process_test_support.hpp"
-#include "paths.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_exit.hpp"
 #include "protocol/compare_verdict.hpp"

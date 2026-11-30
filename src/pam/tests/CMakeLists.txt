@@ -58,7 +58,7 @@ howdy_add_pam_test(
 target_link_libraries(
  pam_auth_flow_helpers_test
  PRIVATE pam_entrypoint pam_module pam_production_entrypoint
-         pam_explicit_config_path
+         pam_explicit_config_path howdy_install_paths
 )
 # Lets auth-flow tests simulate module-context PAM_AUTHTOK items via pam_get_item.
 target_link_options(
@@ -119,7 +119,7 @@ howdy_add_pam_test(
 )
 target_link_libraries(
  pam_runtime_session_test
- PRIVATE pam_runtime pam_explicit_config_path
+ PRIVATE pam_runtime pam_explicit_config_path howdy_install_paths
 )
 
 howdy_add_pam_test(
@@ -134,7 +134,7 @@ howdy_add_pam_test(
  pam-compare-process-runtime
  runtime/compare_process_runtime_test.cpp
 )
-target_link_libraries(pam_compare_process_runtime_test PRIVATE pam_runtime)
+target_link_libraries(pam_compare_process_runtime_test PRIVATE pam_runtime howdy_install_paths)
 target_link_options(
  pam_compare_process_runtime_test
  PRIVATE

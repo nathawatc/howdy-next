@@ -39,6 +39,7 @@ target_link_libraries(
 
 add_library(howdy_runtime_paths STATIC config/src/runtime_paths.cpp)
 howdy_configure_native_target(howdy_runtime_paths)
+target_link_libraries(howdy_runtime_paths PUBLIC howdy_install_paths)
 
 add_library(
  howdy_runtime_config_loader STATIC
@@ -253,7 +254,7 @@ howdy_configure_native_target(howdy_cli_core)
 target_link_libraries(
  howdy_cli_core
  PUBLIC howdy_command_catalog
- PRIVATE howdy_config_schema
+ PRIVATE howdy_config_schema howdy_version
 )
 
 add_library(

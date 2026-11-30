@@ -1,7 +1,7 @@
+#include "install_paths/install_paths.hpp"
 #include "pam_test/runtime/runtime_session_process_test_support.hpp"
 #include "pam_test/runtime/runtime_session_test_groups.hpp"
 #include "pam_test/support/process_test_support.hpp"
-#include "paths.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/auth_helper_process.hpp"
 #include "runtime/runtime_session.hpp"

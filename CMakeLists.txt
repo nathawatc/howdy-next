@@ -342,10 +342,10 @@ if(BUILD_TESTING AND HOWDY_ENABLE_PRIVILEGED_TESTS)
 endif()
 set(HOWDY_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${HOWDY_GENERATED_INCLUDE_DIR}")
-set(
- HOWDY_GENERATED_VERSION_HEADER
- "${HOWDY_GENERATED_INCLUDE_DIR}/version.hpp"
-)
+# Each generated header has its own include root, exposed only through its INTERFACE target.
+set(HOWDY_GENERATED_VERSION_DIR "${HOWDY_GENERATED_INCLUDE_DIR}/version")
+set(HOWDY_GENERATED_VERSION_HEADER "${HOWDY_GENERATED_VERSION_DIR}/howdy/version.hpp")
+set(HOWDY_GENERATED_INSTALL_PATHS_DIR "${HOWDY_GENERATED_INCLUDE_DIR}/install_paths")
 set(HOWDY_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/src/version/include")
 set(HOWDY_CMAKE_DIR "${PROJECT_SOURCE_DIR}/cmake")
 set(
@@ -405,21 +405,26 @@ foreach(path IN ITEMS HOWDY_CONFIG_PATH HOWDY_MODELS_DIR HOWDY_USER_MODELS_DIR
   string(REPLACE "\r" "\\r" ${path}_CPP "${${path}_CPP}")
 endforeach()
 configure_file(
- "${CMAKE_CURRENT_SOURCE_DIR}/src/config/include/config/paths.hpp.in"
- "${HOWDY_GENERATED_INCLUDE_DIR}/paths.hpp"
+ "${CMAKE_CURRENT_SOURCE_DIR}/src/install_paths/install_paths.hpp.in"
+ "${HOWDY_GENERATED_INSTALL_PATHS_DIR}/install_paths/install_paths.hpp"
  @ONLY
 )
+
+# The configured install locations (install_paths/install_paths.hpp).
+add_library(howdy_install_paths INTERFACE)
+target_include_directories(howdy_install_paths INTERFACE "${HOWDY_GENERATED_INSTALL_PATHS_DIR}")
+
+# Build version metadata (howdy/version.hpp, regenerated on every build) and its formatting.
+add_library(howdy_version INTERFACE)
+target_include_directories(
+  howdy_version INTERFACE "${HOWDY_GENERATED_VERSION_DIR}" "${PROJECT_SOURCE_DIR}/src/version/include"
+)
+add_dependencies(howdy_version howdy_version_metadata)
 
 include(cmake/compile_commands.cmake)
 
 function(howdy_configure_common_target target)
   howdy_defer_compile_commands_mirror(${target})
-  add_dependencies(${target} howdy_version_metadata)
-  target_include_directories(
-  ${target}
-  PRIVATE
-   "${HOWDY_GENERATED_INCLUDE_DIR}"
- )
 endfunction()
 
 # Transitional include roots while modules still share one include space: every module's public

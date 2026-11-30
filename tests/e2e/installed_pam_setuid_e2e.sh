@@ -105,7 +105,7 @@ user_models_dir=$models
 	"$selected_uid" "$selected_gid" || fail "installed file verification failed"
 mount_options=$(findmnt -no OPTIONS --target "$helper") || skip "cannot inspect install filesystem"
 [[ ,$mount_options, != *,nosuid,* ]] || skip "isolated install filesystem is mounted nosuid"
-"$state_verifier" --configure "$build_dir/generated/paths.hpp" "$config" "$models" "$helper" "$compare" \
+"$state_verifier" --configure "$build_dir/generated/install_paths/install_paths/install_paths.hpp" "$config" "$models" "$helper" "$compare" \
 	|| fail "compiled paths or config fixture verification failed"
 chown 0:0 "$config"
 chmod 0640 "$config"
