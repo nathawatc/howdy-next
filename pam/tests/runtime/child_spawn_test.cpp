@@ -120,7 +120,7 @@ namespace {
 	}
 
 	auto ExitCode(pid_t pid, int pidfd) -> int {
-		TrackedChild child(pid, pidfd);
+		TrackedChild child({.pid = pid, .pidfd = pidfd});
 		int          status = 0;
 		if (child.Wait(true, &status) != ChildState::kReaped || !WIFEXITED(status)) {
 			return -1;

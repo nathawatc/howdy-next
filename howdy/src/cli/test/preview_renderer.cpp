@@ -3,6 +3,7 @@
 #include "cli/test/preview_session.hpp"
 #include "config/runtime_config.hpp"
 #include "storage/user_model_types.hpp"
+#include "support/best_effort.hpp"
 #include "vision/preview_engine.hpp"
 #include "vision/video_capture.hpp"
 
@@ -51,10 +52,10 @@ namespace howdy::native::test_cli_internal {
 				cv::setMouseCallback(kWindowName, MouseCallback, this);
 			}
 		} catch (...) {
-			try {
+			// The initialization error is the one to report; a cleanup failure would only mask it.
+			TryBestEffortNoexcept([this] -> void {
 				Shutdown();
-			} catch (...) {  // NOLINT(bugprone-empty-catch)
-			}
+			});
 			throw;
 		}
 	}
@@ -194,10 +195,9 @@ namespace howdy::native::test_cli_internal {
 	    : renderer_(renderer) {}
 
 	TestPreviewRendererCleanup::~TestPreviewRendererCleanup() noexcept {
-		try {
+		TryBestEffortNoexcept([this] -> void {
 			Cleanup();
-		} catch (...) {  // NOLINT(bugprone-empty-catch)
-		}
+		});
 	}
 
 	void TestPreviewRendererCleanup::Cleanup() {
@@ -220,10 +220,8 @@ namespace howdy::native::test_cli_internal {
 		renderer.emplace(std::move(config), std::move(models), dependencies);
 	}
 
-	// OpenCV MouseCallback requires int, int, int, int, void *.
-	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-	void TestPreviewRenderer::MouseCallback(int event, [[maybe_unused]] int x,
-	                                        [[maybe_unused]] int y, [[maybe_unused]] int flags,
+	// OpenCV MouseCallback requires int, int, int, int, void *; only the event is used.
+	void TestPreviewRenderer::MouseCallback(int   event, int /*x*/, int /*y*/, int /*flags*/,
 	                                        void *userdata) {
 		auto *renderer = static_cast<TestPreviewRenderer *>(userdata);
 		if (renderer != nullptr && event == cv::EVENT_LBUTTONDOWN) {
@@ -243,17 +241,15 @@ namespace howdy::native::test_cli_internal {
 	    , renderer_cleanup_(renderer) {}
 
 	PreviewCleanup::~PreviewCleanup() noexcept {
-		try {
+		// Release the capture even when the renderer cleanup throws.
+		TryBestEffortNoexcept([this] -> void {
 			renderer_cleanup_.Cleanup();
-		} catch (...) {  // NOLINT(bugprone-empty-catch)
-		}
-
-		try {
+		});
+		TryBestEffortNoexcept([this] -> void {
 			if (capture_.has_value()) {
 				capture_->Release();
 			}
-		} catch (...) {  // NOLINT(bugprone-empty-catch)
-		}
+		});
 	}
 
 }  // namespace howdy::native::test_cli_internal

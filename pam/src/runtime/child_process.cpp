@@ -9,6 +9,7 @@
 #include "support/eintr.hpp"
 #include "support/process_status.hpp"
 #include "support/scoped_fd.hpp"
+#include "support/strong_types.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -131,11 +132,10 @@ namespace howdy::pam::runtime {
 		return pidfd.Release();
 	}
 
-	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-	TrackedChild::TrackedChild(pid_t pid, int pidfd) noexcept
-	    : pid_(pid)
-	    , pidfd_(pidfd)
-	    , pidfd_wait_usable_(pidfd >= 0) {}
+	TrackedChild::TrackedChild(ChildHandles handles) noexcept
+	    : pid_(handles.pid)
+	    , pidfd_(handles.pidfd)
+	    , pidfd_wait_usable_(handles.pidfd >= 0) {}
 
 	auto TrackedChild::ReapedElsewhere() noexcept -> int {
 		reaped_elsewhere_ = true;
@@ -316,12 +316,11 @@ namespace howdy::pam::runtime {
 		return std::nullopt;
 	}
 
-	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-	void StopChildWithoutPidfd(pid_t child_pid, int open_error) noexcept {
-		if (PidfdErrorMeansChildGone(open_error)) {
+	void StopChildWithoutPidfd(pid_t child_pid, howdy::native::ErrorNumber open_error) noexcept {
+		if (PidfdErrorMeansChildGone(open_error.Get())) {
 			return;
 		}
-		TrackedChild child(child_pid, -1);
+		TrackedChild child({.pid = child_pid, .pidfd = -1});
 		(void)KillAndReap(child);
 	}
 
@@ -334,7 +333,6 @@ namespace howdy::pam::runtime {
 	//
 	// HOWDY_HAVE_PIDFD_SPAWN comes from the build (CMakeLists.txt) when the C library has
 	// pidfd_spawn and pidfd_getpid (glibc 2.39); without it only the posix_spawn path is built.
-	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 	auto SpawnChild(pid_t *pid, int *pidfd, const SpawnArguments &arguments) noexcept -> int {
 		if (pid == nullptr || pidfd == nullptr || arguments.path == nullptr) {
 			return EINVAL;
@@ -372,14 +370,14 @@ namespace howdy::pam::runtime {
 				// application), nothing else can name the child safely: it runs until its own
 				// timeout, and the spawn still fails.
 				(void)pidfd_send_signal(spawned_pidfd.Get(), SIGKILL, nullptr, 0);
-				TrackedChild child(-1, spawned_pidfd.Get());
+				TrackedChild child({.pid = -1, .pidfd = spawned_pidfd.Get()});
 				(void)KillAndReap(child);
 				return getpid_error;
 			}
 			if (!internal::RaiseFdAbove(&spawned_pidfd, STDERR_FILENO + 1)) {
 				const int move_error = errno;
 				// The child is ours and still named by this pidfd: stop it before letting go.
-				TrackedChild child(child_pid, spawned_pidfd.Get());
+				TrackedChild child({.pid = child_pid, .pidfd = spawned_pidfd.Get()});
 				(void)KillAndReap(child);
 				return move_error;
 			}
@@ -401,7 +399,7 @@ namespace howdy::pam::runtime {
 		if (error != nullptr) {
 			*error = open_error;
 		}
-		StopChildWithoutPidfd(child_pid, open_error);
+		StopChildWithoutPidfd(child_pid, howdy::native::ErrorNumber(open_error));
 		return -1;
 	}
 

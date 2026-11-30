@@ -54,6 +54,10 @@ local guides add detail without relaxing these invariants.
   include roots out of production targets.
 - Prefer explicit dependency tables and callback structs over registries, DI containers, or
   virtual-interface frameworks.
+- Fix `clang-tidy` findings in production code instead of adding `NOLINT`; the only production
+  suppressions are the fixed `pam_sm_*` signatures (`unsupported_entrypoints.cpp`) and the seccomp
+  UAPI ioctl headers. Route tolerated exceptions through `support/best_effort.hpp`, and give
+  same-typed adjacent parameters named struct fields or `support/strong_types.hpp` types.
 - Comment non-obvious *why* inline next to the code (rejected alternatives, security/ordering
   constraints, upstream workarounds) instead of narrating *what* code does or duplicating code-local
   rationale in `AGENTS.md`.

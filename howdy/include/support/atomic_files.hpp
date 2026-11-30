@@ -161,32 +161,35 @@ namespace howdy::native {
 		return AtomicRenameResult::kFailed;
 	}
 
-	// renameat2 in `mode`, retried on EINTR, in rename(2)'s argument order. kUnsupported when
+	// The two ends of a rename, named so a call site cannot swap them unnoticed.
+	struct RenamePaths {
+		std::filesystem::path from;
+		std::filesystem::path to;
+	};
+
+	// renameat2 of `paths.from` onto `paths.to` in `mode`, retried on EINTR. kUnsupported when
 	// the build, the kernel or the filesystem lacks the operation.
-	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-	inline auto AtomicRename(const std::filesystem::path &from, const std::filesystem::path &to,
-	                         AtomicRenameMode mode) -> AtomicRenameResult {
+	inline auto AtomicRename(const RenamePaths &paths, AtomicRenameMode mode)
+	    -> AtomicRenameResult {
 #if defined(SYS_renameat2) && defined(RENAME_EXCHANGE) && defined(RENAME_NOREPLACE)
 		const unsigned int flags =
 		    mode == AtomicRenameMode::kExchange ? RENAME_EXCHANGE : RENAME_NOREPLACE;
 		if (RetryOnEintr([&] -> decltype(syscall(0)) {
-			    return syscall(SYS_renameat2, AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), flags);
+			    return syscall(SYS_renameat2, AT_FDCWD, paths.from.c_str(), AT_FDCWD,
+				               paths.to.c_str(), flags);
 		    }) != 0) {
 			return AtomicRenameResultForErrno(errno);
 		}
 		return AtomicRenameResult::kSuccess;
 #else
-		(void)from;
-		(void)to;
+		(void)paths;
 		(void)mode;
 		errno = ENOSYS;
 		return AtomicRenameResult::kUnsupported;
 #endif
 	}
 
-	using AtomicRenameFn = AtomicRenameResult (*)(const std::filesystem::path &from,
-	                                              const std::filesystem::path &to,
-	                                              AtomicRenameMode             mode);
+	using AtomicRenameFn = AtomicRenameResult (*)(const RenamePaths &paths, AtomicRenameMode mode);
 
 	// The commit result of a rename that did not succeed.
 	[[nodiscard]] constexpr auto FailedAtomicRenameCommitResult(AtomicRenameResult result)
@@ -273,12 +276,12 @@ namespace howdy::native {
 	// `sync_parent` and `atomic_rename` may be function pointers or callables that carry their own
 	// context, such as a store's test hooks. A null or empty `sync_parent` (nullptr, a null
 	// function pointer, or an empty std::function) skips the sync and reports
-	// kCommittedSyncFailed. Both are taken by value so a plain function name decays to a pointer.
+	// kCommittedSyncFailed. `sync_parent` is tested through its decayed type, so a plain function
+	// name is checked as a pointer rather than as an address that is never null.
 	template <typename SyncParent = SyncParentDirectoryFn, typename Rename = AtomicRenameFn>
 	inline auto InstallStagedFile(
 	    StagedFile &staged, const std::filesystem::path &destination,
-	    // NOLINTNEXTLINE(performance-unnecessary-value-param): by value so functions decay.
-	    SyncParent              sync_parent    = SyncParentDirectory,
+	    const SyncParent       &sync_parent    = SyncParentDirectory,
 	    AtomicFileInstallPolicy install_policy = AtomicFileInstallPolicy::kReplaceExisting,
 	    Rename                  atomic_rename  = AtomicRename) -> AtomicFileCommitResult {
 		if (staged.Path().empty()) {
@@ -309,21 +312,27 @@ namespace howdy::native {
 			}
 		} else {
 			const auto rename_result =
-			    atomic_rename(staged.Path(), destination, AtomicRenameMode::kNoReplace);
+			    atomic_rename(RenamePaths{.from = staged.Path(), .to = destination},
+				              AtomicRenameMode::kNoReplace);
 			if (rename_result != AtomicRenameResult::kSuccess) {
 				staged.Cleanup();
 				return FailedAtomicRenameCommitResult(rename_result);
 			}
 		}
 		staged.Disarm();
-		bool parent_synced = false;
-		if constexpr (std::is_null_pointer_v<SyncParent>) {
-			parent_synced = false;
-		} else if constexpr (std::is_constructible_v<bool, const SyncParent &>) {
-			parent_synced = static_cast<bool>(sync_parent) && sync_parent(destination);
-		} else {
-			parent_synced = sync_parent(destination);
-		}
+		using SyncCallable       = std::decay_t<SyncParent>;
+		const bool parent_synced = [&sync_parent, &destination] -> bool {
+			if constexpr (std::is_null_pointer_v<SyncCallable>) {
+				return false;
+			} else {
+				const SyncCallable &sync = sync_parent;
+				if constexpr (std::is_constructible_v<bool, const SyncCallable &>) {
+					return static_cast<bool>(sync) && sync(destination);
+				} else {
+					return sync(destination);
+				}
+			}
+		}();
 		return parent_synced ? AtomicFileCommitResult::kCommitted
 		                     : AtomicFileCommitResult::kCommittedSyncFailed;
 	}

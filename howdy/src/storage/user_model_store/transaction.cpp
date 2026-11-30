@@ -98,13 +98,12 @@ namespace howdy::native::user_model_store_internal {
 		}
 
 		// A test hook's injected errno stands in for the rename.
-		auto RenameUnlessInjected(const std::filesystem::path &from,
-		                          const std::filesystem::path &to, AtomicRenameMode mode,
+		auto RenameUnlessInjected(const RenamePaths &paths, AtomicRenameMode mode,
 		                          std::optional<int> injected_errno) -> AtomicRenameResult {
 			if (injected_errno.has_value()) {
 				return AtomicRenameResultForErrno(*injected_errno);
 			}
-			return AtomicRename(from, to, mode);
+			return AtomicRename(paths, mode);
 		}
 
 		auto SyncModelsDirectory(const std::filesystem::path              &path,
@@ -146,9 +145,8 @@ namespace howdy::native::user_model_store_internal {
 				    return SyncModelsDirectory(destination, hooks);
 			    },
 			    AtomicFileInstallPolicy::kNoReplaceExisting,
-			    [&hooks](const std::filesystem::path &from, const std::filesystem::path &to,
-				         AtomicRenameMode mode) -> AtomicRenameResult {
-				    return RenameUnlessInjected(from, to, mode, hooks.create_errno);
+			    [&hooks](const RenamePaths &paths, AtomicRenameMode mode) -> AtomicRenameResult {
+				    return RenameUnlessInjected(paths, mode, hooks.create_errno);
 			    });
 		}
 
@@ -157,8 +155,9 @@ namespace howdy::native::user_model_store_internal {
 		auto ExchangeStagedModel(StagedFile &staged, const std::filesystem::path &path,
 		                         int opened_fd, const user_model_store_test_hooks::Hooks &hooks)
 		    -> AtomicFileCommitResult {
-			const auto exchange_result = RenameUnlessInjected(
-			    staged.Path(), path, AtomicRenameMode::kExchange, hooks.exchange_errno);
+			const auto exchange_result =
+			    RenameUnlessInjected({.from = staged.Path(), .to = path},
+				                     AtomicRenameMode::kExchange, hooks.exchange_errno);
 			if (exchange_result != AtomicRenameResult::kSuccess) {
 				// A model removed after the identity check fails the exchange (ENOENT); report
 				// that as a changed model, not a write failure. A replaced model does not fail
@@ -176,9 +175,9 @@ namespace howdy::native::user_model_store_internal {
 			// staged file so a crash cannot leave the replacement under the staged name.
 			if (const auto failure = IdentityFailure(staged.Path(), opened_fd);
 			    failure.has_value()) {
-				if (RenameUnlessInjected(staged.Path(), path, AtomicRenameMode::kExchange,
-				                         hooks.rollback_exchange_errno) ==
-				        AtomicRenameResult::kSuccess &&
+				if (RenameUnlessInjected(
+				        {.from = staged.Path(), .to = path}, AtomicRenameMode::kExchange,
+				        hooks.rollback_exchange_errno) == AtomicRenameResult::kSuccess &&
 				    SyncModelsDirectory(path, hooks)) {
 					return *failure;
 				}
@@ -257,7 +256,7 @@ namespace howdy::native::user_model_store_internal {
 		                   AtomicFileCommitResult                    result,
 		                   const user_model_store_test_hooks::Hooks &hooks)
 		    -> AtomicFileCommitResult {
-			if (AtomicRename(aside, path, AtomicRenameMode::kNoReplace) !=
+			if (AtomicRename({.from = aside, .to = path}, AtomicRenameMode::kNoReplace) !=
 			        AtomicRenameResult::kSuccess ||
 			    !SyncModelsDirectory(path, hooks)) {
 				return AtomicFileCommitResult::kStateUncertain;
@@ -289,7 +288,8 @@ namespace howdy::native::user_model_store_internal {
 			if (unlink(aside.c_str()) != 0 && errno != ENOENT) {
 				return AtomicFileCommitResult::kNotCommitted;
 			}
-			const auto move_result = AtomicRename(path, aside, AtomicRenameMode::kNoReplace);
+			const auto move_result =
+			    AtomicRename({.from = path, .to = aside}, AtomicRenameMode::kNoReplace);
 			if (move_result != AtomicRenameResult::kSuccess) {
 				// Removed or replaced since the identity check: the model changed.
 				if (const auto failure = IdentityFailure(path, fd);

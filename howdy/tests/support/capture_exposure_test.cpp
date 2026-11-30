@@ -1,3 +1,4 @@
+#include "support/best_effort.hpp"
 #include "support/capture_exposure.hpp"
 #include "test_support.hpp"
 
@@ -119,6 +120,25 @@ auto main() -> int {
 	                     "exposure",
 	                 },
 	             "explicit exposure is attempted after each auto-exposure exception");
+
+	using howdy::native::BestEffortStatus;
+	Capture    status_capture{.throw_auto = true};
+	const auto set_property = [&status_capture](int property, double value) -> bool {
+		return status_capture.Set(property, value);
+	};
+	const auto rejected = howdy::native::ApplyManualExposure(42, set_property);
+	ok &= Expect(rejected.auto_exposure == BestEffortStatus::kThrew &&
+	                 rejected.exposure == BestEffortStatus::kCompleted,
+	             "a rejected auto-exposure write is reported while exposure still applies");
+	const auto skipped = howdy::native::ApplyManualExposure(-1, set_property);
+	ok &= Expect(skipped.auto_exposure == BestEffortStatus::kNotRun &&
+	                 skipped.exposure == BestEffortStatus::kNotRun,
+	             "automatic exposure writes nothing");
+	status_capture.throw_auto = false;
+	const auto applied        = howdy::native::ApplyManualExposure(42, set_property);
+	ok &= Expect(applied.auto_exposure == BestEffortStatus::kCompleted &&
+	                 applied.exposure == BestEffortStatus::kCompleted,
+	             "accepted writes report completion");
 
 	return ok ? 0 : 1;
 }

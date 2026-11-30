@@ -42,11 +42,13 @@ namespace howdy::native {
 			return file.substr(separator + 1);
 		}
 
-		// Signature fixed by cv::utils::logging::WriteLogMessageExFuncType.
-		// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-		void WriteFilteredOpenCvLogMessage(cv::utils::logging::LogLevel level, const char *tag,
-		                                   const char *file, int line, const char *func,
-		                                   const char *message) {
+		// OpenCV fixes this signature. The string parameters take their types from
+		// WriteLogMessageExFuncType when the lambda converts to it, so the order is stated once,
+		// by OpenCV, rather than restated here.
+		constexpr cv::utils::logging::internal::WriteLogMessageExFuncType
+		    kWriteFilteredOpenCvLogMessage = [](cv::utils::logging::LogLevel level, auto tag,
+			                                    auto file, int line, auto func,
+			                                    auto message) -> void {
 			if (IsFilteredOpenCvLogMessage(
 			        {.level = level, .file = file, .func = func, .message = message})) {
 				return;
@@ -71,7 +73,7 @@ namespace howdy::native {
 				text.append(message);
 			}
 			cv::utils::logging::internal::writeLogMessage(level, text.c_str());
-		}
+		};
 
 	}  // namespace
 
@@ -91,7 +93,7 @@ namespace howdy::native {
 	void InstallOpenCvLogFilter() {
 		if constexpr (kFiltersOpenCvTargetWarning) {
 			// Atomic in OpenCV and idempotent, so repeated calls from parallel init are safe.
-			cv::utils::logging::internal::replaceWriteLogMessageEx(&WriteFilteredOpenCvLogMessage);
+			cv::utils::logging::internal::replaceWriteLogMessageEx(kWriteFilteredOpenCvLogMessage);
 		}
 	}
 

@@ -3,6 +3,7 @@
 #include "compare/capture_session.hpp"
 #include "compare/privileges.hpp"
 #include "protocol/compare_exit.hpp"
+#include "support/best_effort.hpp"
 
 #include <exception>
 #include <functional>
@@ -62,18 +63,16 @@ namespace howdy::native::compare_processing_internal {
 		dependencies.construct_engine(dependencies.context);
 		dependencies.reset_timeout(dependencies.context);
 
+		// Warm-up is optional: real inference decides the outcome, so neither a warm-up that throws
+		// nor a thread that cannot start stops the scan.
 		std::jthread warm_worker;
-		try {
+		TryBestEffort<std::exception>([&] -> void {
 			warm_worker = std::jthread([&] -> void {
-				try {
+				TryBestEffortNoexcept([&] -> void {
 					(void)dependencies.warm_model(dependencies.context);
-				} catch (...) {  // NOLINT(bugprone-empty-catch)
-					// Warm-up is optional. Real inference determines authentication outcome.
-				}
+				});
 			});
-		} catch (const std::exception &) {  // NOLINT(bugprone-empty-catch)
-			// Thread creation failure skips only the optional warm-up.
-		}
+		});
 		std::function<void()> before_first_encode = [&warm_worker] -> void {
 			if (warm_worker.joinable()) {
 				warm_worker.join();

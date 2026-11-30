@@ -6,6 +6,7 @@ native-auth-helper-empty
 native-auth-helper-help
 native-auth-helper-open-guard
 native-auth-helper-unknown-command
+native-best-effort
 native-capture-device-path
 native-capture-exposure
 native-clear-cli

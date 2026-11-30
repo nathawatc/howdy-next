@@ -79,7 +79,6 @@ namespace howdy::pam {
 			return spawn_compare_process_(context_, request, child_pid, child_pidfd, verdict_fd);
 		}
 
-		// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 		[[nodiscard]] auto
 		WaitForCompareProcess(pid_t child_pid, int child_pidfd, int verdict_fd,
 		                      std::chrono::steady_clock::time_point deadline,

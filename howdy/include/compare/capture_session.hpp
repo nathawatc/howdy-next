@@ -96,13 +96,12 @@ namespace howdy::native {
 	private:
 		[[nodiscard]] auto DependenciesValid() const -> bool;
 
-		VideoConfig                config_;
-		VideoCapture               capture_;
-		CompareCaptureDependencies dependencies_;
-		CompareCaptureStats        stats_;
-		std::chrono::steady_clock::time_point
-		     loop_start_{};  // NOLINT(readability-redundant-member-init)
-		bool is_open_ = false;
+		VideoConfig                           config_;
+		VideoCapture                          capture_;
+		CompareCaptureDependencies            dependencies_;
+		CompareCaptureStats                   stats_;
+		std::chrono::steady_clock::time_point loop_start_;
+		bool                                  is_open_ = false;
 	};
 
 }  // namespace howdy::native

@@ -10,6 +10,7 @@
 #include "support/process_status.hpp"
 #include "support/process_test_support.hpp"
 #include "support/scoped_fd.hpp"
+#include "support/strong_types.hpp"
 #include "test_support.hpp"
 
 #include <array>
@@ -740,7 +741,7 @@ namespace {
 		WaitState().fail_pidfd = false;
 		const howdy::native::ScopedFd     pidfd(raw_pidfd);
 		const howdy::native::ScopedFd     verdict_fd(raw_verdict_fd);
-		howdy::pam::runtime::TrackedChild child(child_pid, pidfd.Get());
+		howdy::pam::runtime::TrackedChild child({.pid = child_pid, .pidfd = pidfd.Get()});
 		int                               status = 0;
 		return Expect(result == 0 && child_pid > 0 && pidfd.Get() > STDERR_FILENO &&
 		                  verdict_fd.Valid(),
@@ -799,7 +800,7 @@ namespace {
 		int                           status = 0;
 		bool ok = Expect(pidfd.Valid(), "reaped-elsewhere signal test opens a pidfd");
 		ok &= Expect(waitpid(child_pid, &status, 0) == child_pid, "application reaps the child");
-		howdy::pam::runtime::TrackedChild child(child_pid, pidfd.Get());
+		howdy::pam::runtime::TrackedChild child({.pid = child_pid, .pidfd = pidfd.Get()});
 		WaitState().waitid_error = EINVAL;
 		const int  signal_result = child.Signal(SIGKILL);
 		const auto start         = std::chrono::steady_clock::now();
@@ -877,11 +878,11 @@ namespace {
 		static_assert(howdy::pam::runtime::PidfdErrorMeansChildGone(EINVAL) &&
 		              !howdy::pam::runtime::PidfdErrorMeansChildGone(EMFILE) &&
 		              !howdy::pam::runtime::PidfdErrorMeansChildGone(ENOSYS));
-		howdy::pam::runtime::StopChildWithoutPidfd(child_pid, ESRCH);
-		howdy::pam::runtime::StopChildWithoutPidfd(child_pid, ECHILD);
-		howdy::pam::runtime::StopChildWithoutPidfd(child_pid, EINVAL);
+		howdy::pam::runtime::StopChildWithoutPidfd(child_pid, howdy::native::ErrorNumber(ESRCH));
+		howdy::pam::runtime::StopChildWithoutPidfd(child_pid, howdy::native::ErrorNumber(ECHILD));
+		howdy::pam::runtime::StopChildWithoutPidfd(child_pid, howdy::native::ErrorNumber(EINVAL));
 		const bool untouched = waitpid(child_pid, &status, WNOHANG) == 0;
-		howdy::pam::runtime::StopChildWithoutPidfd(child_pid, ENOSYS);
+		howdy::pam::runtime::StopChildWithoutPidfd(child_pid, howdy::native::ErrorNumber(ENOSYS));
 		return Expect(untouched, "a child reported gone is not signalled by PID") &&
 		       Expect(ChildReaped(child_pid), "another pidfd failure stops and reaps the child");
 	}
@@ -922,7 +923,7 @@ namespace {
 			return false;
 		}
 		const howdy::native::ScopedFd     pidfd(howdy::pam::runtime::OpenChildPidfd(child_pid));
-		howdy::pam::runtime::TrackedChild child(child_pid, pidfd.Get());
+		howdy::pam::runtime::TrackedChild child({.pid = child_pid, .pidfd = pidfd.Get()});
 		WaitState().fail_pidfd_signal = true;
 		WaitState().waitid_any_error  = EPERM;
 		WaitState().term_calls = WaitState().kill_calls = 0;
@@ -948,7 +949,8 @@ namespace {
 			return false;
 		}
 		const howdy::native::ScopedFd blocked_pidfd(howdy::pam::runtime::OpenChildPidfd(blocked));
-		howdy::pam::runtime::TrackedChild blocked_child(blocked, blocked_pidfd.Get());
+		howdy::pam::runtime::TrackedChild blocked_child(
+		    {.pid = blocked, .pidfd = blocked_pidfd.Get()});
 		WaitState().waitid_error      = EINVAL;
 		WaitState().fail_pidfd_signal = true;
 		WaitState().kill_calls        = 0;
@@ -969,7 +971,8 @@ namespace {
 			return false;
 		}
 		const howdy::native::ScopedFd filtered_pidfd(howdy::pam::runtime::OpenChildPidfd(filtered));
-		howdy::pam::runtime::TrackedChild filtered_child(filtered, filtered_pidfd.Get());
+		howdy::pam::runtime::TrackedChild filtered_child(
+		    {.pid = filtered, .pidfd = filtered_pidfd.Get()});
 		WaitState().waitid_error      = EPERM;
 		WaitState().fail_pidfd_signal = true;
 		WaitState().kill_calls        = 0;
@@ -995,13 +998,13 @@ namespace {
 			(void)waitpid(exited, nullptr, 0);
 			return false;
 		}
-		howdy::pam::runtime::TrackedChild exited_child(exited, stale_fd);
+		howdy::pam::runtime::TrackedChild exited_child({.pid = exited, .pidfd = stale_fd});
 		WaitState().waitid_error = EINVAL;
 		const auto start         = std::chrono::steady_clock::now();
 		const bool saw_exit      = exited_child.AwaitExit(500ms);
 		const auto elapsed       = std::chrono::steady_clock::now() - start;
 
-		howdy::pam::runtime::TrackedChild unknown_pid_child(-1, stale_fd);
+		howdy::pam::runtime::TrackedChild unknown_pid_child({.pid = -1, .pidfd = stale_fd});
 		const bool                        unknown_exited = unknown_pid_child.AwaitExit(500ms);
 		WaitState().waitid_error                         = 0;
 		ok &= Expect(saw_exit && elapsed < 200ms,
@@ -1082,8 +1085,8 @@ namespace {
 
 		bool ok = true;
 		for (const auto &test_case : cases) {
-			howdy::pam::runtime::TrackedChild child(test_case.pid,
-			                                        test_case.use_pidfd ? pidfd.Get() : -1);
+			howdy::pam::runtime::TrackedChild child(
+			    {.pid = test_case.pid, .pidfd = test_case.use_pidfd ? pidfd.Get() : -1});
 			WaitState().pidfd_signal_error = test_case.injected_error;
 			WaitState().kill_calls         = 0;
 			const int result               = child.Signal(SIGKILL);
@@ -1100,7 +1103,7 @@ namespace {
 			}
 		}
 
-		howdy::pam::runtime::TrackedChild cleanup(-1, pidfd.Get());
+		howdy::pam::runtime::TrackedChild cleanup({.pid = -1, .pidfd = pidfd.Get()});
 		const auto                        reaped = howdy::pam::runtime::KillAndReap(cleanup);
 		ok &= Expect(reaped.has_value() && WIFSIGNALED(*reaped) && WTERMSIG(*reaped) == SIGKILL,
 		             "signal-without-pid test stops and reaps child through pidfd");
@@ -1127,7 +1130,7 @@ namespace {
 		             "OpenChildPidfd accepts our child via P_PID fallback on Linux 5.3 EINVAL");
 		ok &= Expect(self_pidfd < 0 && self_error == ECHILD,
 		             "OpenChildPidfd rejects non-child with ECHILD via P_PID fallback on EINVAL");
-		howdy::pam::runtime::TrackedChild child(child_pid, child_pidfd.Get());
+		howdy::pam::runtime::TrackedChild child({.pid = child_pid, .pidfd = child_pidfd.Get()});
 		(void)howdy::pam::runtime::KillAndReap(child);
 		ok &= Expect(ChildReaped(child_pid), "Linux 5.3 OpenChildPidfd child is reaped");
 		return ok;
@@ -1150,7 +1153,7 @@ namespace {
 		bool ok = true;
 		for (const pid_t bad_pid : {pid_t{-1}, pid_t{0}}) {
 			// 1. Wait with pid <= 0 and no pidfd fails closed without waitpid().
-			howdy::pam::runtime::TrackedChild no_pidfd(bad_pid, -1);
+			howdy::pam::runtime::TrackedChild no_pidfd({.pid = bad_pid, .pidfd = -1});
 			int                               status = 0;
 			WaitState().waitpid_calls                = 0;
 			errno                                    = 0;
@@ -1161,7 +1164,7 @@ namespace {
 			             "Wait with pid <= 0 and no pidfd fails closed without waitpid");
 
 			// 2. Wait with pid <= 0 and pidfd on Linux 5.3 EINVAL fails closed without waitpid().
-			howdy::pam::runtime::TrackedChild einval_pidfd(bad_pid, pidfd.Get());
+			howdy::pam::runtime::TrackedChild einval_pidfd({.pid = bad_pid, .pidfd = pidfd.Get()});
 			WaitState().waitid_error  = EINVAL;
 			WaitState().waitpid_calls = 0;
 			errno                     = 0;
@@ -1173,7 +1176,7 @@ namespace {
 				       "Wait with pid <= 0 on Linux 5.3 EINVAL fails closed without waitpid");
 
 			// 3. AwaitExit with pid <= 0 and no pidfd fails closed without waitid().
-			howdy::pam::runtime::TrackedChild await_no_pidfd(bad_pid, -1);
+			howdy::pam::runtime::TrackedChild await_no_pidfd({.pid = bad_pid, .pidfd = -1});
 			WaitState().waitid_calls = 0;
 			const bool exited        = await_no_pidfd.AwaitExit(500ms);
 			ok &= Expect(!exited && await_no_pidfd.WasReapedElsewhere() &&
@@ -1181,7 +1184,7 @@ namespace {
 			             "AwaitExit with pid <= 0 and no pidfd fails closed without waitid");
 		}
 
-		howdy::pam::runtime::TrackedChild cleanup(-1, pidfd.Get());
+		howdy::pam::runtime::TrackedChild cleanup({.pid = -1, .pidfd = pidfd.Get()});
 		(void)howdy::pam::runtime::KillAndReap(cleanup);
 		ok &= Expect(ChildReaped(child_pid), "tracked-child-without-pid child is reaped");
 		return ok;
@@ -1564,7 +1567,7 @@ namespace {
 		if (result != 0 || child_pid <= 0 || !pidfd.Valid() || !verdict_fd.Valid()) {
 			return false;
 		}
-		howdy::pam::runtime::TrackedChild child(child_pid, pidfd.Get());
+		howdy::pam::runtime::TrackedChild child({.pid = child_pid, .pidfd = pidfd.Get()});
 		int                               status = 0;
 		return child.Wait(true, &status) == howdy::pam::runtime::ChildState::kReaped &&
 		       WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS;

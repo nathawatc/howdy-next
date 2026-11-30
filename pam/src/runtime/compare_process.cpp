@@ -41,9 +41,8 @@ namespace {
 	// reaped elsewhere (ECHILD), Gone() is true and the child is never touched again.
 	class CompareChild {
 	public:
-		// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-		CompareChild(pid_t pid, int pidfd, int verdict_fd)
-		    : child_(pid, pidfd)
+		CompareChild(howdy::pam::runtime::ChildHandles handles, int verdict_fd)
+		    : child_(handles)
 		    , verdict_fd_(verdict_fd) {}
 
 		// Non-blocking. On kError `status` holds the abort status, and a child that may still be
@@ -294,11 +293,10 @@ namespace {
 	}
 
 	void KillAndReapCompare(pid_t child_pid, int child_pidfd) noexcept {
-		howdy::pam::runtime::TrackedChild child(child_pid, child_pidfd);
+		howdy::pam::runtime::TrackedChild child({.pid = child_pid, .pidfd = child_pidfd});
 		(void)howdy::pam::runtime::KillAndReap(child);
 	}
 
-	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 	auto WaitForCompareProcess(pid_t child_pid, int child_pidfd, int verdict_fd,
 	                           std::chrono::steady_clock::time_point      deadline,
 	                           void                                      *cancellation_context,
@@ -320,7 +318,7 @@ namespace {
 		}
 
 		// Preserve exit-before-cancellation precedence and the terminal decision once made.
-		CompareChild child(child_pid, child_pidfd, verdict_fd);
+		CompareChild child({.pid = child_pid, .pidfd = child_pidfd}, verdict_fd);
 		int          status = 0;
 		if (child.TryWaitForResult(&status) != ChildState::kRunning) {
 			return status;

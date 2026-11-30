@@ -47,9 +47,8 @@ namespace howdy::native::test_cli_internal {
 	private:
 		friend class TestPreviewRendererTestAccess;
 
-		// OpenCV MouseCallback requires int, int, int, int, void *.
-		// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-		static void MouseCallback(int event, int x, int y, int flags, void *userdata);
+		// OpenCV MouseCallback requires int, int, int, int, void *; only the event is used.
+		static void MouseCallback(int event, int /*x*/, int /*y*/, int /*flags*/, void *userdata);
 		static void PrintText(cv::Mat &overlay, int line_number, int height,
 		                      const std::string &text);
 

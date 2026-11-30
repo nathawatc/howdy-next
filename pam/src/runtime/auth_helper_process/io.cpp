@@ -65,13 +65,13 @@ namespace howdy::pam::auth_helper_process::internal {
 	void TerminateAndReapHelperProcess(pid_t child_pid, int pidfd) noexcept {
 		// Signal confirms the helper is still ours before sending anything, and a helper that
 		// already exited is reaped after the (immediate) grace wait.
-		TrackedChild child(child_pid, pidfd);
+		TrackedChild child({.pid = child_pid, .pidfd = pidfd});
 		TerminateAndReapTracked(child);
 	}
 
 	auto WaitForHelperProcessUntil(pid_t child_pid, HelperDeadline deadline, int *status,
 	                               int pidfd) noexcept -> HelperWaitResult {
-		TrackedChild child(child_pid, pidfd);
+		TrackedChild child({.pid = child_pid, .pidfd = pidfd});
 		bool         exit_seen = false;
 		while (true) {
 			switch (child.Wait(false, status)) {

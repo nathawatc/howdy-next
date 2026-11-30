@@ -1,27 +1,33 @@
 #pragma once
 
+#include "support/best_effort.hpp"
+
 #include <opencv2/core/exception.hpp>
 #include <opencv2/videoio.hpp>
 
 namespace howdy::native {
 
+	// What each property write did. Both are best effort: unsupported or disconnected cameras
+	// reject them, and capture continues with whatever exposure the device keeps.
+	struct ManualExposureResult {
+		BestEffortStatus auto_exposure = BestEffortStatus::kNotRun;
+		BestEffortStatus exposure      = BestEffortStatus::kNotRun;
+	};
+
 	template <typename SetProperty>
-	void ApplyManualExposure(int exposure, SetProperty set_property) {
+	auto ApplyManualExposure(int exposure, SetProperty set_property) -> ManualExposureResult {
 		if (exposure == -1) {
-			return;
+			return {};
 		}
-
-		try {
-			(void)set_property(cv::CAP_PROP_AUTO_EXPOSURE, 1.0);
-		} catch (const cv::Exception &) {  // NOLINT(bugprone-empty-catch)
-			// Continue with the explicit exposure if the camera rejects this property.
-		}
-
-		try {
-			(void)set_property(cv::CAP_PROP_EXPOSURE, static_cast<double>(exposure));
-		} catch (const cv::Exception &) {  // NOLINT(bugprone-empty-catch)
-			// Exposure changes are best effort on unsupported or disconnected cameras.
-		}
+		// The explicit exposure is still tried when the camera rejects the mode switch.
+		return {
+		    .auto_exposure = TryBestEffort<cv::Exception>([&set_property] -> void {
+			    (void)set_property(cv::CAP_PROP_AUTO_EXPOSURE, 1.0);
+		    }),
+		    .exposure      = TryBestEffort<cv::Exception>([&set_property, exposure] -> void {
+			    (void)set_property(cv::CAP_PROP_EXPOSURE, static_cast<double>(exposure));
+		    }),
+		};
 	}
 
 	template <typename Capture>

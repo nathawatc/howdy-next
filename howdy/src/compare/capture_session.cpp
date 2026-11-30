@@ -166,8 +166,7 @@ namespace howdy::native {
 		stats_.valid_frames++;
 	}
 
-	void
-	CompareCaptureSession::RestoreExposure() {  // NOLINT(readability-make-member-function-const)
+	void CompareCaptureSession::RestoreExposure() {
 		if (!is_open_ || !DependenciesValid() || config_.exposure == -1) {
 			return;
 		}

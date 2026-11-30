@@ -2,6 +2,7 @@
 
 #include "cli/test/internal.hpp"
 #include "config/runtime_config.hpp"
+#include "support/best_effort.hpp"
 #include "vision/preview_engine.hpp"
 
 #include <algorithm>
@@ -27,10 +28,9 @@ namespace howdy::native::test_cli_internal {
 				if (dependencies_ == nullptr) {
 					return;
 				}
-				try {
+				TryBestEffortNoexcept([this] -> void {
 					dependencies_->restore_exposure(dependencies_->capture_context);
-				} catch (...) {  // NOLINT(bugprone-empty-catch)
-				}
+				});
 			}
 
 		private:

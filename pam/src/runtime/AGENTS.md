@@ -16,8 +16,9 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Child:
 
 ## Child Processes
 
-- Start both children through `SpawnChild` and wait/signal through `TrackedChild` (shared production
-  adapters in `child_process/internal.hpp`).
+- Start both children through `SpawnChild` and wait/signal through `TrackedChild`, built from
+  `ChildHandles` with the PID and pidfd named (shared production adapters in
+  `child_process/internal.hpp`).
 - Signal and reap through a pidfd acquired at spawn (never opened later from a PID, and never use
   PID <= 0). Require a pidfd on spawn; probe/fallback rules and why Howdy neither changes `SIGCHLD`
   nor calls `waitid(P_ALL)` are commented in `child_process.cpp`.

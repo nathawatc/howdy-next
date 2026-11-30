@@ -1,5 +1,7 @@
 #pragma once
 
+#include "support/strong_types.hpp"
+
 // clang-format off
 // Declare pid_t from <sys/types.h> before <chrono>/<spawn.h> can declare it in <time.h>/<sched.h>.
 #include <sys/types.h>
@@ -48,11 +50,18 @@ namespace howdy::pam::runtime {
 	// usable pidfd wait, wait and exit-await fallbacks report the child as reaped elsewhere, while
 	// a non-ESRCH pidfd signal failure returns that error without marking the child reaped
 	// elsewhere.
+	// A child as the runtime names it. Named fields keep the PID and the pidfd, both ints, from
+	// being passed in each other's place.
+	struct ChildHandles {
+		// At or below 0 when unknown.
+		pid_t pid = -1;
+		// Borrowed; -1 when there is none.
+		int pidfd = -1;
+	};
+
 	class __attribute__((visibility("hidden"))) TrackedChild {
 	public:
-		// `pidfd` is borrowed and may be -1.
-		// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-		TrackedChild(pid_t pid, int pidfd) noexcept;
+		explicit TrackedChild(ChildHandles handles) noexcept;
 
 		// Reaps the child, waiting for it to exit when `block` is set. `status` receives a
 		// wait(2)-style status once reaped. kError leaves errno set; ECHILD means the child was
@@ -102,8 +111,8 @@ namespace howdy::pam::runtime {
 	// For a child just spawned when OpenChildPidfd failed with `open_error`. When that means the
 	// child is gone (PidfdErrorMeansChildGone), its PID may name another process, so nothing is
 	// touched; any other error leaves the child ours, and it is stopped and reaped by PID.
-	__attribute__((visibility("hidden"))) void StopChildWithoutPidfd(pid_t child_pid,
-	                                                                 int   open_error) noexcept;
+	__attribute__((visibility("hidden"))) void
+	StopChildWithoutPidfd(pid_t child_pid, howdy::native::ErrorNumber open_error) noexcept;
 
 	struct SpawnRequest {
 		void  *context   = nullptr;
@@ -135,7 +144,6 @@ namespace howdy::pam::runtime {
 	// Otherwise (an older glibc, a pidfd_getpid that fails for this process, or ENOSYS from a
 	// kernel or filter without clone3) the child comes from posix_spawn, `*pidfd` stays -1, and
 	// the caller takes it with TakeSpawnedChildPidfd.
-	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
 	SpawnChild(pid_t *pid, int *pidfd, const SpawnArguments &arguments) noexcept -> int;
 

@@ -57,7 +57,6 @@ namespace howdy::pam::runtime::internal {
 
 	inline constexpr auto kNullDevice = "/dev/null";
 
-	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 	__attribute__((visibility("hidden"))) inline auto
 	Socketpair(void *context, int domain, int type, int protocol, int *socket_fds) -> int {
 		(void)context;

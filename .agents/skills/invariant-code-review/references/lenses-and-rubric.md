@@ -93,7 +93,8 @@ Drop immediately (score 0) when a candidate is any of the following:
 - **Pre-existing untouched defect:** Exists solely in unmodified code outside the diff's causal
   blast radius.
 - **Formatter/linter-only noise:** Caught automatically by `clang-format`, `rumdl`, or `clang-tidy`,
-  or explicitly silenced with a justified `NOLINT` comment.
+  or silenced with a justified `NOLINT` in tests or at a production site root `AGENTS.md` allows.
+  A new production `NOLINT` elsewhere is a finding.
 - **Unscoped guideline:** Cited from an `AGENTS.md` belonging to an unrelated subsystem.
 
 ## Clustered Review Report Format
