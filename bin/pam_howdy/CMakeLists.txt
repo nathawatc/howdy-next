@@ -42,7 +42,7 @@ howdy_check_forbidden_closure(
   howdy_opencv PkgConfig::OPENCV5
   howdy_vision
   howdy_storage PkgConfig::YYJSON
-  howdy_cli howdy_cli_core howdy_command_catalog PkgConfig::LIBCURL PkgConfig::OPENSSL
+  howdy_cli howdy_app howdy_command_catalog PkgConfig::LIBCURL PkgConfig::OPENSSL
   howdy_model_assets
   howdy_runtime_paths howdy_config_defaults
  FORBIDDEN_REGEX "^howdy_compare_" "_testing$"

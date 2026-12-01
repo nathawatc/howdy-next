@@ -55,6 +55,6 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
   another module's private `src/` headers only where the code already did.
 - `config_schema` owns the typed config values and defaults. `runtime_paths` owns environment
   overrides and installed-path fallback (INV-PATHS-002).
-- `docs/CMakeLists.txt` (`howdy_docs`) generates `howdy.1`, `howdy.ini.5`, and `pam_howdy.8`
-  from `howdy_command_catalog`, `howdy_pam_catalog`, `howdy_config_schema`, and `docs/man/*.in`
-  templates; update catalogs, schema, or templates rather than generated output.
+- The pure `howdy_docs_reference` library in `src/docs` renders the command and configuration
+  catalogs. `docs/CMakeLists.txt` owns `howdy_docs`, which composes the three installed man pages
+  from the rendered references and `docs/man/*.in`. Edit the catalogs, schema, or templates.

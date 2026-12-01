@@ -5,28 +5,10 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 foreach(module IN ITEMS base version install_paths command_catalog pam_catalog support
                         protocol runtime_paths config_schema model_assets config_file
                         storage_readiness config runtime_descriptors config_defaults
-                        storage vision compare_sandbox compare_privileges compare auth_helper)
+                        storage vision compare_sandbox compare_privileges compare auth_helper
+                        app docs)
   add_subdirectory(${module})
 endforeach()
-
-add_library(
- howdy_cli_core
- STATIC
- app/src/howdy.cpp
- app/src/howdy/cli.cpp
- app/src/howdy/cli/internal.hpp
- app/src/howdy/completion.cpp
- app/src/howdy/completion/internal.hpp
- app/src/howdy_entrypoint.cpp
- app/src/production_dependencies.cpp
-)
-howdy_configure_native_target(howdy_cli_core)
-target_link_libraries(howdy_cli_core PRIVATE howdy_support)
-target_link_libraries(
- howdy_cli_core
- PUBLIC howdy_command_catalog
- PRIVATE howdy_config_schema howdy_version
-)
 
 add_library(
  howdy_cli
@@ -79,7 +61,7 @@ if(BUILD_TESTING)
   endfunction()
 
   set(native_test_modules
-      base command_catalog config_file app auth_helper compare config
+      base command_catalog config_file app docs auth_helper compare config
       storage vision cli protocol runtime_paths config_schema model_assets support
       storage_readiness compare_sandbox compare_privileges)
   foreach(module IN LISTS native_test_modules)
@@ -93,7 +75,7 @@ string(CONCAT app_cli_why "INV-APP-001: app and cli never depend on each other; 
                           "contract lives in command_catalog and bin/howdy composes them")
 howdy_check_forbidden_closure(
   howdy_cli RULE LAYER INVARIANT "${app_cli_why}" DOCS "docs/INVARIANTS.md (INV-APP-001)"
-  FIX "move what cli needs from app into command_catalog" FORBIDDEN howdy_cli_core
+  FIX "move what cli needs from app into command_catalog" FORBIDDEN howdy_app
 )
 # Shared reporting for capture results lives in vision; the compare process is not a library cli
 # may link (INV-CLI-001).
@@ -104,7 +86,7 @@ howdy_check_forbidden_closure(
   FORBIDDEN_REGEX "^howdy_compare_"
 )
 howdy_check_forbidden_closure(
-  howdy_cli_core RULE LAYER INVARIANT "${app_cli_why}" DOCS "docs/INVARIANTS.md (INV-APP-001)"
+  howdy_app RULE LAYER INVARIANT "${app_cli_why}" DOCS "docs/INVARIANTS.md (INV-APP-001)"
   FIX "take the command entrypoints through CommandMains instead of linking cli"
   FORBIDDEN howdy_cli
 )

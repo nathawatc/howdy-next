@@ -2,6 +2,7 @@
 
 #include "app/howdy.hpp"
 #include "command_catalog/command_catalog.hpp"
+#include "support/invoking_user.hpp"
 
 #include <array>
 #include <optional>

@@ -138,4 +138,4 @@ howdy_add_native_test(
  command_table_test.cpp
 )
 # Composes app with the production table, as bin/howdy does.
-target_link_libraries(howdy_production_bindings_test PRIVATE howdy_cli howdy_cli_core)
+target_link_libraries(howdy_production_bindings_test PRIVATE howdy_cli howdy_app)

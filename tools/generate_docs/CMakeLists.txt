@@ -6,6 +6,6 @@ target_link_libraries(
   howdy_command_catalog
   howdy_pam_catalog
   howdy_config_schema
-  howdy_man_reference
+  howdy_docs_reference
   howdy_support
 )

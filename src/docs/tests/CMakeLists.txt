@@ -1,0 +1,2 @@
+howdy_add_native_test(howdy_man_reference_test native-man-reference man_reference_test.cpp)
+target_link_libraries(howdy_man_reference_test PRIVATE howdy_docs_reference)

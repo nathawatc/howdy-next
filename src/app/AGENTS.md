@@ -4,7 +4,7 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../cli/AGENTS.md`](../cli/AGE
 
 ## Boundaries
 
-- `howdy_cli_core` (`howdy.cpp`, `howdy/cli.cpp`, `howdy/completion.cpp`, `howdy_entrypoint.cpp`,
+- `howdy_app` (`howdy.cpp`, `howdy/cli.cpp`, `howdy/completion.cpp`, `howdy_entrypoint.cpp`,
   `production_dependencies.cpp`) never links cli: commands arrive as `CommandMains`
   (`src/command_catalog`), and `bin/howdy/main.cpp` passes in cli's `ProductionCommandMains()`
   (INV-APP-001, checked at configure time).

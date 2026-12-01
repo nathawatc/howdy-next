@@ -1,11 +1,12 @@
 #pragma once
 
 #include "command_catalog/command_mains.hpp"
-#include "support/invoking_user.hpp"
 
 #include <sys/types.h>
 
 namespace howdy::native {
+
+	struct InvokingIdentityResult;
 
 	struct HowdyDependencies {
 		void *context                                                      = nullptr;

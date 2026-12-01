@@ -1,14 +1,6 @@
 install(SCRIPT "${PROJECT_BINARY_DIR}/cmake_install_prefix_guard.cmake")
 install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 
-add_library(howdy_man_reference STATIC "${PROJECT_SOURCE_DIR}/src/docs/src/man_reference.cpp")
-howdy_configure_native_target(howdy_man_reference)
-target_link_libraries(
- howdy_man_reference
- PRIVATE howdy_command_catalog howdy_config_schema
-)
-
-
 set(HOWDY_DOC_REFERENCE_DIR "${PROJECT_BINARY_DIR}/generated/docs")
 set(
  HOWDY_COMMAND_REFERENCE_PATH
@@ -87,7 +79,7 @@ howdy_install(
 
 # The manual generator reads catalogs only; PAM's libraries and libpam stay out of it
 # (INV-DOCS-001).
-foreach(docs_target IN ITEMS howdy_man_reference howdy_docs_generator howdy_pam_catalog)
+foreach(docs_target IN ITEMS howdy_docs_reference howdy_docs_generator howdy_pam_catalog)
   howdy_check_forbidden_closure(
     ${docs_target} RULE LAYER
     INVARIANT "INV-DOCS-001: documentation targets link catalogs, never the PAM module's libraries"
