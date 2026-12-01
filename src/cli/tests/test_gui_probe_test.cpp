@@ -1,4 +1,5 @@
 #include "support/invoking_user.hpp"
+#include "support_testing/forge_capability.hpp"
 #include "test/gui_probe.hpp"
 #include "test_support.hpp"
 
@@ -132,8 +133,8 @@ namespace {
 	void FakeProbe(void *context, const InvokingUser &user) {
 		auto &fake = Fake(context);
 		++fake.probe_calls;
-		fake.probe_as_user = fake.euid == user.uid && fake.egid == user.gid &&
-		                     fake.groups == std::vector<gid_t>{user.gid};
+		fake.probe_as_user = fake.euid == user.Uid() && fake.egid == user.Gid() &&
+		                     fake.groups == std::vector<gid_t>{user.Gid()};
 		if (fake.throw_in_probe) {
 			throw std::runtime_error("probe failed");
 		}
@@ -158,8 +159,10 @@ namespace {
 	}
 
 	auto Run(FakeCredentials &fake) -> std::optional<std::string> {
-		return RunGuiProbeAsInvokingUser({.uid = kUserUid, .gid = kUserGid, .name = "user"},
-		                                 OperationsFor(fake));
+		return RunGuiProbeAsInvokingUser(
+		    howdy::native::support_testing::InvokingUserTestAccess::ForgeForTest(
+		        {.uid = kUserUid, .gid = kUserGid, .name = "user"}),
+		    OperationsFor(fake));
 	}
 
 	auto ProbeRunsAsUserAndRestoresRoot() -> bool {
@@ -272,7 +275,9 @@ namespace {
 		FakeCredentials fake;
 		auto            operations = OperationsFor(fake);
 		operations.setgroups       = nullptr;
-		const auto error           = RunGuiProbeAsInvokingUser({.uid = kUserUid}, operations);
+		const auto error           = RunGuiProbeAsInvokingUser(
+		    howdy::native::support_testing::InvokingUserTestAccess::ForgeForTest({.uid = kUserUid}),
+		    operations);
 		return Expect(error == "Internal error: missing GUI probe dependency" &&
 		                  fake.probe_calls == 0,
 		              "missing GUI probe operation fails closed");

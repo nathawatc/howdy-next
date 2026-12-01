@@ -13,7 +13,9 @@ howdy_add_native_test(
  config_cli_integration_test.cpp
 )
 target_link_options(howdy_config_cli_test PRIVATE "LINKER:--wrap=initgroups")
-target_link_libraries(howdy_config_cli_test PRIVATE howdy_cli howdy_config_file_testing)
+target_link_libraries(
+  howdy_config_cli_test PRIVATE howdy_cli howdy_config_file_testing howdy_support_testing
+)
 
 howdy_add_native_test(
  howdy_disable_cli_test
@@ -75,14 +77,14 @@ howdy_add_native_test(
  native-test-gui-probe
  test_gui_probe_test.cpp
 )
-target_link_libraries(howdy_test_gui_probe_test PRIVATE howdy_cli)
+target_link_libraries(howdy_test_gui_probe_test PRIVATE howdy_cli howdy_support_testing)
 
 howdy_add_native_test(
  howdy_privilege_drop_test
  native-privilege-drop
  privilege_drop_test.cpp
 )
-target_link_libraries(howdy_privilege_drop_test PRIVATE howdy_cli)
+target_link_libraries(howdy_privilege_drop_test PRIVATE howdy_cli howdy_support_testing)
 
 howdy_add_native_test(
  howdy_test_preview_session_test
@@ -125,8 +127,10 @@ howdy_add_native_test(
  download_models_proxy_test.cpp
  download_models_test_support.cpp
 )
-target_link_libraries(howdy_download_models_test PRIVATE howdy_cli
-                       PkgConfig::LIBCURL Threads::Threads)
+target_link_libraries(
+  howdy_download_models_test PRIVATE howdy_cli
+                       PkgConfig::LIBCURL Threads::Threads
+)
 
 howdy_add_native_test(
  howdy_production_bindings_test

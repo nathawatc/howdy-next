@@ -51,6 +51,7 @@ howdy_add_native_test(
  native-atomic-files-fallback
  atomic_files_fallback_test.cpp
 )
+target_link_libraries(howdy_atomic_files_fallback_test PRIVATE howdy_support_testing)
 
 howdy_add_native_test(
  howdy_fd_io_test
@@ -72,6 +73,7 @@ howdy_add_native_test(
  native-invoking-user-env
  invoking_user_env_test.cpp
 )
+target_link_libraries(howdy_invoking_user_env_test PRIVATE howdy_support_testing)
 
 howdy_add_native_test(
  howdy_wayland_display_test
@@ -84,6 +86,7 @@ howdy_add_native_test(
  native-capture-device-path
  capture_device_path_test.cpp
 )
+target_link_libraries(howdy_capture_device_path_test PRIVATE howdy_support_testing)
 
 howdy_add_native_test(
  howdy_capture_exposure_test
@@ -128,3 +131,20 @@ if(HOWDY_BUILD_FUZZERS)
   ${PROJECT_SOURCE_DIR}/src/protocol/src/runtime_descriptor_message.cpp
  )
 endif()
+
+add_executable(howdy_syscall_fault_matrix_test syscall_fault_matrix_test.cpp)
+howdy_configure_native_test_target(howdy_syscall_fault_matrix_test)
+target_link_libraries(howdy_syscall_fault_matrix_test PRIVATE howdy_support_testing)
+add_test(NAME native-howdy-fault-matrix
+         COMMAND howdy_syscall_fault_matrix_test "${CMAKE_CURRENT_SOURCE_DIR}/fault_matrix.tsv")
+
+add_executable(howdy_commit_states_dump commit_states_dump.cpp)
+howdy_configure_native_test_target(howdy_commit_states_dump)
+howdy_add_golden_test(native-howdy-state-diagrams GOLDEN golden/commit_states.mmd
+                     COMMAND "$<TARGET_FILE:howdy_commit_states_dump>")
+
+howdy_add_native_test(howdy_secure_open_test native-support-secure-open secure_open_test.cpp)
+target_link_libraries(howdy_secure_open_test PRIVATE howdy_support_testing)
+
+howdy_add_native_test(howdy_support_identity_test native-support-identity identity_test.cpp)
+target_link_libraries(howdy_support_identity_test PRIVATE howdy_support_testing)

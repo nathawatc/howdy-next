@@ -59,8 +59,7 @@ auto main() -> int {
 	ok &= Expect(device.has_value() && device->Kind() == CaptureDevicePathKind::kDevice &&
 	                 device->Path() == "/dev/video2",
 	             "a device keeps its exact spelling");
-	const auto relocated = CaptureDevicePathSyntax::ParseUnder("/fake/dev/video0", "/fake");
-	ok &= Expect(relocated.has_value() && !CaptureDevicePathSyntax::Parse("/fake/dev/video0"),
-	             "a test root relocates /dev without widening the real one");
+	ok &= Expect(!CaptureDevicePathSyntax::Parse("/fake/dev/video0"),
+	             "paths outside the system /dev are refused");
 	return ok ? 0 : 1;
 }

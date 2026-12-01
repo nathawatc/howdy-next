@@ -225,7 +225,7 @@ namespace howdy::native::config_internal {
 		}
 
 		if (ok && invoking_user.has_value() &&
-		    fchown(temp_fd.Get(), invoking_user->uid, invoking_user->gid) != 0) {
+		    fchown(temp_fd.Get(), invoking_user->Uid(), invoking_user->Gid()) != 0) {
 			ok = false;
 		}
 
@@ -353,8 +353,8 @@ namespace howdy::native::config_internal {
 			return {.status = ConfigEditStatus::kInvokingIdentityInvalid};
 		}
 
-		const auto invoking_user = invoking_identity.user;
-		const auto editor        = dependencies_.select_editor_preference(dependencies_.context);
+		const auto &invoking_user = invoking_identity.user;
+		const auto  editor        = dependencies_.select_editor_preference(dependencies_.context);
 		if (editor.empty()) {
 			return {.status = ConfigEditStatus::kEditorUnavailable};
 		}
@@ -397,7 +397,7 @@ namespace howdy::native::config_internal {
 		// exception cannot discard them.
 		temp_guard.Dismiss();
 
-		const uid_t temp_owner = invoking_user.has_value() ? invoking_user->uid : geteuid();
+		const uid_t temp_owner = invoking_user.has_value() ? invoking_user->Uid() : geteuid();
 		if (run_result != EditorRunResult::kSucceeded) {
 			return result_base(FinishFailedEdit(run_result, *temp_copy, temp_owner));
 		}

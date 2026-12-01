@@ -7,4 +7,5 @@ target_link_libraries(
   howdy_pam_catalog
   howdy_config_schema
   howdy_man_reference
+  howdy_support
 )

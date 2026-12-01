@@ -1,30 +1,17 @@
 #pragma once
 
-#include "base/bit_flags.hpp"
-#include "support/eintr.hpp"
-#include "support/fd_io.hpp"
 #include "support/scoped_fd.hpp"
 
-#include <cerrno>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
-#include <string>
 #include <string_view>
-#include <system_error>
 #include <type_traits>
 #include <utility>
-#include <vector>
-
-#include <fcntl.h>
-#include <stdlib.h>
-#include <unistd.h>
 
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <sys/types.h>
-
-#include <linux/fs.h>
 
 namespace howdy::native {
 
@@ -78,14 +65,8 @@ namespace howdy::native {
 			path_.clear();
 		}
 
-		void Cleanup() noexcept {
-			fd_.Reset();
-			if (!path_.empty()) {
-				std::error_code ec;
-				std::filesystem::remove(path_, ec);
-				path_.clear();
-			}
-		}
+		// Closes the descriptor and unlinks the staging path if it was never committed.
+		void Cleanup() noexcept;
 
 	private:
 		ScopedFd              fd_;
@@ -146,20 +127,7 @@ namespace howdy::native {
 		kDestinationExists,
 	};
 
-	inline auto AtomicRenameResultForErrno(int error_number) -> AtomicRenameResult {
-		if (error_number == EEXIST) {
-			return AtomicRenameResult::kDestinationExists;
-		}
-		if (error_number == ENOSYS || error_number == EINVAL || error_number == EOPNOTSUPP) {
-			return AtomicRenameResult::kUnsupported;
-		}
-#ifdef ENOTSUP
-		if (error_number == ENOTSUP) {
-			return AtomicRenameResult::kUnsupported;
-		}
-#endif
-		return AtomicRenameResult::kFailed;
-	}
+	[[nodiscard]] auto AtomicRenameResultForErrno(int error_number) -> AtomicRenameResult;
 
 	// The two ends of a rename, named so a call site cannot swap them unnoticed.
 	struct RenamePaths {
@@ -169,25 +137,11 @@ namespace howdy::native {
 
 	// renameat2 of `paths.from` onto `paths.to` in `mode`, retried on EINTR. kUnsupported when
 	// the build, the kernel or the filesystem lacks the operation.
-	inline auto AtomicRename(const RenamePaths &paths, AtomicRenameMode mode)
-	    -> AtomicRenameResult {
-#if defined(SYS_renameat2) && defined(RENAME_EXCHANGE) && defined(RENAME_NOREPLACE)
-		const unsigned int flags =
-		    mode == AtomicRenameMode::kExchange ? RENAME_EXCHANGE : RENAME_NOREPLACE;
-		if (RetryOnEintr([&] -> decltype(syscall(0)) {
-			    return syscall(SYS_renameat2, AT_FDCWD, paths.from.c_str(), AT_FDCWD,
-				               paths.to.c_str(), flags);
-		    }) != 0) {
-			return AtomicRenameResultForErrno(errno);
-		}
-		return AtomicRenameResult::kSuccess;
-#else
-		(void)paths;
-		(void)mode;
-		errno = ENOSYS;
-		return AtomicRenameResult::kUnsupported;
-#endif
-	}
+	[[nodiscard]] auto AtomicRename(const RenamePaths &paths, AtomicRenameMode mode)
+	    -> AtomicRenameResult;
+
+	// rename(2) of `paths.from` over `paths.to`, replacing whatever is there.
+	[[nodiscard]] auto ReplacePath(const RenamePaths &paths) -> bool;
 
 	using AtomicRenameFn = AtomicRenameResult (*)(const RenamePaths &paths, AtomicRenameMode mode);
 
@@ -203,75 +157,34 @@ namespace howdy::native {
 		return AtomicFileCommitResult::kNotCommitted;
 	}
 
-	inline auto SyncParentDirectory(const std::filesystem::path &path) -> bool {
-		const auto parent =
-		    path.parent_path().empty() ? std::filesystem::path(".") : path.parent_path();
-		ScopedFd dir_fd(open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-		if (dir_fd.Get() < 0) {
-			return false;
-		}
+	// fsyncs the directory holding `path`, so a rename into it survives a crash.
+	[[nodiscard]] auto SyncParentDirectory(const std::filesystem::path &path) -> bool;
 
-		if (!SyncFd(dir_fd.Get())) {
-			return false;
-		}
-		return dir_fd.Close();
-	}
-
-	inline auto PrepareStagedFile(
+	// Creates a staging file beside `destination` (mkostemp, O_CLOEXEC) carrying the existing
+	// destination's owner and mode, or `default_mode` when there is none or the policy says so.
+	// nullopt when the destination exists but is not a regular file, or any step fails.
+	[[nodiscard]] auto PrepareStagedFile(
 	    const std::filesystem::path &destination, std::string_view temp_prefix,
 	    mode_t                   default_mode    = kDefaultAtomicFileMode,
 	    StagedFileMetadataPolicy metadata_policy = StagedFileMetadataPolicy::kPreserveExisting,
 	    StagedFileParentPolicy   parent_policy   = StagedFileParentPolicy::kCreate)
-	    -> std::optional<StagedFile> {
-		const auto parent = destination.parent_path().empty() ? std::filesystem::path(".")
-		                                                      : destination.parent_path();
-		if (parent_policy == StagedFileParentPolicy::kRequireExisting) {
-			ScopedFd const parent_fd(
-			    open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
-			if (parent_fd.Get() < 0) {
-				return std::nullopt;
-			}
-		} else {
-			std::error_code create_ec;
-			std::filesystem::create_directories(parent, create_ec);
-			if (create_ec) {
-				return std::nullopt;
-			}
-		}
+	    -> std::optional<StagedFile>;
 
-		struct stat current_stat{};
-		const bool  have_current_stat = lstat(destination.c_str(), &current_stat) == 0;
-		if (!have_current_stat && errno != ENOENT) {
-			return std::nullopt;
-		}
-		if (have_current_stat && !S_ISREG(current_stat.st_mode)) {
-			return std::nullopt;
-		}
+	namespace atomic_files_detail {
 
-		std::string       temp_template = (parent / (std::string(temp_prefix) + "XXXXXX")).string();
-		std::vector<char> writable(temp_template.begin(), temp_template.end());
-		writable.push_back('\0');
+		struct CommitOperations {
+			std::function<bool(const std::filesystem::path &)>                       sync_parent;
+			std::function<AtomicRenameResult(const RenamePaths &, AtomicRenameMode)> atomic_rename;
+		};
 
-		ScopedFd fd(mkostemp(writable.data(), O_CLOEXEC));
-		if (fd.Get() < 0) {
-			return std::nullopt;
-		}
+		[[nodiscard]] auto
+		CommitStagedFile(StagedFile &staged, const std::filesystem::path &destination,
+		                 AtomicFileInstallPolicy install_policy, const CommitOperations &operations)
+		    -> AtomicFileCommitResult;
 
-		StagedFile staged(std::move(fd), writable.data());
-		if (have_current_stat && metadata_policy == StagedFileMetadataPolicy::kPreserveExisting) {
-			if (fchown(staged.Fd().Get(), current_stat.st_uid, current_stat.st_gid) != 0 ||
-			    fchmod(staged.Fd().Get(), MaskedBitsAs<mode_t>(current_stat.st_mode, 07777)) != 0) {
-				return std::nullopt;
-			}
-		} else if (fchmod(staged.Fd().Get(), default_mode) != 0) {
-			return std::nullopt;
-		}
+	}  // namespace atomic_files_detail
 
-		return staged;
-	}
-
-	// Leaves no staged file behind, whatever the result: on failure it removes the file itself
-	// rather than leaving that to the caller's StagedFile, which outlives the call.
+	// On pre-rename failure, closes the descriptor and attempts to remove the staging file.
 	//
 	// `sync_parent` and `atomic_rename` may be function pointers or callables that carry their own
 	// context, such as a store's test hooks. A null or empty `sync_parent` (nullptr, a null
@@ -284,72 +197,33 @@ namespace howdy::native {
 	    const SyncParent       &sync_parent    = SyncParentDirectory,
 	    AtomicFileInstallPolicy install_policy = AtomicFileInstallPolicy::kReplaceExisting,
 	    Rename                  atomic_rename  = AtomicRename) -> AtomicFileCommitResult {
-		if (staged.Path().empty()) {
-			staged.Fd().Reset();
-			return AtomicFileCommitResult::kNotCommitted;
-		}
-		if (staged.Fd().Get() < 0) {
-			staged.Cleanup();
-			return AtomicFileCommitResult::kNotCommitted;
-		}
-
-		if (!SyncFd(staged.Fd().Get())) {
-			staged.Cleanup();
-			return AtomicFileCommitResult::kNotCommitted;
-		}
-
-		if (!staged.Fd().Close()) {
-			staged.Cleanup();
-			return AtomicFileCommitResult::kNotCommitted;
-		}
-
-		if (install_policy == AtomicFileInstallPolicy::kReplaceExisting) {
-			std::error_code ec;
-			std::filesystem::rename(staged.Path(), destination, ec);
-			if (ec) {
-				staged.Cleanup();
-				return AtomicFileCommitResult::kNotCommitted;
-			}
-		} else {
-			const auto rename_result =
-			    atomic_rename(RenamePaths{.from = staged.Path(), .to = destination},
-				              AtomicRenameMode::kNoReplace);
-			if (rename_result != AtomicRenameResult::kSuccess) {
-				staged.Cleanup();
-				return FailedAtomicRenameCommitResult(rename_result);
-			}
-		}
-		staged.Disarm();
-		using SyncCallable       = std::decay_t<SyncParent>;
-		const bool parent_synced = [&sync_parent, &destination] -> bool {
+		using SyncCallable = std::decay_t<SyncParent>;
+		const auto sync    = [&sync_parent](const std::filesystem::path &path) -> bool {
 			if constexpr (std::is_null_pointer_v<SyncCallable>) {
 				return false;
 			} else {
-				const SyncCallable &sync = sync_parent;
+				const SyncCallable &call = sync_parent;
 				if constexpr (std::is_constructible_v<bool, const SyncCallable &>) {
-					return static_cast<bool>(sync) && sync(destination);
+					return static_cast<bool>(call) && call(path);
 				} else {
-					return sync(destination);
+					return call(path);
 				}
 			}
-		}();
-		return parent_synced ? AtomicFileCommitResult::kCommitted
-		                     : AtomicFileCommitResult::kCommittedSyncFailed;
+		};
+		return atomic_files_detail::CommitStagedFile(
+		    staged, destination, install_policy,
+		    {
+		        .sync_parent   = sync,
+		        .atomic_rename = [&atomic_rename](const RenamePaths &paths,
+				                                  AtomicRenameMode   mode) -> AtomicRenameResult {
+			        return atomic_rename(paths, mode);
+		        },
+		    });
 	}
 
-	inline auto WriteAtomicFile(const std::filesystem::path &path, std::string_view content,
-	                            mode_t default_mode = kDefaultAtomicFileMode)
-	    -> AtomicFileCommitResult {
-		auto staged = PrepareStagedFile(path, ".howdy-atomic-", default_mode);
-		if (!staged.has_value()) {
-			return AtomicFileCommitResult::kNotCommitted;
-		}
-
-		if (!WriteAllToFd(staged->Fd().Get(), content)) {
-			return AtomicFileCommitResult::kNotCommitted;
-		}
-
-		return InstallStagedFile(*staged, path);
-	}
+	// Stages `content` beside `path` and installs it over `path`.
+	[[nodiscard]] auto WriteAtomicFile(const std::filesystem::path &path, std::string_view content,
+	                                   mode_t default_mode = kDefaultAtomicFileMode)
+	    -> AtomicFileCommitResult;
 
 }  // namespace howdy::native

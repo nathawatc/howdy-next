@@ -1,12 +1,9 @@
 #pragma once
 
-#include "support/eintr.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <filesystem>
 #include <utility>
-
-#include <sys/file.h>
 
 namespace howdy::native {
 
@@ -39,22 +36,13 @@ namespace howdy::native {
 			return fd_.Get();
 		}
 
-		void Release() {
-			if (!fd_.Valid()) {
-				return;
-			}
-			(void)RetryOnEintr([this] -> int {
-				return flock(fd_.Get(), LOCK_UN);
-			});
-			fd_.Reset();
-		}
+		void Release();
 
 	private:
 		ScopedFd fd_;
 	};
 
-	inline auto LockFilePath(const std::filesystem::path &target_path) -> std::filesystem::path {
-		return target_path.string() + ".lock";
-	}
+	[[nodiscard]] auto LockFilePath(const std::filesystem::path &target_path)
+	    -> std::filesystem::path;
 
 }  // namespace howdy::native

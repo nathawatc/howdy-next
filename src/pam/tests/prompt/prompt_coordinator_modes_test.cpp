@@ -16,7 +16,7 @@
 #include <thread>
 
 #include <stdlib.h>
-#include <unistd.h>
+#include <termios.h>
 
 namespace {
 	using howdy::pam::PromptCoordinator;

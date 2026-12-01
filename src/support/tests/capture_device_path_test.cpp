@@ -1,4 +1,5 @@
 #include "support/capture_device_path.hpp"
+#include "support_testing/capture_device_path.hpp"
 #include "test_support.hpp"
 
 #include <filesystem>
@@ -63,39 +64,39 @@ auto main() -> int {
 	             "a path with an embedded NUL is rejected before any lookup");
 	const auto video_directory = temp_root / "dev" / "video-directory";
 	fs::create_directories(video_directory, ec);
-	ok &= Expect(
-	    !howdy::native::detail::IsAllowedCaptureDevicePath(video_directory.string(), temp_root),
-	    "a directory named like a video node is rejected");
+	ok &= Expect(!howdy::native::support_testing::IsAllowedCaptureDevicePath(
+	                 video_directory.string(), temp_root),
+	             "a directory named like a video node is rejected");
 
 	const auto fake_regular = temp_root / "dev" / "video-test";
 	ok &= Expect(WriteFile(fake_regular, "not a character device"), "write fake regular device");
-	ok &=
-	    Expect(!howdy::native::detail::IsAllowedCaptureDevicePath(fake_regular.string(), temp_root),
-		       "regular file in direct video namespace is rejected");
+	ok &= Expect(!howdy::native::support_testing::IsAllowedCaptureDevicePath(fake_regular.string(),
+	                                                                         temp_root),
+	             "regular file in direct video namespace is rejected");
 
 	const auto missing_by_id = temp_root / "dev" / "v4l" / "by-id" / "truly-missing-camera";
-	ok &=
-	    Expect(howdy::native::detail::IsAllowedCaptureDevicePath(missing_by_id.string(), temp_root),
-		       "truly missing by-id path under temp root is accepted");
+	ok &= Expect(howdy::native::support_testing::IsAllowedCaptureDevicePath(missing_by_id.string(),
+	                                                                        temp_root),
+	             "truly missing by-id path under temp root is accepted");
 
 	const auto missing_by_path = temp_root / "dev" / "v4l" / "by-path" / "truly-missing-camera";
-	ok &= Expect(
-	    howdy::native::detail::IsAllowedCaptureDevicePath(missing_by_path.string(), temp_root),
-	    "truly missing by-path path under temp root is accepted");
+	ok &= Expect(howdy::native::support_testing::IsAllowedCaptureDevicePath(
+	                 missing_by_path.string(), temp_root),
+	             "truly missing by-path path under temp root is accepted");
 
 	const auto dangling_by_id = temp_root / "dev" / "v4l" / "by-id" / "dangling-camera";
 	fs::create_symlink("../../video9999", dangling_by_id, ec);
 	ok &= Expect(!ec, "create dangling by-id symlink");
-	ok &= Expect(
-	    !howdy::native::detail::IsAllowedCaptureDevicePath(dangling_by_id.string(), temp_root),
-	    "dangling by-id symlink is rejected");
+	ok &= Expect(!howdy::native::support_testing::IsAllowedCaptureDevicePath(
+	                 dangling_by_id.string(), temp_root),
+	             "dangling by-id symlink is rejected");
 
 	const auto dangling_by_path = temp_root / "dev" / "v4l" / "by-path" / "dangling-camera";
 	fs::create_symlink("../../video9999", dangling_by_path, ec);
 	ok &= Expect(!ec, "create dangling by-path symlink");
-	ok &= Expect(
-	    !howdy::native::detail::IsAllowedCaptureDevicePath(dangling_by_path.string(), temp_root),
-	    "dangling by-path symlink is rejected");
+	ok &= Expect(!howdy::native::support_testing::IsAllowedCaptureDevicePath(
+	                 dangling_by_path.string(), temp_root),
+	             "dangling by-path symlink is rejected");
 
 	const auto fake_video0 = temp_root / "dev" / "video0";
 	ok &= Expect(WriteFile(fake_video0, "fake video device content"),
@@ -104,15 +105,15 @@ auto main() -> int {
 	const auto regular_target_by_id = temp_root / "dev" / "v4l" / "by-id" / "regular-target-camera";
 	fs::create_symlink("../../video0", regular_target_by_id, ec);
 	ok &= Expect(!ec, "create by-id symlink to regular file target");
-	ok &= Expect(!howdy::native::detail::IsAllowedCaptureDevicePath(regular_target_by_id.string(),
-	                                                                temp_root),
+	ok &= Expect(!howdy::native::support_testing::IsAllowedCaptureDevicePath(
+	                 regular_target_by_id.string(), temp_root),
 	             "by-id symlink pointing to non-character-device target is rejected");
 
 	const auto outside_target_by_id = temp_root / "dev" / "v4l" / "by-id" / "outside-target-camera";
 	fs::create_symlink("/dev/null", outside_target_by_id, ec);
 	ok &= Expect(!ec, "create by-id symlink to outside target");
-	ok &= Expect(!howdy::native::detail::IsAllowedCaptureDevicePath(outside_target_by_id.string(),
-	                                                                temp_root),
+	ok &= Expect(!howdy::native::support_testing::IsAllowedCaptureDevicePath(
+	                 outside_target_by_id.string(), temp_root),
 	             "by-id symlink pointing to target outside allowed video namespace is rejected");
 
 	fs::remove_all(temp_root, ec);

@@ -26,6 +26,10 @@ namespace howdy::native {
 		kDevice,
 	};
 
+	namespace support_testing {
+		class CaptureDeviceSyntaxTestAccess;
+	}  // namespace support_testing
+
 	// A capture device setting whose spelling is acceptable. Parsing looks at the text only, with
 	// no normalization; support/capture_device_path.hpp checks what the path names on the system.
 	class CaptureDevicePathSyntax {
@@ -34,6 +38,23 @@ namespace howdy::native {
 		    -> std::optional<CaptureDevicePathSyntax> {
 			return ParseUnder(device_path, {});
 		}
+
+		[[nodiscard]] auto Kind() const -> CaptureDevicePathKind {
+			return kind_;
+		}
+
+		// Empty for kNone.
+		[[nodiscard]] auto Path() const -> const std::filesystem::path & {
+			return path_;
+		}
+
+		// Whether `path` is spelled as a direct /dev/video* node under this setting's /dev.
+		[[nodiscard]] auto IsDirectVideoDevice(const std::filesystem::path &path) const -> bool {
+			return path.parent_path() == dev_dir_ && path.filename().string().starts_with("video");
+		}
+
+	private:
+		friend class support_testing::CaptureDeviceSyntaxTestAccess;
 
 		// As Parse, with /dev relocated below `root` for tests; an empty root is the real /dev.
 		[[nodiscard]] static auto ParseUnder(std::string_view             device_path,
@@ -57,21 +78,6 @@ namespace howdy::native {
 			return syntax;
 		}
 
-		[[nodiscard]] auto Kind() const -> CaptureDevicePathKind {
-			return kind_;
-		}
-
-		// Empty for kNone.
-		[[nodiscard]] auto Path() const -> const std::filesystem::path & {
-			return path_;
-		}
-
-		// Whether `path` is spelled as a direct /dev/video* node under this setting's /dev.
-		[[nodiscard]] auto IsDirectVideoDevice(const std::filesystem::path &path) const -> bool {
-			return path.parent_path() == dev_dir_ && path.filename().string().starts_with("video");
-		}
-
-	private:
 		CaptureDevicePathSyntax(CaptureDevicePathKind kind, std::filesystem::path path,
 		                        std::filesystem::path dev_dir)
 		    : kind_(kind)

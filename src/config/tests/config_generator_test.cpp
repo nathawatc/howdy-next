@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <sys/resource.h>
+#include <sys/types.h>
 #include <sys/wait.h>
 
 namespace {

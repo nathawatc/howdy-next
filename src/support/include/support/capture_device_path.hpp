@@ -6,9 +6,7 @@
 #include <expected>
 #include <filesystem>
 #include <string_view>
-#include <system_error>
-
-#include <sys/stat.h>
+#include <utility>
 
 namespace howdy::native {
 
@@ -21,57 +19,52 @@ namespace howdy::native {
 		kNotCharacterDevice,
 	};
 
-	// A capture device setting checked against the filesystem. A configured path with no entry yet
-	// is accepted (`present` false), so a camera plugged in later still opens.
-	struct VerifiedCaptureDevice {
-		CaptureDevicePathKind kind = CaptureDevicePathKind::kNone;
-		std::filesystem::path path;
-		bool                  present = false;
+	class VerifiedCaptureDevice;
+	[[nodiscard]] auto VerifyCaptureDevice(const CaptureDevicePathSyntax &syntax)
+	    -> std::expected<VerifiedCaptureDevice, CaptureDeviceError>;
+
+	// Present devices carry the resolved /dev/video* path. OpenCV still opens that path by name
+	// and can see a replacement after validation (INV-CAP-TOCTOU).
+	class VerifiedCaptureDevice final {
+	public:
+		VerifiedCaptureDevice(VerifiedCaptureDevice &&) noexcept                     = default;
+		auto operator=(VerifiedCaptureDevice &&) noexcept -> VerifiedCaptureDevice & = default;
+		VerifiedCaptureDevice(const VerifiedCaptureDevice &)                         = delete;
+		auto operator=(const VerifiedCaptureDevice &) -> VerifiedCaptureDevice &     = delete;
+		~VerifiedCaptureDevice()                                                     = default;
+
+		[[nodiscard]] auto Kind() const noexcept -> CaptureDevicePathKind {
+			return kind_;
+		}
+
+		[[nodiscard]] auto Path() const noexcept -> const std::filesystem::path & {
+			return path_;
+		}
+
+		[[nodiscard]] auto Present() const noexcept -> bool {
+			return present_;
+		}
+
+	private:
+		friend auto VerifyCaptureDevice(const CaptureDevicePathSyntax &syntax)
+		    -> std::expected<VerifiedCaptureDevice, CaptureDeviceError>;
+
+		struct Device {
+			CaptureDevicePathKind kind = CaptureDevicePathKind::kNone;
+			std::filesystem::path path;
+			bool                  present = false;
+		};
+
+		explicit VerifiedCaptureDevice(Device device)
+		    : kind_(device.kind)
+		    , path_(std::move(device.path))
+		    , present_(device.present) {}
+
+		CaptureDevicePathKind kind_;
+		std::filesystem::path path_;
+		bool                  present_;
 	};
 
-	// Follows the setting's links: the final target must be a /dev/video* character device.
-	inline auto VerifyCaptureDevice(const CaptureDevicePathSyntax &syntax)
-	    -> std::expected<VerifiedCaptureDevice, CaptureDeviceError> {
-		if (syntax.Kind() == CaptureDevicePathKind::kNone) {
-			return VerifiedCaptureDevice{};
-		}
-		const auto     &path = syntax.Path();
-		std::error_code ec;
-		const auto      entry_status = std::filesystem::symlink_status(path, ec);
-		if (ec && ec != std::errc::no_such_file_or_directory) {
-			return std::unexpected(CaptureDeviceError::kLookupFailed);
-		}
-		if (ec || entry_status.type() == std::filesystem::file_type::not_found) {
-			return VerifiedCaptureDevice{.kind = syntax.Kind(), .path = path, .present = false};
-		}
-
-		const auto resolved_path = std::filesystem::canonical(path, ec);
-		if (ec) {
-			return std::unexpected(CaptureDeviceError::kResolveFailed);
-		}
-		if (!syntax.IsDirectVideoDevice(resolved_path)) {
-			return std::unexpected(CaptureDeviceError::kNotVideoDevice);
-		}
-		struct stat file_stat{};
-		if (stat(resolved_path.c_str(), &file_stat) != 0 || !S_ISCHR(file_stat.st_mode)) {
-			return std::unexpected(CaptureDeviceError::kNotCharacterDevice);
-		}
-		return VerifiedCaptureDevice{.kind = syntax.Kind(), .path = path, .present = true};
-	}
-
-	namespace detail {
-
-		// As IsAllowedCaptureDevicePath, with /dev relocated below `root` for tests.
-		inline auto IsAllowedCaptureDevicePath(std::string_view             device_path,
-		                                       const std::filesystem::path &root) -> bool {
-			const auto syntax = CaptureDevicePathSyntax::ParseUnder(device_path, root);
-			return syntax.has_value() && VerifyCaptureDevice(*syntax).has_value();
-		}
-
-	}  // namespace detail
-
-	inline auto IsAllowedCaptureDevicePath(std::string_view device_path) -> bool {
-		return detail::IsAllowedCaptureDevicePath(device_path, {});
-	}
+	[[nodiscard]] auto IsAllowedCaptureDevicePath(std::string_view device_path) -> bool;
 
 }  // namespace howdy::native

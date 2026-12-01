@@ -4,11 +4,11 @@
 
 #include <charconv>
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 #include <sys/types.h>
 
@@ -19,12 +19,48 @@ namespace howdy::native {
 	inline constexpr auto kDoasUserEnvironmentVariable  = "DOAS_USER";
 	inline constexpr auto kPkexecUidEnvironmentVariable = "PKEXEC_UID";
 
-	struct InvokingUser {
-		uid_t       uid = 0;
-		gid_t       gid = 0;
-		std::string name;
-		std::string home;
-		std::string shell;
+	struct InvokingIdentityResult;
+
+	namespace support_testing {
+		class InvokingUserTestAccess;
+	}  // namespace support_testing
+
+	class InvokingUser final {
+	public:
+		~InvokingUser()                                            = default;
+		InvokingUser(InvokingUser &&) noexcept                     = default;
+		auto operator=(InvokingUser &&) noexcept -> InvokingUser & = default;
+		InvokingUser(const InvokingUser &)                         = delete;
+		auto operator=(const InvokingUser &) -> InvokingUser &     = delete;
+
+		[[nodiscard]] auto Uid() const noexcept -> uid_t {
+			return record_.uid;
+		}
+
+		[[nodiscard]] auto Gid() const noexcept -> gid_t {
+			return record_.gid;
+		}
+
+		[[nodiscard]] auto Name() const noexcept -> const std::string & {
+			return record_.name;
+		}
+
+		[[nodiscard]] auto Home() const noexcept -> const std::string & {
+			return record_.home;
+		}
+
+		[[nodiscard]] auto Shell() const noexcept -> const std::string & {
+			return record_.shell;
+		}
+
+	private:
+		friend auto ResolveInvokingIdentity() -> InvokingIdentityResult;
+		friend class support_testing::InvokingUserTestAccess;
+
+		explicit InvokingUser(PasswdRecord record) noexcept
+		    : record_(std::move(record)) {}
+
+		PasswdRecord record_;
 	};
 
 	enum class InvokingIdentityStatus : std::uint8_t {
@@ -65,87 +101,8 @@ namespace howdy::native {
 		return detail::ParseIdEnv<gid_t>(value);
 	}
 
-	inline auto InvokingUserFromPasswd(const PasswdRecord &record) -> InvokingUser {
-		return InvokingUser{
-		    .uid   = record.uid,
-		    .gid   = record.gid,
-		    .name  = record.name,
-		    .home  = record.home,
-		    .shell = record.shell,
-		};
-	}
-
-	inline auto ResolveInvokingIdentity() -> InvokingIdentityResult {
-		const char *sudo_user  = std::getenv(kSudoUserEnvironmentVariable);
-		const char *sudo_uid   = std::getenv(kSudoUidEnvironmentVariable);
-		const char *sudo_gid   = std::getenv(kSudoGidEnvironmentVariable);
-		const char *doas_user  = std::getenv(kDoasUserEnvironmentVariable);
-		const char *pkexec_uid = std::getenv(kPkexecUidEnvironmentVariable);
-
-		const bool sudo_present =
-		    sudo_user != nullptr || sudo_uid != nullptr || sudo_gid != nullptr;
-		const bool doas_present   = doas_user != nullptr;
-		const bool pkexec_present = pkexec_uid != nullptr;
-		const auto wrapper_count  = static_cast<unsigned>(sudo_present) +
-		                            static_cast<unsigned>(doas_present) +
-		                            static_cast<unsigned>(pkexec_present);
-		if (wrapper_count > 1U) {
-			return {.status = InvokingIdentityStatus::kConflicting};
-		}
-
-		if (wrapper_count == 0U) {
-			return {.status = InvokingIdentityStatus::kNoWrapperIdentity};
-		}
-
-		if (sudo_present) {
-			const auto parsed_uid = ParseUidEnv(sudo_uid);
-			const auto parsed_gid = ParseGidEnv(sudo_gid);
-			if (sudo_user == nullptr || !parsed_uid.has_value() || !parsed_gid.has_value()) {
-				return {.status = InvokingIdentityStatus::kInvalid};
-			}
-
-			const auto pwd = LookupPasswdByName(sudo_user);
-			if (!pwd.has_value() || pwd->name != sudo_user || pwd->uid != *parsed_uid) {
-				return {.status = InvokingIdentityStatus::kInvalid};
-			}
-
-			// SUDO_GID is the invoking process's group ID and may differ from the
-			// account's passwd primary group, for example after newgrp(1).
-			auto invoking_user = InvokingUserFromPasswd(*pwd);
-			invoking_user.gid  = *parsed_gid;
-			return {
-			    .status = InvokingIdentityStatus::kResolved,
-			    .user   = invoking_user,
-			};
-		}
-
-		if (doas_present) {
-			if (doas_user == nullptr || *doas_user == '\0') {
-				return {.status = InvokingIdentityStatus::kInvalid};
-			}
-
-			const auto pwd = LookupPasswdByName(doas_user);
-			if (!pwd.has_value() || pwd->name != doas_user) {
-				return {.status = InvokingIdentityStatus::kInvalid};
-			}
-			return {
-			    .status = InvokingIdentityStatus::kResolved,
-			    .user   = InvokingUserFromPasswd(*pwd),
-			};
-		}
-
-		const auto parsed_uid = ParseUidEnv(pkexec_uid);
-		if (!parsed_uid.has_value()) {
-			return {.status = InvokingIdentityStatus::kInvalid};
-		}
-		const auto pwd = LookupPasswdByUid(*parsed_uid);
-		if (!pwd.has_value() || pwd->name.empty()) {
-			return {.status = InvokingIdentityStatus::kInvalid};
-		}
-		return {
-		    .status = InvokingIdentityStatus::kResolved,
-		    .user   = InvokingUserFromPasswd(*pwd),
-		};
-	}
+	// The user who ran howdy through sudo, doas or pkexec, from that wrapper's environment and
+	// checked against passwd; more than one wrapper's variables is kConflicting.
+	[[nodiscard]] auto ResolveInvokingIdentity() -> InvokingIdentityResult;
 
 }  // namespace howdy::native

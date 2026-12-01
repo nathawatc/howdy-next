@@ -1,3 +1,4 @@
+#include "cpu_topology/internal.hpp"
 #include "support/cpu_topology.hpp"
 #include "test_support.hpp"
 

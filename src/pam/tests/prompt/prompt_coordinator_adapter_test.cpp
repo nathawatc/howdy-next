@@ -10,7 +10,7 @@
 #include <cstdlib>
 #include <string>
 
-#include <unistd.h>
+#include <termios.h>
 
 namespace {
 	using howdy::pam::PromptCoordinator;

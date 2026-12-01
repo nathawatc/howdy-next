@@ -17,6 +17,7 @@
 #include <memory>
 #include <stdexcept>
 
+#include <termios.h>
 #include <unistd.h>
 
 #include <security/pam_ext.h>

@@ -15,9 +15,8 @@
 #include <utility>
 #include <vector>
 
-#include <unistd.h>
-
 #include <sys/socket.h>
+#include <sys/types.h>
 #include <sys/uio.h>  // IWYU pragma: keep
 
 namespace howdy::native::runtime_descriptor_message {

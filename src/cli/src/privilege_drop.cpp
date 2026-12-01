@@ -42,9 +42,9 @@ namespace howdy::native::cli_internal {
 		}
 
 		// setuid must come last: initgroups and setgid need root.
-		if (operations.initgroups(operations.context, user.name.c_str(), user.gid) != 0 ||
-		    operations.setgid(operations.context, user.gid) != 0 ||
-		    operations.setuid(operations.context, user.uid) != 0) {
+		if (operations.initgroups(operations.context, user.Name().c_str(), user.Gid()) != 0 ||
+		    operations.setgid(operations.context, user.Gid()) != 0 ||
+		    operations.setuid(operations.context, user.Uid()) != 0) {
 			return false;
 		}
 		// The saved IDs too: a process that could set only its effective UID would keep a saved
@@ -53,9 +53,9 @@ namespace howdy::native::cli_internal {
 		GroupIds group_ids;
 		return operations.get_user_ids(operations.context, &user_ids) == 0 &&
 		       operations.get_group_ids(operations.context, &group_ids) == 0 &&
-		       user_ids.real == user.uid && user_ids.effective == user.uid &&
-		       user_ids.saved == user.uid && group_ids.real == user.gid &&
-		       group_ids.effective == user.gid && group_ids.saved == user.gid;
+		       user_ids.real == user.Uid() && user_ids.effective == user.Uid() &&
+		       user_ids.saved == user.Uid() && group_ids.real == user.Gid() &&
+		       group_ids.effective == user.Gid() && group_ids.saved == user.Gid();
 	}
 
 }  // namespace howdy::native::cli_internal

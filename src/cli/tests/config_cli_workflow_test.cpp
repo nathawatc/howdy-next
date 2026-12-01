@@ -3,6 +3,7 @@
 #include "cli_test/config_cli_test_support.hpp"
 #include "config/config_limits.hpp"
 #include "support/invoking_user.hpp"
+#include "support_testing/forge_capability.hpp"
 #include "test_support.hpp"
 
 #include <array>
@@ -45,22 +46,21 @@ namespace howdy::test::config_cli {
 			std::string                           edited_content{kEditedContent};
 			howdy::native::InvokingIdentityResult invoking_identity = {
 			    .status = howdy::native::InvokingIdentityStatus::kResolved,
-			    .user =
-			        howdy::native::InvokingUser{
-			            .uid  = geteuid(),
-			            .gid  = getegid(),
-			            .name = "alice",
-			        },
+			    .user   = howdy::native::support_testing::InvokingUserTestAccess::ForgeForTest({
+			        .uid  = geteuid(),
+			        .gid  = getegid(),
+			        .name = "alice",
+			    }),
 			};
-			EditorRunResult                            editor_result = EditorRunResult::kSucceeded;
-			int                                        editor_ready_calls       = 0;
-			int                                        editor_calls             = 0;
-			bool                                       delete_temp_in_editor    = false;
-			bool                                       throw_from_select_editor = false;
-			fs::path                                   recorded_temp_path;
-			std::string                                recorded_editor;
-			std::optional<howdy::native::InvokingUser> recorded_user;
-			std::function<void(const fs::path &)>      on_editor;
+			EditorRunResult                       editor_result      = EditorRunResult::kSucceeded;
+			int                                   editor_ready_calls = 0;
+			int                                   editor_calls       = 0;
+			bool                                  delete_temp_in_editor    = false;
+			bool                                  throw_from_select_editor = false;
+			fs::path                              recorded_temp_path;
+			std::string                           recorded_editor;
+			std::string                           recorded_user;
+			std::function<void(const fs::path &)> on_editor;
 		};
 
 		class TestDirectoryFixture {
@@ -98,8 +98,8 @@ namespace howdy::test::config_cli {
 		};
 
 		auto ResolveInvokingIdentity(void *raw) -> howdy::native::InvokingIdentityResult {
-			auto const &context = *static_cast<TestContext *>(raw);
-			return context.invoking_identity;
+			auto &context = *static_cast<TestContext *>(raw);
+			return std::move(context.invoking_identity);
 		}
 
 		auto SelectEditorPreference(void *raw) -> std::string {
@@ -115,7 +115,7 @@ namespace howdy::test::config_cli {
 			auto &context              = *static_cast<TestContext *>(raw);
 			context.recorded_editor    = editor;
 			context.recorded_temp_path = temp_path;
-			context.recorded_user      = user;
+			context.recorded_user      = user ? user->Name() : std::string{};
 			++context.editor_calls;
 
 			if (context.on_editor) {
@@ -734,9 +734,7 @@ namespace howdy::test::config_cli {
 				ok &= Expect(context.editor_calls == 1, "editor invoked once");
 				ok &=
 				    Expect(context.recorded_editor == "nano", "editor preference passed to runner");
-				ok &= Expect(context.recorded_user.has_value() &&
-				                 context.recorded_user->name == "alice",
-				             "invoking user passed to runner");
+				ok &= Expect(context.recorded_user == "alice", "invoking user passed to runner");
 			}
 			return ok;
 		}

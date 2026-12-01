@@ -2,19 +2,25 @@
 #
 # howdy_add_module(<name> KIND <pure|domain|os_boundary|interface> TIER <1|2>
 #                  [TARGET <target>] [SOURCES <file>...] [PUBLIC_DEPS <dep>...]
-#                  [PRIVATE_DEPS <dep>...] [TIER2_PATHS <path>...])
+#                  [PRIVATE_DEPS <dep>...] [TIER2_PATHS <path>...] [PIC])
 #   Creates the module's target (howdy_<name> unless TARGET is given) from src/<name>: a STATIC
 #   library when SOURCES are given, else INTERFACE. include/ is the PUBLIC include directory and
 #   src/ the PRIVATE one, so a module sees another only by linking it. KIND and TIER are checked by
 #   howdy_finalize_modules() and recorded in module_graph.json; TIER2_PATHS lists files inside a
-#   Tier 1 module that review as Tier 2.
+#   Tier 1 module that review as Tier 2. PIC builds position-independent code, required of every
+#   static library pam_howdy links.
+#
+# howdy_add_module_testing(<name> [SOURCES <file>...] [PUBLIC_DEPS <dep>...])
+#   Creates howdy_<name>_testing from src/<name>/testing: the module's cross-module test seam.
+#   testing/include/ is PUBLIC; its sources also see the module's private src/, because a seam
+#   reaches what production code cannot. Only test targets may link it (INV-TEST-001).
 #
 # Targets that still use the transitional include roots (howdy_configure_native_target) are marked
 # HOWDY_LEGACY_TARGET until their module is converted.
 
 function(howdy_add_module name)
   cmake_parse_arguments(
-    PARSE_ARGV 1 arg "" "KIND;TIER;TARGET" "SOURCES;PUBLIC_DEPS;PRIVATE_DEPS;TIER2_PATHS"
+    PARSE_ARGV 1 arg "PIC" "KIND;TIER;TARGET" "SOURCES;PUBLIC_DEPS;PRIVATE_DEPS;TIER2_PATHS"
   )
   if(arg_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "howdy_add_module(${name}): unexpected arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -47,6 +53,9 @@ function(howdy_add_module name)
     if(arg_PRIVATE_DEPS)
       target_link_libraries(${target} PRIVATE ${arg_PRIVATE_DEPS})
     endif()
+    if(arg_PIC)
+      set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    endif()
   else()
     if(arg_PRIVATE_DEPS)
       message(FATAL_ERROR "howdy_add_module(${name}): an INTERFACE module has no PRIVATE_DEPS")
@@ -66,6 +75,32 @@ function(howdy_add_module name)
   )
   set_property(GLOBAL APPEND PROPERTY HOWDY_MODULES "${name}")
   set_property(GLOBAL PROPERTY "HOWDY_MODULE_TARGET_${name}" "${target}")
+endfunction()
+
+function(howdy_add_module_testing name)
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;PUBLIC_DEPS")
+  if(arg_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "howdy_add_module_testing(${name}): unexpected arguments "
+                        "${arg_UNPARSED_ARGUMENTS}")
+  endif()
+  get_property(module_target GLOBAL PROPERTY "HOWDY_MODULE_TARGET_${name}")
+  if(NOT module_target)
+    message(FATAL_ERROR "howdy_add_module_testing(${name}): call howdy_add_module(${name}) first")
+  endif()
+  set(target "howdy_${name}_testing")
+  set(module_dir "${PROJECT_SOURCE_DIR}/src/${name}")
+  if(arg_SOURCES)
+    add_library(${target} STATIC ${arg_SOURCES})
+    howdy_configure_common_target(${target})
+    target_include_directories(
+      ${target} PUBLIC "${module_dir}/testing/include" PRIVATE "${module_dir}/src"
+    )
+    target_link_libraries(${target} PUBLIC ${module_target} ${arg_PUBLIC_DEPS})
+  else()
+    add_library(${target} INTERFACE)
+    target_include_directories(${target} INTERFACE "${module_dir}/testing/include")
+    target_link_libraries(${target} INTERFACE ${module_target} ${arg_PUBLIC_DEPS})
+  endif()
 endfunction()
 
 # Prints one configure finding in the actionable format and remembers that one occurred.
@@ -157,6 +192,12 @@ function(howdy_finalize_modules)
   foreach(module IN LISTS modules)
     get_property(target GLOBAL PROPERTY "HOWDY_MODULE_TARGET_${module}")
     get_target_property(kind ${target} HOWDY_MODULE_KIND)
+    howdy_check_forbidden_closure(
+      ${target} RULE TESTING-LINK
+      INVARIANT "INV-TEST-001: production targets never link a *_testing seam"
+      FIX "link the *_testing target only from tests" DOCS "docs/INVARIANTS.md (INV-TEST-001)"
+      FORBIDDEN_REGEX "_testing$"
+    )
     # (b) No module reaches itself through other modules.
     foreach(dependency IN LISTS deps_${module})
       get_property(dependency_target GLOBAL PROPERTY "HOWDY_MODULE_TARGET_${dependency}")

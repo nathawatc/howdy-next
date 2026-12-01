@@ -18,13 +18,13 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 
 - `howdy` is the sole installed user-facing CLI; install privileged helpers (`howdy-compare`, setuid
   `howdy-auth-helper`) under `<libexecdir>/howdy`.
-- Keep shared face/capture policy under `include/support/` so config, storage, compare, and CLI
-  never depend on vision for shared contracts.
+- Keep shared face and lexical capture policy in `base/` so config, storage, compare, and CLI
+  can link it without linking vision.
 - Reuse `support/fd_io.hpp`, `support/atomic_files.hpp`, and `support/file_security.hpp` for bounded
   I/O, staged files, and secure paths.
 - Pass paths unnormalized into `file_security.hpp` public entry points (`*DirectoryTree`,
   `*FileParent`, `*WithDirectory`) so the boundary rejects relative, NUL, and `..` paths. Inside
-  `support/file_security.hpp` and `support/file_security/`, parse and normalize the target and
+  `support/src/file_security/`, parse and normalize the target and
   `ValidationRoot` once in one boundary parser into a validated target type; internal helpers
   consume that validated target instead of raw `std::filesystem::path` and never repeat
   `lexically_normal()`, `parent_path()`, or target-gate checks.
@@ -41,8 +41,8 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 - Cross-process wire formats live in `include/protocol/` (`runtime_descriptor_message.hpp`,
   `compare_descriptors.hpp`, `compare_verdict.hpp`); use their shared constants/codec and reject any
   deviation.
-- `src/CMakeLists.txt` (transitional: today's library targets, until each module gets its own
-  `howdy_add_module()`), `bin/*/CMakeLists.txt`, `tools/*/CMakeLists.txt`, and
+- `src/<module>/CMakeLists.txt` for converted modules, `src/CMakeLists.txt` for legacy targets,
+  `bin/*/CMakeLists.txt`, `tools/*/CMakeLists.txt`, and
   `src/<module>/tests/CMakeLists.txt` own target membership: keep each translation unit in one
   intended target. The exceptions rebuild units in another configuration: fuzzers, for coverage,
   and `howdy_compare_sandbox_unsupported_arch_test`. `HOWDY_LEGACY_INCLUDE_DIRS` (root

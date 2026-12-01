@@ -1,3 +1,4 @@
+#include "passwd_lookup/internal.hpp"
 #include "support/passwd_lookup.hpp"
 #include "test_support.hpp"
 

@@ -39,6 +39,7 @@
 #include <sys/stat.h>
 #include <sys/syslog.h>
 #include <sys/sysmacros.h>
+#include <sys/types.h>
 
 namespace {
 

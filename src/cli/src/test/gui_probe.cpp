@@ -67,17 +67,17 @@ namespace {
 	auto SwitchToUser(const GuiProbeOperations &operations, const howdy::native::InvokingUser &user)
 	    -> std::optional<std::string> {
 		// seteuid must come last: initgroups/setegid need the root effective UID.
-		if (operations.initgroups(operations.context, user.name.c_str(), user.gid) != 0) {
+		if (operations.initgroups(operations.context, user.Name().c_str(), user.Gid()) != 0) {
 			return ErrnoMessage("Loading invoking user groups for GUI probe");
 		}
-		if (operations.setegid(operations.context, user.gid) != 0) {
+		if (operations.setegid(operations.context, user.Gid()) != 0) {
 			return ErrnoMessage("Switching to invoking user GID for GUI probe");
 		}
-		if (operations.seteuid(operations.context, user.uid) != 0) {
+		if (operations.seteuid(operations.context, user.Uid()) != 0) {
 			return ErrnoMessage("Switching to invoking user UID for GUI probe");
 		}
-		if (operations.geteuid(operations.context) != user.uid ||
-		    operations.getegid(operations.context) != user.gid) {
+		if (operations.geteuid(operations.context) != user.Uid() ||
+		    operations.getegid(operations.context) != user.Gid()) {
 			return "Invoking user credentials did not verify for GUI probe";
 		}
 		return std::nullopt;

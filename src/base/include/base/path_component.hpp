@@ -23,6 +23,10 @@ namespace howdy::native {
 			return text_;
 		}
 
+		[[nodiscard]] auto CStr() const noexcept -> const char * {
+			return text_.c_str();
+		}
+
 	private:
 		explicit PathComponent(std::string text)
 		    : text_(std::move(text)) {}

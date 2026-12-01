@@ -32,6 +32,7 @@ add_library(
  src/runtime/session_probe.cpp
 )
 howdy_configure_pam_target(pam_runtime)
+target_link_libraries(pam_runtime PRIVATE howdy_support)
 if(HOWDY_HAVE_PIDFD_SPAWN)
   # Public, so tests that check the pidfd_spawn path see the same choice.
   target_compile_definitions(pam_runtime PUBLIC HOWDY_HAVE_PIDFD_SPAWN=1)
@@ -57,6 +58,7 @@ add_library(
  src/prompt/workaround.cpp
 )
 howdy_configure_pam_target(pam_prompt_core)
+target_link_libraries(pam_prompt_core PRIVATE howdy_support)
 target_link_libraries(pam_prompt_core PUBLIC PAM::PAM PRIVATE Threads::Threads)
 
 add_library(
@@ -79,6 +81,7 @@ add_library(
  src/prompt/native_prompt_input.cpp
 )
 howdy_configure_pam_target(pam_prompt)
+target_link_libraries(pam_prompt PRIVATE howdy_support)
 target_link_libraries(
  pam_prompt
  PUBLIC PAM::PAM

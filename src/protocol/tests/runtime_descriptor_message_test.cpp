@@ -20,6 +20,7 @@
 
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/types.h>
 #include <sys/uio.h>  // IWYU pragma: keep
 #include <sys/wait.h>
 

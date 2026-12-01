@@ -1,7 +1,5 @@
 #pragma once
 
-#include <unistd.h>
-
 namespace howdy::native {
 
 	class ScopedFd {
@@ -36,18 +34,10 @@ namespace howdy::native {
 			return fd_ >= 0;
 		}
 
-		[[nodiscard]] auto Close() noexcept -> bool {
-			if (fd_ < 0) {
-				return true;
-			}
-			const int fd = Release();
-			return ::close(fd) == 0;
-		}
+		[[nodiscard]] auto Close() noexcept -> bool;
 
 		auto Reset(int fd = -1) noexcept -> void {
-			if (fd_ >= 0) {
-				(void)::close(fd_);
-			}
+			(void)Close();
 			fd_ = fd;
 		}
 

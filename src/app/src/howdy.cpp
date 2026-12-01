@@ -64,7 +64,7 @@ namespace {
 						       "use --user\n";
 						return false;
 					}
-					invocation.resolved_user = identity.user->name;
+					invocation.resolved_user = identity.user->Name();
 					break;
 				case howdy::native::InvokingIdentityStatus::kInvalid:
 					std::cout

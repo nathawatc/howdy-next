@@ -67,7 +67,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | INV-CMT-001 | Deferred-work markers do not land in production or build code | repository | 1 | `native-howdy-module-boundaries` | enforced |
 | INV-CMT-002 | Workaround and limitation comments carry a registered tag, and every tag in code is registered | repository | 1 | `native-howdy-module-boundaries`, `native-howdy-invariant-registry` | enforced |
 | INV-REG-001 | This registry is consistent with the tests, checks, and modules it cites | repository | 2 | `native-howdy-invariant-registry` | enforced |
-| INV-TEST-001 | Installed binaries never link a `*_testing` seam | repository | 2 | `configure:howdy_check_forbidden_closure`, `pam-module-needed-libraries` | enforced |
+| INV-TEST-001 | Installed binaries and converted production modules never link a `*_testing` seam | repository | 2 | `configure:howdy_check_forbidden_closure`, `pam-module-needed-libraries` | enforced |
 | INV-MOD-001 | A module's `include/` holds only its public interface (no `internal.hpp` or test seams), and modules reach each other only through include directories; `native-howdy-module-boundaries` reports violations (PUB-INTERNAL, INC-RELATIVE) until the module restructure makes them enforceable | repository | 2 | `native-howdy-module-boundaries` | judgement |
 | INV-MOD-002 | Each `src/` folder is one module target made by `howdy_add_module` (or a marked legacy target until its module converts), and the module graph is acyclic | repository | 2 | `configure:howdy_finalize_modules`, `native-howdy-module-rules` | enforced |
 | INV-MOD-003 | Pure and interface modules (base, command_catalog, pam_catalog, version, install_paths) link only pure and interface modules, never a legacy or OS-facing target | repository | 2 | `configure:howdy_finalize_modules`, `native-howdy-module-rules` | enforced |
@@ -91,7 +91,11 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | INV-MODEL-001 | Model readiness and integrity are checked before inference or authentication | model_assets | 2 | `native-model-file`, `native-model-provenance` | enforced |
 | INV-SUP-001 | Path security parses and normalizes once at the `file_security` boundary; every entry point rejects the shared malformed-path matrix | support | 2 | `native-file-security` | enforced |
 | INV-CAP-001 | A capture device setting is parsed once for spelling (`CaptureDevicePathSyntax`: none, `/dev/video*`, one `/dev/v4l/by-{path,id}` entry, no NUL, no normalization) and verified once against the filesystem (`VerifyCaptureDevice`); config_schema and docs see only the syntax | base | 1 | `native-capture-device-path-syntax`, `native-capture-device-path`, `native-config-reader` | enforced |
-| INV-SUP-002 | Staged files commit through fsync and atomic rename; a failed post-rename sync is reported as possibly committed | support | 2 | `native-atomic-files`, `native-atomic-files-fallback` | enforced |
+| INV-SUP-002 | Staged files commit through fsync and atomic rename; a failed post-rename sync is reported as possibly committed | support | 2 | `native-atomic-files`, `native-atomic-files-fallback`, `native-howdy-state-diagrams` | enforced |
+| INV-SUP-003 | Each operation in support's syscall table has a fault case. Atomic commit tests reach all declared transitions and check the resulting file contents and cleanup | support | 2 | `native-howdy-fault-matrix` | enforced |
+| INV-SUP-004 | A validated directory pins the walked directory. Files and locks are checked through their descriptors, and staged installs use directory-relative operations | support | 2 | `native-support-secure-open` | enforced |
+| INV-SUP-005 | Privilege proofs require non-root real, effective, and saved IDs with no retained permitted capabilities. A failed effective-identity restoration prevents further work | support | 2 | `native-support-identity` | enforced |
+| INV-CAP-TOCTOU | OpenCV opens a verified capture device by path, so a device entry can change after verification | support | 2 | `native-capture-device-path` | judgement |
 | INV-CFG-001 | Config reads and writes check ownership and mode, and fail closed on any violation | config | 2 | `native-config-utils`, `native-runtime-config-load` | enforced |
 | INV-CFG-002 | Every config reader (runtime loader, CLI editor, the helper's and root PAM's descriptor opener) opens through `OpenSecureConfigForRead`: O_NOFOLLOW open, checks through the descriptor, bounded reopen after a replace; its test hook is reachable only by linking `howdy_config_file_testing` | config_file | 2 | `native-config-entry-points`, `native-auth-helper`, `native-runtime-config-load` | enforced |
 | INV-STO-001 | Model store transactions keep lock ordering and staged-file semantics, and report an uncertain commit as such | storage | 2 | `native-user-models` | enforced |
@@ -116,5 +120,13 @@ reviewed through their artifacts (goldens, state, fault matrices).
 
 ## Capabilities
 
-Capability types (validated descriptors and privilege proofs with private constructors) are listed
-here as later phases add them: type, owner, factory, and the APIs that must accept it.
+| Type | Owner | Factory | Capability consumer |
+| --- | --- | --- | --- |
+| `ValidatedDirFd` | support | `OpenValidatedDirectory` | Directory-relative open, lock, and staging operations |
+| `ValidatedFileFd<Access>` | support | `OpenValidatedFile`, `AdoptValidatedFile` | Secure file and descriptor consumers |
+| `ValidatedLock` | support | `AcquireValidatedLock` | Writers hold the lock while updating its namespace |
+| `ValidatedStagedFile` | support | `StageFile` | `Commit` consumes the pending stage and reports durability |
+| `InvokingUser` | support | `ResolveInvokingIdentity` | Effective identity and permanent credential drops |
+| `ScopedEffectiveIdentity` | support | `AssumeEffectiveIdentity` | Probes with temporary effective credentials |
+| `PermanentlyDroppedPrivileges` | support | `DropPrivilegesPermanently` | `RunChildAsUser` |
+| `VerifiedCaptureDevice` | support | `VerifyCaptureDevice` | Capture paths checked before opening a camera |

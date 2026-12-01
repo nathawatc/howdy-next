@@ -16,6 +16,7 @@
 #include <string>
 
 #include <fcntl.h>
+#include <termios.h>
 #include <unistd.h>
 
 #include <sys/eventfd.h>

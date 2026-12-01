@@ -1,4 +1,5 @@
 #include "cli/privilege_drop.hpp"
+#include "support_testing/forge_capability.hpp"
 #include "test_support.hpp"
 
 #include <cerrno>
@@ -107,8 +108,10 @@ namespace {
 	}
 
 	auto Run(const PrivilegeDropOperations &operations) -> bool {
-		return DropPrivilegesPermanently({.uid = kUserUid, .gid = kUserGid, .name = "user"},
-		                                 operations);
+		return DropPrivilegesPermanently(
+		    howdy::native::support_testing::InvokingUserTestAccess::ForgeForTest(
+		        {.uid = kUserUid, .gid = kUserGid, .name = "user"}),
+		    operations);
 	}
 
 	auto DropTakesOnUserIdentity() -> bool {

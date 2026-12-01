@@ -1,5 +1,6 @@
 #include "support/invoking_user.hpp"
 #include "support/invoking_user_env.hpp"
+#include "support_testing/forge_capability.hpp"
 #include "test_support.hpp"
 
 #include <array>
@@ -96,11 +97,12 @@ namespace {
 
 	auto ExpectResolved(const howdy::native::InvokingIdentityResult &result,
 	                    const PasswdFixture &fixture, std::string_view description) -> bool {
-		return Expect(result.status == howdy::native::InvokingIdentityStatus::kResolved &&
-		                  result.user.has_value() && result.user->uid == fixture.uid &&
-		                  result.user->gid == fixture.gid && result.user->name == fixture.name &&
-		                  result.user->home == fixture.home && result.user->shell == fixture.shell,
-		              description);
+		return Expect(
+		    result.status == howdy::native::InvokingIdentityStatus::kResolved &&
+		        result.user.has_value() && result.user->Uid() == fixture.uid &&
+		        result.user->Gid() == fixture.gid && result.user->Name() == fixture.name &&
+		        result.user->Home() == fixture.home && result.user->Shell() == fixture.shell,
+		    description);
 	}
 
 	auto RunInvokingIdentityTests() -> bool {
@@ -272,11 +274,13 @@ auto main() -> int {
 	const howdy::test::ScopedEnvironmentVariable logname_var("LOGNAME", "stale-user");
 	const howdy::test::ScopedEnvironmentVariable shell_var("SHELL", "/stale/shell");
 
-	howdy::native::InvokingUser user{};
-	user.uid   = static_cast<uid_t>(-1);
-	user.name  = "reset-user";
-	user.home  = "/path/that/does/not/exist";
-	user.shell = "/bin/reset-shell";
+	using howdy::native::support_testing::InvokingUserTestAccess;
+	const auto user = InvokingUserTestAccess::ForgeForTest({
+	    .uid   = static_cast<uid_t>(-1),
+	    .name  = "reset-user",
+	    .home  = "/path/that/does/not/exist",
+	    .shell = "/bin/reset-shell",
+	});
 
 	howdy::native::ResetInvokingUserGuiEnvironment(user);
 
@@ -295,13 +299,12 @@ auto main() -> int {
 		const char *value = std::getenv(name);
 		return value != nullptr && value == expected;
 	};
-	ok &= Expect(env_is("HOME", user.home), "HOME comes from the invoking user");
-	ok &= Expect(env_is("USER", user.name) && env_is("LOGNAME", user.name),
+	ok &= Expect(env_is("HOME", user.Home()), "HOME comes from the invoking user");
+	ok &= Expect(env_is("USER", user.Name()) && env_is("LOGNAME", user.Name()),
 	             "USER and LOGNAME come from the invoking user");
-	ok &= Expect(env_is("SHELL", user.shell), "SHELL comes from the invoking user");
+	ok &= Expect(env_is("SHELL", user.Shell()), "SHELL comes from the invoking user");
 
-	user.name.clear();
-	howdy::native::ResetInvokingUserEnvironment(user);
+	howdy::native::ResetInvokingUserEnvironment(InvokingUserTestAccess::ForgeForTest({}));
 	ok &= Expect(std::getenv("USER") == nullptr && std::getenv("LOGNAME") == nullptr,
 	             "empty invoking user name unsets USER and LOGNAME");
 

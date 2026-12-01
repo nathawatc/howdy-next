@@ -4,6 +4,7 @@
 #include "command_catalog/command_invocation.hpp"
 #include "command_catalog/command_mains.hpp"
 #include "support/invoking_user.hpp"
+#include "support_testing/forge_capability.hpp"
 #include "test_support.hpp"
 
 #include <array>
@@ -38,7 +39,8 @@ namespace howdy::test::dispatch {
 			}
 			return {
 			    .status = howdy::native::InvokingIdentityStatus::kResolved,
-			    .user   = howdy::native::InvokingUser{.name = context.resolved_user},
+			    .user   = howdy::native::support_testing::InvokingUserTestAccess::ForgeForTest(
+			        {.name = context.resolved_user}),
 			};
 		}
 

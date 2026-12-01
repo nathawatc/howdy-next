@@ -440,6 +440,7 @@ endfunction()
 function(howdy_configure_native_test_target target)
   howdy_configure_native_target(${target})
   target_include_directories(${target} PRIVATE ${HOWDY_LEGACY_TEST_INCLUDE_DIRS})
+  target_link_libraries(${target} PRIVATE howdy_support)
 endfunction()
 
 function(howdy_configure_pam_test_target target)

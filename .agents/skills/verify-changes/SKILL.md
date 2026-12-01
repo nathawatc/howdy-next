@@ -46,7 +46,8 @@ Iterate with focused builds and tests, then finish with the single entrypoint,
 
    It prints `PASS|FAIL|SKIP <gate> <seconds>s` per gate (G1 debug, G2 release with
    `-Werror`, G3 non-unity, G4 incremental clang-tidy against `main`, G5 ASan/UBSan, G6 fuzzers
-   for changed code, G7 goldens, G8 repository rules, G9 invariant registry, G12 test inventory),
+   for changed code, G7 goldens, G8 repository rules, G9 invariant registry and support fault matrix,
+   G12 test inventory),
    then `TIER=<n> RESULT=<PASS|FAIL> REPORT=build/verify/report.md`. A failing gate prints the start
    of its log; the full log is `build/verify/<gate>.log`. Paste the report into the pull request.
    A `REQUIRED G10` or `REQUIRED G11` line means the change also needs the privileged e2e suite
