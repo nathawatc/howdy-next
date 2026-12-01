@@ -1,9 +1,11 @@
 #include "base/bit_flags.hpp"
 #include "base/error_message.hpp"
+#include "base/state_trace.hpp"
 #include "config/config_utils.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_reader/internal.hpp"
 #include "config_schema/config_limits.hpp"
+#include "config_utils/config_write_states.hpp"
 #include "config_validation/internal.hpp"
 #include "internal.hpp"
 #include "support/atomic_files.hpp"
@@ -37,6 +39,11 @@ namespace howdy::native::config_utils_internal {
 		    "Config lock file was removed or replaced while waiting for it; retry";
 
 	}  // namespace
+
+	auto ConfigWriteTraceSink() noexcept -> StateTraceSink & {
+		static constinit thread_local StateTraceSink sink;
+		return sink;
+	}
 
 	auto AcquireConfigLock(const std::filesystem::path &config_path)
 	    -> std::expected<ScopedFileLock, std::string> {
@@ -128,12 +135,26 @@ namespace howdy::native::config_utils_internal {
 		                                StagedFileMetadataPolicy::kPreserveExisting,
 		                                StagedFileParentPolicy::kRequireExisting);
 		if (!staged.has_value()) {
+			TraceConfigWrite<kReadyToStage, kRefused>();
 			return std::nullopt;
 		}
+		TraceConfigWrite<kReadyToStage, kStaged>();
 		if (!WriteAllToFd(staged->Fd().Get(), content)) {
+			staged->Cleanup();
+			TraceConfigWrite<kStaged, kAborted>();
 			return AtomicFileCommitResult::kNotCommitted;
 		}
-		return InstallStagedFile(*staged, config_path, sync_parent);
+
+		TraceConfigWrite<kStaged, kWritten>();
+		const auto result = InstallStagedFile(*staged, config_path, sync_parent);
+		if (AtomicFileCommitIsDurable(result)) {
+			TraceConfigWrite<kWritten, kDurable>();
+		} else if (AtomicFileMayHaveCommitted(result)) {
+			TraceConfigWrite<kWritten, kDurabilityUncertain>();
+		} else {
+			TraceConfigWrite<kWritten, kAborted>();
+		}
+		return result;
 	}
 
 }  // namespace howdy::native::config_utils_internal

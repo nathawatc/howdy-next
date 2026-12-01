@@ -1,4 +1,4 @@
-#include "auth_helper/runtime_descriptors.hpp"
+#include "runtime_descriptors/runtime_descriptors.hpp"
 
 #include "base/error_message.hpp"
 #include "config_file/secure_config_open.hpp"
@@ -9,7 +9,7 @@
 #include <string>
 #include <utility>
 
-namespace howdy::native::auth_helper {
+namespace howdy::native::runtime_descriptors {
 
 	namespace {
 
@@ -74,4 +74,4 @@ namespace howdy::native::auth_helper {
 		return opened;
 	}
 
-}  // namespace howdy::native::auth_helper
+}  // namespace howdy::native::runtime_descriptors

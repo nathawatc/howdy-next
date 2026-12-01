@@ -4,54 +4,9 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 # Converted modules, leaves first; each folder is one howdy_add_module() target.
 foreach(module IN ITEMS base version install_paths command_catalog pam_catalog support
                         protocol runtime_paths config_schema model_assets config_file
-                        storage_readiness)
+                        storage_readiness config runtime_descriptors config_defaults)
   add_subdirectory(${module})
 endforeach()
-
-add_library(
- howdy_config
- STATIC
- config/src/config_reader.cpp
- config/src/config_reader/internal.hpp
- config/src/config_utils.cpp
- config/src/config_utils/internal.hpp
- config/src/config_utils/file_ops.cpp
- config/src/config_utils/key_file.cpp
- config/src/config_validation.cpp
- config/src/config_validation/internal.hpp
-)
-howdy_configure_native_target(howdy_config)
-target_link_libraries(howdy_config PRIVATE howdy_support)
-target_link_libraries(
- howdy_config
- PUBLIC howdy_config_file
- PRIVATE
-  howdy_config_schema
-  PkgConfig::INIREADER
-)
-
-
-add_library(
- howdy_runtime_config_loader STATIC
- config/src/runtime_config_loader.cpp
- config/src/runtime_config_loader/internal.hpp
-)
-howdy_configure_native_target(howdy_runtime_config_loader)
-target_link_libraries(howdy_runtime_config_loader PRIVATE howdy_support)
-target_link_libraries(
- howdy_runtime_config_loader
- PUBLIC howdy_config_schema
- PRIVATE howdy_config howdy_config_file PkgConfig::INIREADER
-)
-
-# The default config path (runtime_paths: environment override, else the install path). Never in
-# PAM's closure, and its header refuses to compile under pam_explicit_config_path (INV-PAM-CFG-001).
-add_library(howdy_config_defaults STATIC config_defaults/src/runtime_config_defaults.cpp)
-howdy_configure_native_target(howdy_config_defaults)
-target_link_libraries(howdy_config_defaults PRIVATE howdy_support)
-target_link_libraries(
-  howdy_config_defaults PUBLIC howdy_runtime_config_loader PRIVATE howdy_runtime_paths
-)
 
 add_library(
  howdy_vision_core
@@ -189,7 +144,7 @@ target_link_libraries(howdy_compare_entrypoint PRIVATE howdy_support)
 target_link_libraries(
  howdy_compare_entrypoint
  PRIVATE
-  howdy_runtime_config_loader
+  howdy_config
   howdy_compare_args
   howdy_compare_processing
   howdy_compare_privileges
@@ -201,17 +156,6 @@ target_link_libraries(
   howdy_compare_logic
 )
 
-
-# Opens the runtime config and model descriptors; used by the helper's open and by a root PAM
-# module in-process.
-add_library(howdy_runtime_descriptors STATIC auth_helper/src/runtime_descriptors.cpp)
-howdy_configure_native_target(howdy_runtime_descriptors)
-target_link_libraries(howdy_runtime_descriptors PRIVATE howdy_support)
-target_link_libraries(
- howdy_runtime_descriptors
- PUBLIC howdy_protocol howdy_storage_readiness
- PRIVATE howdy_config_file
-)
 
 add_library(howdy_auth_helper_core STATIC auth_helper/src/command.cpp)
 howdy_configure_native_target(howdy_auth_helper_core)
@@ -277,7 +221,6 @@ target_link_libraries(
   PkgConfig::LIBCURL
   howdy_opencv
   howdy_config
-  howdy_runtime_config_loader
   howdy_config_defaults
   howdy_face_model
   howdy_user_models
@@ -296,22 +239,11 @@ if(BUILD_TESTING)
     add_test(NAME ${test_name} COMMAND ${target})
   endfunction()
 
-  # Compile the code under test in, so libFuzzer's coverage instrumentation reaches it. The library
-  # and the replay test own these sources, so clang-tidy reads them there (INV-TIDY-001).
-  function(howdy_add_native_fuzzer target)
-    add_executable(${target} ${ARGN})
-    howdy_configure_native_test_target(${target})
-    target_compile_options(${target} PRIVATE "${HOWDY_FUZZER_SANITIZER_FLAGS}")
-    target_link_options(${target} PRIVATE "${HOWDY_FUZZER_SANITIZER_FLAGS}")
-    set_target_properties(
-      ${target} PROPERTIES HOWDY_SKIP_COMPILE_COMMANDS ON
-                           RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/fuzzers"
-    )
-  endfunction()
-
-  foreach(module IN ITEMS base command_catalog config_file app auth_helper compare config
-                          storage vision cli protocol runtime_paths config_schema model_assets
-                          support storage_readiness)
+  set(native_test_modules
+      base command_catalog config_file app auth_helper compare config
+      storage vision cli protocol runtime_paths config_schema model_assets support
+      storage_readiness)
+  foreach(module IN LISTS native_test_modules)
     add_subdirectory(${module}/tests)
   endforeach()
 endif()

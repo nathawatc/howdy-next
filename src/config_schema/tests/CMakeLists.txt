@@ -12,7 +12,6 @@ howdy_add_native_test(
 )
 target_link_libraries(howdy_config_template_test PRIVATE howdy_config_schema
                       howdy_config PkgConfig::INIREADER)
-
 howdy_add_native_test(
  howdy_runtime_config_defaults_test
  native-runtime-config-defaults

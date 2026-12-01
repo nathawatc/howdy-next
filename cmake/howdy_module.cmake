@@ -15,6 +15,10 @@
 #   testing/include/ is PUBLIC; its sources also see the module's private src/, because a seam
 #   reaches what production code cannot. Only test targets may link it (INV-TEST-001).
 #
+# howdy_add_module_fuzzer(<module> <target> SOURCES <file>... [DEPS <dep>...])
+#   Builds the entry and production units together for coverage, separate from the module archive.
+#   The replay test and module cover ordinary linting (INV-TIDY-001).
+#
 # Targets that still use the transitional include roots (howdy_configure_native_target) are marked
 # HOWDY_LEGACY_TARGET until their module is converted.
 
@@ -101,6 +105,28 @@ function(howdy_add_module_testing name)
     target_include_directories(${target} INTERFACE "${module_dir}/testing/include")
     target_link_libraries(${target} INTERFACE ${module_target} ${arg_PUBLIC_DEPS})
   endif()
+endfunction()
+
+function(howdy_add_module_fuzzer name target)
+  cmake_parse_arguments(PARSE_ARGV 2 arg "" "" "SOURCES;DEPS")
+  get_property(module_target GLOBAL PROPERTY "HOWDY_MODULE_TARGET_${name}")
+  if(NOT module_target OR NOT arg_SOURCES OR arg_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "howdy_add_module_fuzzer(${name} ${target}): expected a module and sources")
+  endif()
+  set(module_dir "${PROJECT_SOURCE_DIR}/src/${name}")
+  add_executable(${target} ${arg_SOURCES})
+  howdy_configure_common_target(${target})
+  target_include_directories(
+    ${target} PRIVATE "${module_dir}/include" "${module_dir}/src"
+                      "${module_dir}/tests/include" "${PROJECT_SOURCE_DIR}/tests/include"
+  )
+  target_link_libraries(${target} PRIVATE ${arg_DEPS})
+  target_compile_options(${target} PRIVATE "${HOWDY_FUZZER_SANITIZER_FLAGS}")
+  target_link_options(${target} PRIVATE "${HOWDY_FUZZER_SANITIZER_FLAGS}")
+  set_target_properties(
+    ${target} PROPERTIES HOWDY_SKIP_COMPILE_COMMANDS ON
+                         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fuzzers"
+  )
 endfunction()
 
 # Prints one configure finding in the actionable format and remembers that one occurred.

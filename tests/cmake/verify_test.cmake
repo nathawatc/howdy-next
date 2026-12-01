@@ -24,6 +24,8 @@ set(tier_cases
   "2|src/storage/src/user_model_store/mutations.cpp"
   "2|src/config/src/config_utils/file_ops.cpp"
   "2|src/pam/src/runtime/child_process.cpp"
+  "2|src/runtime_descriptors/src/runtime_descriptors.cpp"
+  "2|src/config/CMakeLists.txt"
   "2|cmake/verify.cmake"
   "2|CMakeLists.txt"
   "2|src/CMakeLists.txt"
@@ -81,6 +83,14 @@ expect("${tier_output}" "TIER=2\n" "PRINT_TIER")
 expect("${tier_output}" "TIER2_PATH=src/pam/src/module/auth_flow.cpp\n" "PRINT_TIER")
 expect("${tier_output}" "REQUIRES=G10\n" "PRINT_TIER")
 expect("${tier_output}" "REQUIRES=G11\n" "PRINT_TIER")
+run_verify(descriptors_output descriptors_result -DPRINT_TIER=ON
+           "-DGRAPH=${HOWDY_TEST_ROOT}/missing-graph.json"
+           "-DPATHS=src/runtime_descriptors/src/runtime_descriptors.cpp")
+expect("${descriptors_output}" "TIER=2\n" "runtime descriptors without module graph")
+expect("${descriptors_output}" "REQUIRES=G10\n" "runtime descriptor gate")
+run_verify(module_build_output module_build_result -DPRINT_TIER=ON
+           "-DPATHS=src/config/CMakeLists.txt")
+expect("${module_build_output}" "REQUIRES=G11\n" "converted module build gate")
 run_verify(tier1_output tier1_result -DPRINT_TIER=ON "-DPATHS=src/cli/src/add.cpp")
 expect("${tier1_output}" "TIER=1\n" "PRINT_TIER Tier 1")
 string(FIND "${tier1_output}" "REQUIRES=" requires_position)

@@ -7,7 +7,7 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 - `config_schema` is the single source of truth for option metadata and packaged defaults; generate
   packaged `config.ini` through `howdy_config_generator` rather than hand-editing defaults.
 - Link consumers that only need typed values to `howdy_config_schema`, not
-  `howdy_runtime_config_loader`. Keep filesystem access, UID checks, INI parsing, and validation
+  `howdy_config`. Keep filesystem access, UID checks, INI parsing, and validation
   behind the loader and private `src/config/<component>/internal.hpp` headers; keep `INIReader` out
   of public headers.
 - Keep INI text editing (`config_utils/key_file.cpp`) separate from filesystem transaction policy
@@ -25,7 +25,7 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
   closed instead of running on defaults; a comments-only config stays valid. `howdy config` must
   still open a damaged config to repair it.
 - Match inih line rules when changing `key_file.cpp`; the differential fuzz
-  (`tests/config/config_key_file_fuzz*.cpp`) checks every update through `ConfigReader`. Match inih
+  (`tests/config_key_file_fuzz*.cpp`) checks every update through `ConfigReader`. Match inih
   continuation rules when replacing a value, and refuse the update when a continuation
   line looks like an assignment or section header instead of erasing it.
 - Refuse a value inih would not read back unchanged (surrounding whitespace, an inline comment)
@@ -36,3 +36,5 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 - `LoadRuntimeConfigFromFd` walks no path, requires an explicit owner UID, requires a read-only
   non-`O_PATH` regular file with `st_nlink == 1` (concurrent unlink/replace fails closed), and reads
   positionally without advancing the shared file offset.
+- The shared replacement transaction traces checks, staging, and terminal commit outcomes
+  (INV-CFG-WRITE-001). Drive fault cases through both replacement and scalar update.

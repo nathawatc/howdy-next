@@ -22,5 +22,5 @@ CMAKE-HATCH|CMakeLists.txt|"$<${howdy_cxx_compiler}:-Wno-missing-field-initializ
 
 # Targets that rebuild another target's sources stay out of compile_commands.json.
 CMAKE-HATCH|cmake/compile_commands.cmake|get_target_property(skip_mirror ${target} HOWDY_SKIP_COMPILE_COMMANDS)|INV-TIDY-001
-CMAKE-HATCH|src/CMakeLists.txt|${target} PROPERTIES HOWDY_SKIP_COMPILE_COMMANDS ON|INV-TIDY-001
+CMAKE-HATCH|cmake/howdy_module.cmake|${target} PROPERTIES HOWDY_SKIP_COMPILE_COMMANDS ON|INV-TIDY-001
 CMAKE-HATCH|src/compare/tests/CMakeLists.txt|PROPERTIES HOWDY_SKIP_COMPILE_COMMANDS ON|INV-TIDY-001

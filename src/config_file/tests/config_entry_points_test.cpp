@@ -1,8 +1,8 @@
-#include "auth_helper/runtime_descriptors.hpp"
 #include "base/absolute_path.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_file_testing/open_hooks.hpp"
+#include "runtime_descriptors/runtime_descriptors.hpp"
 #include "storage_readiness/user_model_location.hpp"
 #include "test_support.hpp"
 
@@ -160,7 +160,7 @@ auto main() -> int {
 			std::string_view reader_label;
 			if (reader == kRuntimeDescriptors) {
 				reader_label = "descriptor opener ";
-				const howdy::native::auth_helper::RuntimeDescriptorSources sources{
+				const howdy::native::runtime_descriptors::RuntimeDescriptorSources sources{
 				    .config                 = config,
 				    .user_models            = howdy::native::LegacyUserModelLocation({
 				        .models_dir      = root / "models",
@@ -170,8 +170,9 @@ auto main() -> int {
 				    .config_owner_uid       = geteuid(),
 				    .config_validation_root = {.path = root},
 				};
-				accepted = howdy::native::auth_helper::OpenRuntimeDescriptors("alice", sources)
-				               .config.Valid();
+				accepted =
+				    howdy::native::runtime_descriptors::OpenRuntimeDescriptors("alice", sources)
+				        .config.Valid();
 			} else if (reader == kVerifiedOpen) {
 				reader_label    = "verified opener ";
 				const auto path = howdy::native::AbsolutePath::Parse(config.native());

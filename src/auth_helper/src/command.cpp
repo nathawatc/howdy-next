@@ -1,10 +1,10 @@
 #include "auth_helper/command.hpp"
 
-#include "auth_helper/runtime_descriptors.hpp"
 #include "base/scoped_stream_capture.hpp"
 #include "base/user_names.hpp"
 #include "protocol/helper_channel.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
+#include "runtime_descriptors/runtime_descriptors.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "storage_readiness/user_model_location.hpp"
 #include "support/passwd_lookup.hpp"
@@ -166,7 +166,7 @@ namespace howdy::native::auth_helper::command {
 			const bool sent = RunWithQuietDiagnostics([&] -> bool {
 				// The setuid helper ignores HOWDY_CONFIG and HOWDY_USER_MODELS_DIR for an
 				// unprivileged caller (runtime_paths.cpp), so these are the installed locations.
-				const auto opened = OpenRuntimeDescriptors(
+				const auto opened = runtime_descriptors::OpenRuntimeDescriptors(
 				    user, {
 				              .config           = ResolveConfigPath(),
 				              .user_models      = howdy::native::LegacyUserModelLocation({

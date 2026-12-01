@@ -22,16 +22,12 @@ target_link_libraries(
 )
 
 if(HOWDY_BUILD_FUZZERS)
-  howdy_add_native_fuzzer(
-  howdy_config_key_file_fuzzer
-  config_key_file_fuzz.cpp
-  ${PROJECT_SOURCE_DIR}/src/config/src/config_reader.cpp
-  ${PROJECT_SOURCE_DIR}/src/config/src/config_utils/key_file.cpp
- )
-  target_link_libraries(
-  howdy_config_key_file_fuzzer
-  PRIVATE howdy_config_schema PkgConfig::INIREADER
- )
+  howdy_add_module_fuzzer(
+    config howdy_config_key_file_fuzzer
+    SOURCES config_key_file_fuzz.cpp ../src/config_reader.cpp ../src/config_utils/key_file.cpp
+    DEPS howdy_config_schema howdy_config_file
+         PkgConfig::INIREADER
+  )
 endif()
 
 add_executable(
@@ -68,7 +64,7 @@ howdy_add_native_test(
 )
 target_link_libraries(
  howdy_runtime_config_load_test
- PRIVATE howdy_runtime_config_loader howdy_config_defaults howdy_runtime_paths
+ PRIVATE howdy_config howdy_config_defaults howdy_runtime_paths
          howdy_config_file_testing
 )
 
@@ -79,7 +75,7 @@ howdy_add_native_test(
 )
 target_link_libraries(
  howdy_runtime_config_test
- PRIVATE howdy_runtime_config_loader
+ PRIVATE howdy_config
 )
 
 howdy_add_native_test(
@@ -91,3 +87,14 @@ target_link_libraries(
  howdy_config_reader_test
  PRIVATE howdy_config PkgConfig::INIREADER
 )
+
+add_executable(howdy_config_fault_matrix_test config_fault_matrix_test.cpp)
+howdy_configure_native_test_target(howdy_config_fault_matrix_test)
+target_link_libraries(howdy_config_fault_matrix_test PRIVATE howdy_config_testing
+                      howdy_support_testing)
+add_test(NAME native-config-fault-matrix
+         COMMAND howdy_config_fault_matrix_test
+           "${CMAKE_CURRENT_SOURCE_DIR}/fault_matrix.tsv"
+           "${PROJECT_BINARY_DIR}/state-coverage/config_write.txt")
+howdy_add_golden_test(native-config-write-state-diagram GOLDEN golden/config_write_states.mmd
+                     COMMAND "$<TARGET_FILE:howdy_config_fault_matrix_test>")

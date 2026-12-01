@@ -1,10 +1,10 @@
 #include "runtime/runtime_session.hpp"
 
-#include "auth_helper/runtime_descriptors.hpp"
 #include "base/bit_flags.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/auth_helper_process.hpp"
+#include "runtime_descriptors/runtime_descriptors.hpp"
 #include "storage_readiness/user_model_location.hpp"
 #include "storage_readiness/user_model_path.hpp"
 #include "support/file_security.hpp"
@@ -29,7 +29,7 @@ namespace {
 	auto OpenInProcessDependency([[maybe_unused]] void *context, std::string_view username,
 	                             const howdy::pam::RuntimeSessionPaths &paths,
 	                             howdy::pam::RuntimeDescriptorSet      *descriptors) -> bool {
-		auto opened = howdy::native::auth_helper::OpenRuntimeDescriptors(
+		auto opened = howdy::native::runtime_descriptors::OpenRuntimeDescriptors(
 		    std::string(username), {
 		                               .config           = paths.config_path,
 		                               .user_models      = howdy::native::LegacyUserModelLocation({

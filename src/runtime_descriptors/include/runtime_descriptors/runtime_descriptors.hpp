@@ -10,7 +10,7 @@
 
 #include <sys/types.h>
 
-namespace howdy::native::auth_helper {
+namespace howdy::native::runtime_descriptors {
 
 	struct RuntimeDescriptorSources {
 		std::filesystem::path                  config;
@@ -40,4 +40,4 @@ namespace howdy::native::auth_helper {
 	auto OpenRuntimeDescriptors(const std::string &user, const RuntimeDescriptorSources &sources)
 	    -> OpenedRuntimeDescriptors;
 
-}  // namespace howdy::native::auth_helper
+}  // namespace howdy::native::runtime_descriptors

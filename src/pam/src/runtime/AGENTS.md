@@ -6,7 +6,7 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Child:
 
 ## Runtime Session
 
-- A root PAM module opens config and user model in-process via `auth_helper/runtime_descriptors.hpp`
+- A root PAM module opens config and user model in-process via `runtime_descriptors/runtime_descriptors.hpp`
   (the setuid helper trusts only the real UID and cannot serve a root module authenticating another
   user). Non-root PAM runs the setuid helper (`auth_helper_process/AGENTS.md`).
 - `RuntimeSession` is one-shot and fails closed on repeated load attempts, missing typed config, or

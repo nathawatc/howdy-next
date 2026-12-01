@@ -11,6 +11,7 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 - [`compare/AGENTS.md`](compare/AGENTS.md): compare process, privilege drop, sandbox
 - [`config/AGENTS.md`](config/AGENTS.md): config schema, loader, secure writes
 - [`config_file/AGENTS.md`](config_file/AGENTS.md): verified config opens and descriptor adoption
+- [`runtime_descriptors/AGENTS.md`](runtime_descriptors/AGENTS.md): shared runtime file opener
 - [`storage/AGENTS.md`](storage/AGENTS.md): user-model codec, fd loader, and store
 - [`storage_readiness/AGENTS.md`](storage_readiness/AGENTS.md): model path checks and descriptors
 - [`vision/AGENTS.md`](vision/AGENTS.md): camera capture, OpenCV 5 DNN pipeline, preview

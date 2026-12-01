@@ -21,11 +21,11 @@ target_link_libraries(
 )
 
 if(HOWDY_BUILD_FUZZERS)
-  howdy_add_native_fuzzer(
-  howdy_runtime_descriptor_message_fuzzer
-  runtime_descriptor_message_fuzz.cpp
-  ${PROJECT_SOURCE_DIR}/src/protocol/src/runtime_descriptor_message.cpp
- )
+  howdy_add_module_fuzzer(
+    protocol howdy_runtime_descriptor_message_fuzzer
+    SOURCES runtime_descriptor_message_fuzz.cpp ../src/runtime_descriptor_message.cpp
+    DEPS howdy_support
+  )
 endif()
 
 howdy_add_native_test(howdy_helper_channel_test native-helper-channel helper_channel_test.cpp)

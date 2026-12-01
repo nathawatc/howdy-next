@@ -25,32 +25,33 @@ gets its own `howdy_add_module()` target, a module directory may still hold seve
 the transitional include roots let any module include another's headers. Tier 2 modules are
 reviewed through their artifacts (goldens, state, fault matrices).
 
-| Module            | Tier | Paths                   |
-| ----------------- | ---- | ----------------------- |
-| app               | 1    | `src/app`               |
-| base              | 1    | `src/base`              |
-| auth_helper       | 2    | `src/auth_helper`       |
-| bin               | 2    | `bin`                   |
-| cli               | 1    | `src/cli`               |
-| command_catalog   | 1    | `src/command_catalog`   |
-| compare           | 2    | `src/compare`           |
-| config            | 2    | `src/config`            |
-| config_defaults   | 1    | `src/config_defaults`   |
-| config_file       | 2    | `src/config_file`       |
-| config_schema     | 1    | `src/config_schema`     |
-| docs              | 1    | `src/docs`              |
-| install_paths     | 2    | `src/install_paths`     |
-| model_assets      | 2    | `src/model_assets`      |
-| pam               | 2    | `src/pam`               |
-| pam_catalog       | 1    | `src/pam_catalog`       |
-| protocol          | 2    | `src/protocol`          |
-| runtime_paths     | 2    | `src/runtime_paths`     |
-| storage           | 2    | `src/storage`           |
-| storage_readiness | 2    | `src/storage_readiness` |
-| support           | 2    | `src/support`           |
-| tools             | 1    | `tools`                 |
-| version           | 1    | `src/version`           |
-| vision            | 1    | `src/vision`            |
+| Module              | Tier | Paths                     |
+| ------------------- | ---- | ------------------------- |
+| app                 | 1    | `src/app`                 |
+| base                | 1    | `src/base`                |
+| auth_helper         | 2    | `src/auth_helper`         |
+| bin                 | 2    | `bin`                     |
+| cli                 | 1    | `src/cli`                 |
+| command_catalog     | 1    | `src/command_catalog`     |
+| compare             | 2    | `src/compare`             |
+| config              | 2    | `src/config`              |
+| config_defaults     | 1    | `src/config_defaults`     |
+| config_file         | 2    | `src/config_file`         |
+| config_schema       | 1    | `src/config_schema`       |
+| docs                | 1    | `src/docs`                |
+| install_paths       | 2    | `src/install_paths`       |
+| model_assets        | 2    | `src/model_assets`        |
+| pam                 | 2    | `src/pam`                 |
+| pam_catalog         | 1    | `src/pam_catalog`         |
+| protocol            | 2    | `src/protocol`            |
+| runtime_descriptors | 2    | `src/runtime_descriptors` |
+| runtime_paths       | 2    | `src/runtime_paths`       |
+| storage             | 2    | `src/storage`             |
+| storage_readiness   | 2    | `src/storage_readiness`   |
+| support             | 2    | `src/support`             |
+| tools               | 1    | `tools`                   |
+| version             | 1    | `src/version`             |
+| vision              | 1    | `src/vision`              |
 
 ## Invariants
 
@@ -104,6 +105,8 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | INV-CAP-TOCTOU | OpenCV opens a verified capture device by path, so a device entry can change after verification | support | 2 | `native-capture-device-path` | judgement |
 | INV-CFG-001 | Config reads and writes check ownership and mode, and fail closed on any violation | config | 2 | `native-config-utils`, `native-runtime-config-load` | enforced |
 | INV-CFG-002 | Every config reader (runtime loader, CLI editor, the helper's and root PAM's descriptor opener) opens through `OpenSecureConfigForRead`: O_NOFOLLOW open, checks through the descriptor, bounded reopen after a replace detected during descriptor verification. Reach the open hook by linking `howdy_config_file_testing` | config_file | 2 | `native-config-entry-points`, `native-auth-helper`, `native-runtime-config-load`, `native-runtime-file-capabilities` | enforced |
+| INV-CFG-WRITE-001 | Config replacement stages only after policy and stale-content checks pass, attempts to remove staging files after pre-rename failures, and reports a possibly committed write when directory sync fails | config | 2 | `native-config-utils`, `native-config-fault-matrix`, `native-config-write-state-diagram` | enforced |
+| INV-RUNTIME-OPEN-001 | The helper and root PAM share one runtime opener. A failed config open prevents the model open, and a missing or invalid model is reported separately from a usable config | runtime_descriptors | 2 | `native-auth-helper`, `native-config-entry-points`, `pam-runtime-session` | enforced |
 | INV-STO-001 | Model store transactions keep lock ordering and staged-file semantics, and report an uncertain commit as such | storage | 2 | `native-user-models` | enforced |
 | INV-STO-002 | Model store fault hooks exist only in stores built by `MakeUserModelStoreWithFaults` (`howdy_storage_testing`); the public `UserModelLocation` carries none, and the runtime descriptor opener uses `OpenUserModelDescriptor` | storage | 2 | `configure:howdy_check_forbidden_closure`, `native-user-models`, `native-auth-helper` | enforced |
 | INV-STO-003 | The readiness module checks the model directory tree and leaf by path, then verifies the actual opened descriptor; the runtime opener shares that path check with the store and pulls no store or codec into PAM | storage_readiness | 2 | `configure:howdy_check_forbidden_closure`, `native-runtime-file-capabilities`, `native-user-models` | enforced |

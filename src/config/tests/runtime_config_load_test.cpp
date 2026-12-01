@@ -1,5 +1,5 @@
 #include "config/runtime_config_loader.hpp"
-#include "config_defaults/runtime_config_defaults.hpp"
+#include "config_defaults/default_runtime_config.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_file_testing/open_hooks.hpp"
 #include "config_schema/config_limits.hpp"

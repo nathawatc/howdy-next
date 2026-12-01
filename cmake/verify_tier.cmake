@@ -6,7 +6,7 @@
 
 set(HOWDY_TIER2_PATH_REGEXES
   # OS-facing and security-boundary modules.
-  "^src/(auth_helper|compare|install_paths|model_assets|pam|protocol|support)/"
+  "^src/(auth_helper|compare|install_paths|model_assets|pam|protocol|runtime_descriptors|support)/"
   "^src/config/src/(config_utils/file_ops\\.cpp|runtime_config_loader|runtime_paths)"
   "^src/storage/src/user_model_store/(mutations\\.cpp|readiness|transaction\\.cpp)"
   "^bin/"
@@ -18,7 +18,7 @@ set(HOWDY_TIER2_PATH_REGEXES
   "(^|/)\\.clang-tidy$"
   # Build, install, packaging, CI and the invariant registry.
   "^cmake/"
-  "^(src/|bin/[^/]+/|tools/[^/]+/|docs/|completions/)?CMakeLists\\.txt$"
+  "^(src/([^/]+/)?|bin/[^/]+/|tools/[^/]+/|docs/|completions/)?CMakeLists\\.txt$"
   "^CMakePresets\\.json$"
   "^flake\\.(nix|lock)$"
   "^nix/"
@@ -31,7 +31,7 @@ set(HOWDY_TIER2_PATH_REGEXES
 
 # Changes that need the privileged installed end-to-end suite (G10).
 set(HOWDY_E2E_PATH_REGEXES
-  "^src/(auth_helper|compare|pam)/"
+  "^src/(auth_helper|compare|pam|runtime_descriptors)/"
   "^bin/"
   "^tests/e2e/"
   "^cmake/install_"
@@ -40,7 +40,7 @@ set(HOWDY_E2E_PATH_REGEXES
 # Changes that need the Arch and Nix container builds (G11).
 set(HOWDY_CONTAINER_PATH_REGEXES
   "^cmake/"
-  "^(src/|bin/[^/]+/|tools/[^/]+/|docs/|completions/)?CMakeLists\\.txt$"
+  "^(src/([^/]+/)?|bin/[^/]+/|tools/[^/]+/|docs/|completions/)?CMakeLists\\.txt$"
   "^CMakePresets\\.json$"
   "^flake\\.(nix|lock)$"
   "^nix/"
@@ -49,8 +49,8 @@ set(HOWDY_CONTAINER_PATH_REGEXES
 
 # Fuzz targets and the paths whose change makes G6 run them.
 set(HOWDY_FUZZER_PATHS
-  "howdy_runtime_descriptor_message_fuzzer=^src/protocol/"
-  "howdy_config_key_file_fuzzer=^src/config/"
+  "howdy_runtime_descriptor_message_fuzzer=^src/protocol/|^cmake/howdy_module\\.cmake$"
+  "howdy_config_key_file_fuzzer=^src/config/|^cmake/howdy_module\\.cmake$"
 )
 
 # Sets <output> to the paths in <paths> matching any regex in the list named <regexes>.

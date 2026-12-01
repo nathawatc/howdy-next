@@ -1,4 +1,4 @@
-#include "config_defaults/runtime_config_defaults.hpp"
+#include "config_defaults/default_runtime_config.hpp"
 
 #include "config/runtime_config_loader.hpp"
 #include "runtime_paths/runtime_paths.hpp"

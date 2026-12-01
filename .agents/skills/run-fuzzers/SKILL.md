@@ -20,7 +20,8 @@ the Clang libFuzzer + ASan/UBSan binaries.
    cmake -DGATES=G6 -DSCOPE=all -DFUZZ_SECONDS=300 -P cmake/verify.cmake
    ```
 
-   Targets land in `build/fuzz/fuzzers/` and keep their corpus in `build/fuzz/corpus/<target>/`.
+   Register fuzz targets with `howdy_add_module_fuzzer()`. Targets land in
+   `build/fuzz/fuzzers/` and keep their corpus in `build/fuzz/corpus/<target>/`.
    `cmake/verify_tier.cmake` (`HOWDY_FUZZER_PATHS`) maps each target to the paths that select it.
 
 2. **Run one target by hand** when reproducing a crash:

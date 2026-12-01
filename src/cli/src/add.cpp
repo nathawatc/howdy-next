@@ -4,7 +4,7 @@
 #include "cli/add/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
-#include "config_defaults/runtime_config_defaults.hpp"
+#include "config_defaults/default_runtime_config.hpp"
 #include "config_schema/runtime_config.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_status.hpp"

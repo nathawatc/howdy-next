@@ -40,7 +40,7 @@ endif()
 target_link_libraries(
  pam_runtime
  PUBLIC PAM::PAM howdy_protocol
- PRIVATE howdy_runtime_config_loader howdy_runtime_descriptors pam_explicit_config_path
+ PRIVATE howdy_config howdy_runtime_descriptors pam_explicit_config_path
          howdy_install_paths
 )
 

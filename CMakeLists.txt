@@ -121,7 +121,7 @@ set_property(CACHE HOWDY_ENABLE_FUZZING PROPERTY STRINGS AUTO ON OFF)
 howdy_parse_fuzzing_mode("${HOWDY_ENABLE_FUZZING}" "${BUILD_TESTING}" howdy_fuzzing_mode)
 set(HOWDY_BUILD_FUZZERS OFF)
 if(BUILD_TESTING AND NOT howdy_fuzzing_mode STREQUAL "OFF")
-  # libFuzzer ships with Clang; probe the exact sanitizer flags used by howdy_add_native_fuzzer.
+  # libFuzzer ships with Clang; probe the exact sanitizer flags used by howdy_add_module_fuzzer.
   cmake_push_check_state(RESET)
   set(CMAKE_REQUIRED_FLAGS "${HOWDY_FUZZER_SANITIZER_FLAGS}")
   set(CMAKE_REQUIRED_LINK_OPTIONS "${HOWDY_FUZZER_SANITIZER_FLAGS}")

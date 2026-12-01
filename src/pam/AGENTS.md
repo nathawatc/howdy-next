@@ -27,7 +27,7 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md).
   `ShouldAskForPassword`.
 - PAM loads the config only from its configured path (INV-PAM-CFG-001): `pam_howdy`'s closure
   excludes `howdy_config_defaults` and `howdy_runtime_paths`, and `pam_explicit_config_path`
-  (`HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY`) makes `config_defaults/runtime_config_defaults.hpp`
+  (`HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY`) makes `config_defaults/default_runtime_config.hpp`
   fail to compile in any PAM target.
 - `pam_howdy` must not link vision, OpenCV, `howdy_user_models`/codec, yyjson, the CLI, libcurl,
   OpenSSL, compare, or model assets: `howdy_check_forbidden_closure(pam_howdy ...)` in

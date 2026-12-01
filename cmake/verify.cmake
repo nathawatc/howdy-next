@@ -207,7 +207,9 @@ if(fuzzers)
 endif()
 set(G7_commands ${golden_env} ctest --preset debug -L golden)
 set(G8_commands ctest --preset debug -R "^native-howdy-(module-boundaries|link-closure)")
-set(G9_commands ctest --preset debug -R "^native-howdy-(invariant-registry|fault-matrix)$")
+string(CONCAT fault_check_pattern "^native-howdy-(invariant-registry|fault-matrix)$"
+                                  "|^native-(config|storage)-fault-matrix$")
+set(G9_commands ctest --preset debug -R "${fault_check_pattern}")
 set(G10_commands
   "${CMAKE_COMMAND}" --preset e2e &&
   "${CMAKE_COMMAND}" --build --preset e2e --parallel ${jobs} &&

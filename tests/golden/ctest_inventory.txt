@@ -32,6 +32,7 @@ native-compare-unknown-arg
 native-config-cli
 native-config-cross-compilation
 native-config-entry-points
+native-config-fault-matrix
 native-config-generator
 native-config-key-file-fuzz-replay
 native-config-reader
@@ -39,6 +40,7 @@ native-config-schema
 native-config-template
 native-config-utils
 native-config-validation
+native-config-write-state-diagram labels=golden
 native-cpu-topology
 native-cross-pkg-config-isolation
 native-disable-cli

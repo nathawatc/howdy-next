@@ -1,9 +1,9 @@
-#include "auth_helper/runtime_descriptors.hpp"
 #include "auth_helper_test/auth_helper_test_groups.hpp"
 #include "base/bit_flags.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_file_testing/open_hooks.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
+#include "runtime_descriptors/runtime_descriptors.hpp"
 #include "storage_readiness/user_model_location.hpp"
 #include "test_support.hpp"
 
@@ -22,10 +22,10 @@
 namespace {
 
 	namespace fs = std::filesystem;
-	using howdy::native::auth_helper::OpenedRuntimeDescriptors;
-	using howdy::native::auth_helper::OpenRuntimeDescriptors;
-	using howdy::native::auth_helper::RuntimeDescriptorSources;
 	using howdy::native::runtime_descriptor_message::ModelState;
+	using howdy::native::runtime_descriptors::OpenedRuntimeDescriptors;
+	using howdy::native::runtime_descriptors::OpenRuntimeDescriptors;
+	using howdy::native::runtime_descriptors::RuntimeDescriptorSources;
 	using howdy::test::Expect;
 	using howdy::test::WriteFile;
 
