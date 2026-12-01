@@ -2,7 +2,7 @@
 
 #include "base/best_effort.hpp"
 #include "config_schema/runtime_config.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_types.hpp"
 #include "test/preview_session.hpp"
 #include "vision/preview_engine.hpp"
 #include "vision/video_capture.hpp"

@@ -54,7 +54,8 @@ namespace howdy::native {
 				return std::unexpected(checked.error());
 			}
 			if (info.st_nlink != 1) {
-				return Refuse(SecureOpenErrorKind::kLinkCount);
+				return Refuse(info.st_nlink == 0 ? SecureOpenErrorKind::kUnlinked
+				                                 : SecureOpenErrorKind::kLinkCount);
 			}
 			if (!policy.allow_empty && info.st_size == 0) {
 				return Refuse(SecureOpenErrorKind::kEmptyFile);

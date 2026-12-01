@@ -4,7 +4,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace howdy::native {
 
@@ -30,5 +33,38 @@ namespace howdy::native {
 			return raw != '/' && raw != '\\' && !IsAsciiSpace(raw) && !IsAsciiControl(raw);
 		});
 	}
+
+	class ModelUserName final {
+	public:
+		ModelUserName(const ModelUserName &)                     = default;
+		auto operator=(const ModelUserName &) -> ModelUserName & = default;
+
+		ModelUserName(ModelUserName &&other) noexcept
+		    : user_(std::exchange(other.user_, {})) {}
+
+		auto operator=(ModelUserName &&other) noexcept -> ModelUserName & {
+			user_ = std::exchange(other.user_, {});
+			return *this;
+		}
+
+		~ModelUserName() = default;
+
+		[[nodiscard]] static auto Parse(std::string_view user) -> std::optional<ModelUserName> {
+			if (!IsValidModelUserName(user)) {
+				return std::nullopt;
+			}
+			return ModelUserName(std::string(user));
+		}
+
+		[[nodiscard]] auto Get() const noexcept -> const std::string & {
+			return user_;
+		}
+
+	private:
+		explicit ModelUserName(std::string user)
+		    : user_(std::move(user)) {}
+
+		std::string user_;
+	};
 
 }  // namespace howdy::native

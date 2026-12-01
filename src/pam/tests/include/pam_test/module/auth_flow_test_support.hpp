@@ -2,7 +2,7 @@
 #include "module/auth_flow.hpp"
 #include "pam_test/pam_test_support.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
-#include "storage/user_model_status.hpp"
+#include "storage_readiness/user_model_status.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <array>

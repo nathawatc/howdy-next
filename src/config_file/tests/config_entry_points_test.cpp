@@ -1,10 +1,13 @@
 #include "auth_helper/runtime_descriptors.hpp"
+#include "base/absolute_path.hpp"
 #include "config/runtime_config_loader.hpp"
+#include "config_file/secure_config_open.hpp"
 #include "config_file_testing/open_hooks.hpp"
-#include "storage/user_model_location.hpp"
+#include "storage_readiness/user_model_location.hpp"
 #include "test_support.hpp"
 
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
@@ -22,6 +25,12 @@ namespace {
 	namespace fs = std::filesystem;
 	using howdy::test::Expect;
 	using howdy::test::WriteFile;
+
+	enum class ConfigReader : std::uint8_t {
+		kLoader,
+		kRuntimeDescriptors,
+		kVerifiedOpen,
+	};
 
 	constexpr std::string_view kConfig = "[core]\ndisabled = false\n";
 
@@ -42,7 +51,7 @@ namespace {
 
 // Every config reader goes through OpenSecureConfigForRead: the runtime loader the CLI and compare
 // use, and the descriptor opener the setuid helper and a root PAM module use. Each malformed
-// config must fail closed through both.
+// config must fail closed through every opener.
 auto main() -> int {
 	bool            ok = true;
 	std::error_code ec;
@@ -92,6 +101,32 @@ auto main() -> int {
 	        },
 	    },
 	    {
+	        .label   = "a hard-linked config",
+	        .prepare = [](const fs::path &root) -> bool {
+		        if (!WriteConfig(root / "config.ini", 0644)) {
+			        return false;
+		        }
+		        fs::create_hard_link(root / "config.ini", root / "linked.ini");
+		        return true;
+	        },
+	    },
+	    {
+	        .label   = "a FIFO named config.ini",
+	        .prepare = [](const fs::path &root) -> bool {
+		        return mkfifo((root / "config.ini").c_str(), 0600) == 0;
+	        },
+	    },
+	    {
+	        .label   = "a config replaced by a secure one after the open",
+	        .prepare = write_secure,
+	        .replace = [](const fs::path &config) -> void {
+		        const auto staging = config.parent_path() / "config.next";
+		        (void)WriteConfig(staging, 0644);
+		        (void)std::rename(staging.c_str(), config.c_str());
+	        },
+	        .accepted = true,
+	    },
+	    {
 	        .label   = "a config replaced by an insecure one after the open",
 	        .prepare = write_secure,
 	        .replace = [](const fs::path &config) -> void {
@@ -104,7 +139,8 @@ auto main() -> int {
 
 	int index = 0;
 	for (const auto &test_case : cases) {
-		for (const bool through_descriptors : {false, true}) {
+		using enum ConfigReader;
+		for (const auto reader : {kLoader, kRuntimeDescriptors, kVerifiedOpen}) {
 			const auto root = base / std::to_string(index++);
 			fs::create_directories(root / "models", ec);
 			ok &= Expect(!ec && chmod(root.c_str(), 0755) == 0 &&
@@ -120,11 +156,13 @@ auto main() -> int {
 				}
 			});
 
-			bool accepted = false;
-			if (through_descriptors) {
+			bool             accepted = false;
+			std::string_view reader_label;
+			if (reader == kRuntimeDescriptors) {
+				reader_label = "descriptor opener ";
 				const howdy::native::auth_helper::RuntimeDescriptorSources sources{
 				    .config                 = config,
-				    .user_models            = howdy::native::UserModelLocation({
+				    .user_models            = howdy::native::LegacyUserModelLocation({
 				        .models_dir      = root / "models",
 				        .owner_uid       = geteuid(),
 				        .validation_root = {.path = root},
@@ -134,13 +172,20 @@ auto main() -> int {
 				};
 				accepted = howdy::native::auth_helper::OpenRuntimeDescriptors("alice", sources)
 				               .config.Valid();
+			} else if (reader == kVerifiedOpen) {
+				reader_label    = "verified opener ";
+				const auto path = howdy::native::AbsolutePath::Parse(config.native());
+				accepted =
+				    path && howdy::native::OpenSecureConfigForRead(*path, geteuid(), {.path = root})
+				                .has_value();
 			} else {
+				reader_label = "runtime loader ";
 				accepted = howdy::native::LoadRuntimeConfig(config, geteuid(), {.path = root}).ok;
 			}
-			ok &= Expect(
-			    accepted == test_case.accepted,
-			    std::string(through_descriptors ? "descriptor opener " : "runtime loader ") +
-			        (test_case.accepted ? "accepts " : "rejects ") + std::string(test_case.label));
+			ok &=
+			    Expect(accepted == test_case.accepted,
+				       std::string(reader_label) + (test_case.accepted ? "accepts " : "rejects ") +
+				           std::string(test_case.label));
 		}
 	}
 	fs::remove_all(base, ec);

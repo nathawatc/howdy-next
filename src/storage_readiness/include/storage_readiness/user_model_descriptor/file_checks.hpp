@@ -1,14 +1,8 @@
 #pragma once
 
-#include "user_model_store/store_config.hpp"
-
-// Readiness contracts, implemented by readiness.cpp. No codec or writer contracts belong here:
-// readiness.cpp includes no private store header but this one, and builds into the library root
-// PAM links.
-
-#include "storage/user_model_status.hpp"
-#include "storage/user_model_store.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_location.hpp"
+#include "storage_readiness/user_model_status.hpp"
+#include "storage_readiness/user_model_types.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -61,7 +55,7 @@ namespace howdy::native::user_model_store_internal {
 
 	// The read-only path walk: validates user, directory tree, and model file. Never creates
 	// anything.
-	[[nodiscard]] auto CheckReadiness(const UserModelStoreConfig &config, const std::string &user)
-	    -> UserModelReadinessResult;
+	[[nodiscard]] auto CheckReadiness(const LegacyUserModelLocation &config,
+	                                  const std::string &user) -> UserModelReadinessResult;
 
 }  // namespace howdy::native::user_model_store_internal

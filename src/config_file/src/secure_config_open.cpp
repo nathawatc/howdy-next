@@ -1,10 +1,16 @@
 #include "config_file/secure_config_open.hpp"
 
-#include "config_file_testing/open_hooks.hpp"
+#include "base/absolute_path.hpp"
+#include "base/error_message.hpp"
+#include "config_file/verified_config_fd.hpp"
+#include "secure_config_open/internal.hpp"
+#include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"
 #include "support/scoped_fd.hpp"
+#include "support/secure_open.hpp"
 
 #include <cerrno>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <utility>
@@ -15,56 +21,95 @@
 
 namespace howdy::native {
 
-	namespace config_file_testing {
-
-		auto Current() -> AfterOpenBeforeRead & {
-			static AfterOpenBeforeRead hook;
-			return hook;
-		}
-
-		ScopedHooks::ScopedHooks(AfterOpenBeforeRead hook)
-		    : previous_(std::move(Current())) {
-			Current() = std::move(hook);
-		}
-
-		ScopedHooks::~ScopedHooks() {
-			Current() = std::move(previous_);
-		}
-
-	}  // namespace config_file_testing
-
 	namespace {
 
-		auto OpenAndCheckConfig(const std::filesystem::path                  &config_path,
-		                        const std::optional<uid_t>                    owner_uid,
-		                        const file_security_internal::ValidationRoot &validation_root)
-		    -> SecureConfigOpenResult {
-			ScopedFd fd(open(config_path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
-			if (!fd.Valid()) {
-				return {.fd = {}, .open_error = errno, .security = {}};
+		template <typename Result> struct OpenAttempt {
+			Result result;
+			bool   replaced = false;
+		};
+
+		auto OpenConfigWithRetries(const std::filesystem::path &path, const auto &check) {
+			for (int reopen = 0;; ++reopen) {
+				ScopedFd  fd(open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+				const int open_error = fd.Valid() ? 0 : errno;
+				if (const auto *hook = config_file_internal::AfterOpenHook();
+				    fd.Valid() && hook != nullptr && *hook) {
+					(*hook)();
+				}
+				auto attempt = check(std::move(fd), open_error);
+				if (!attempt.replaced || reopen == kMaxConfigReopens) {
+					return std::move(attempt.result);
+				}
 			}
-			if (config_file_testing::Current()) {
-				config_file_testing::Current()();
-			}
-			// The ancestors are checked after the open, so they vouch for the file it names.
-			auto security = CheckSecureConfigFd(fd.Get(), config_path, owner_uid, validation_root);
-			return {.fd = std::move(fd), .open_error = 0, .security = std::move(security)};
 		}
 
 	}  // namespace
 
 	auto OpenSecureConfigForRead(const std::filesystem::path                  &config_path,
-	                             const std::optional<uid_t>                    owner_uid,
+	                             std::optional<uid_t>                          owner_uid,
 	                             const file_security_internal::ValidationRoot &validation_root)
 	    -> SecureConfigOpenResult {
-		auto opened = OpenAndCheckConfig(config_path, owner_uid, validation_root);
-		// Bounded: each look follows a write that replaced the config.
-		for (int reopen = 0; reopen < kMaxConfigReopens && opened.fd.Valid() &&
-		                     !opened.security.ok && ConfigFdWasReplaced(opened.fd.Get());
-		     ++reopen) {
-			opened = OpenAndCheckConfig(config_path, owner_uid, validation_root);
+		return OpenConfigWithRetries(
+		    config_path, [&](ScopedFd fd, int open_error) -> OpenAttempt<SecureConfigOpenResult> {
+			    if (!fd.Valid()) {
+				    return {.result = {.open_error = open_error}};
+			    }
+			    auto security =
+			        CheckSecureConfigFd(fd.Get(), config_path, owner_uid, validation_root);
+			    const bool replaced = !security.ok && ConfigFdWasReplaced(fd.Get());
+			    return {
+			        .result   = {.fd = std::move(fd), .security = std::move(security)},
+			        .replaced = replaced,
+			    };
+		    });
+	}
+
+	auto VerifyInheritedConfigFd(ScopedFd &&fd, uid_t owner_uid)
+	    -> std::expected<VerifiedConfigFd, SecureOpenError> {
+		auto verified =
+		    AdoptValidatedFile<ValidatedAccess::kReadOnly>(std::move(fd), {.owner = owner_uid});
+		if (!verified) {
+			return std::unexpected(verified.error());
 		}
-		return opened;
+		// Config contents, including an empty file, are diagnosed by the reader.
+		return VerifiedConfigFd(std::move(*verified));
+	}
+
+	auto OpenSecureConfigForRead(const AbsolutePath &config_path, uid_t owner_uid,
+	                             const file_security_internal::ValidationRoot &validation_root)
+	    -> std::expected<VerifiedConfigFd, ConfigPathCheckResult> {
+		using Result     = std::expected<VerifiedConfigFd, ConfigPathCheckResult>;
+		const auto &path = config_path.Path();
+		return OpenConfigWithRetries(path, [&](ScopedFd fd, int open_error) -> OpenAttempt<Result> {
+			if (!fd.Valid()) {
+				return {
+				    .result = std::unexpected(ApplyConfigAccessErrorHint(ConfigPathCheckResult{
+				        .error_message = "Failed to open Config file: " + path.string() + " (" +
+						                 SystemErrorMessage(open_error) + ")",
+				        .error_code    = open_error,
+				    })),
+				};
+			}
+			auto parents = CheckSecureRootOwnedFileParent(
+			    path, {.directory = "Config directory", .file = kConfigFileLabel}, owner_uid,
+			    validation_root);
+			if (!parents.ok) {
+				return {.result = std::unexpected(ApplyConfigAccessErrorHint(std::move(parents)))};
+			}
+			auto verified = VerifyInheritedConfigFd(std::move(fd), owner_uid);
+			if (verified) {
+				return {.result = std::move(*verified)};
+			}
+
+			const auto error = verified.error();
+			return {
+			    .result   = std::unexpected(ConfigPathCheckResult{
+			        .error_message = "Failed to verify opened Config file: " + path.string(),
+			        .error_code    = error.error_number,
+			    }),
+			    .replaced = error.kind == SecureOpenErrorKind::kUnlinked,
+			};
+		});
 	}
 
 }  // namespace howdy::native

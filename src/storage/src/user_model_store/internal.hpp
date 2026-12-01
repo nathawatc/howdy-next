@@ -3,13 +3,13 @@
 #include "user_model_store/store_config.hpp"
 
 // Store contracts shared by user_model_store.cpp, user_models.cpp, transaction.cpp, and
-// mutations.cpp: document loading and the Mutate transaction, which depend on the codec. Never
-// include this from readiness.cpp (see src/storage/user_model_store/AGENTS.md).
+// mutations.cpp: document loading and the Mutate transaction, which depend on the codec. The
+// readiness module exposes the path and stat checks through file_checks.hpp.
 
-#include "readiness/internal.hpp"
-#include "storage/user_model_status.hpp"
 #include "storage/user_model_store.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_descriptor/file_checks.hpp"
+#include "storage_readiness/user_model_status.hpp"
+#include "storage_readiness/user_model_types.hpp"
 #include "user_model_codec/internal.hpp"
 
 #include <cstdint>

@@ -2,9 +2,9 @@
 #include "cli/add/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
-#include "storage/user_model_label.hpp"
-#include "storage/user_model_status.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_label.hpp"
+#include "storage_readiness/user_model_status.hpp"
+#include "storage_readiness/user_model_types.hpp"
 #include "vision/darkness_report.hpp"
 #include "vision/face_model.hpp"
 

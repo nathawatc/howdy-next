@@ -1,4 +1,4 @@
-#include "storage/user_model_path.hpp"
+#include "storage_readiness/user_model_path.hpp"
 #include "test_support.hpp"
 
 #include <filesystem>

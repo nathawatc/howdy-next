@@ -1,7 +1,7 @@
 #pragma once
 
-#include "storage/user_model_status.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_status.hpp"
+#include "storage_readiness/user_model_types.hpp"
 
 #include <cstddef>
 #include <cstdlib>

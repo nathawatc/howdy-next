@@ -1,4 +1,4 @@
-#include "storage/user_model_label.hpp"
+#include "storage_readiness/user_model_label.hpp"
 #include "test_support.hpp"
 
 #include <array>

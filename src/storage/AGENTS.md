@@ -6,13 +6,11 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Child:
 
 ## Boundaries
 
-- Public value/result headers (`include/storage/user_model_types.hpp`, `user_model_status.hpp`,
-  `user_model_label.hpp`, `user_model_path.hpp`) stay lightweight and free of codec, locking,
-  transaction, or filesystem-security dependencies.
+- Shared model types and descriptor checks live in [`storage_readiness`](../storage_readiness/AGENTS.md).
 - `user_model_codec` (`user_model_codec.cpp`, `user_model_codec/parsing.cpp`, private
   `user_model_codec/internal.hpp`) is internal to `howdy_user_models`; `user_models.cpp` exposes the
   descriptor-only `LoadUserModelsFromFd` entrypoint.
-- Store construction, `howdy_user_model_readiness` PAM isolation, locking, and write transactions
+- Store construction, locking, and write transactions
   live in [`src/user_model_store/AGENTS.md`](src/user_model_store/AGENTS.md).
 
 ## Codec and Descriptor-Load Invariants

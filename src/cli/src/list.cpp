@@ -2,9 +2,9 @@
 
 #include "cli/list/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
-#include "storage/user_model_status.hpp"
 #include "storage/user_model_store.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_status.hpp"
+#include "storage_readiness/user_model_types.hpp"
 
 #include <array>
 #include <cstdint>

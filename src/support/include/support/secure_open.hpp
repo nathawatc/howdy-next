@@ -19,6 +19,7 @@ namespace howdy::native {
 		kWrongOwner,
 		kForbiddenMode,
 		kLinkCount,
+		kUnlinked,
 		kEmptyFile,
 		kWrongAccess,
 		kMissingCloseOnExec,
@@ -26,7 +27,7 @@ namespace howdy::native {
 	};
 
 	struct SecureOpenError {
-		SecureOpenErrorKind kind;
+		SecureOpenErrorKind kind         = SecureOpenErrorKind::kInvalidTarget;
 		int                 error_number = 0;
 	};
 

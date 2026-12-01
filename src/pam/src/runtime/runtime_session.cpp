@@ -5,8 +5,8 @@
 #include "config/runtime_config_loader.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/auth_helper_process.hpp"
-#include "storage/user_model_location.hpp"
-#include "storage/user_model_path.hpp"
+#include "storage_readiness/user_model_location.hpp"
+#include "storage_readiness/user_model_path.hpp"
 #include "support/file_security.hpp"
 
 #include <expected>
@@ -32,7 +32,7 @@ namespace {
 		auto opened = howdy::native::auth_helper::OpenRuntimeDescriptors(
 		    std::string(username), {
 		                               .config           = paths.config_path,
-		                               .user_models      = howdy::native::UserModelLocation({
+		                               .user_models      = howdy::native::LegacyUserModelLocation({
 		                                   .models_dir = paths.user_models_dir,
 		                                   .owner_uid  = 0,
 		                               }),

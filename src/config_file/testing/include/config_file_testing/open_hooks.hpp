@@ -9,8 +9,6 @@ namespace howdy::native::config_file_testing {
 
 	using AfterOpenBeforeRead = std::function<void()>;
 
-	[[nodiscard]] auto Current() -> AfterOpenBeforeRead &;
-
 	class ScopedHooks {
 	public:
 		explicit ScopedHooks(AfterOpenBeforeRead hook);
@@ -21,7 +19,8 @@ namespace howdy::native::config_file_testing {
 		~ScopedHooks();
 
 	private:
-		AfterOpenBeforeRead previous_;
+		AfterOpenBeforeRead        hook_;
+		const AfterOpenBeforeRead *previous_;
 	};
 
 }  // namespace howdy::native::config_file_testing

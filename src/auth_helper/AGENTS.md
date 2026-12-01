@@ -1,7 +1,7 @@
 # Auth Helper Guidelines
 
 Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../config/AGENTS.md`](../config/AGENTS.md),
-[`../storage/src/user_model_store/AGENTS.md`](../storage/src/user_model_store/AGENTS.md),
+[`../storage_readiness/AGENTS.md`](../storage_readiness/AGENTS.md),
 [`../pam/src/runtime/auth_helper_process/AGENTS.md`](../pam/src/runtime/auth_helper_process/AGENTS.md).
 
 ## Boundaries
@@ -20,7 +20,7 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../config/AGENTS.md`](../conf
   open (INV-PATHS-002).
 - Open config with `O_NOFOLLOW` then check ancestors (`CheckSecureConfigFd`), up to four more
   times while writes keep replacing it (`ConfigFdWasReplaced`); open the user model
-  through `UserModelStore::OpenRuntimeDescriptor`. Keep both descriptors read-only and `O_CLOEXEC`.
+  through `OpenUserModelDescriptor`. Keep both descriptors read-only and `O_CLOEXEC`.
 - Send strictly one `protocol/runtime_descriptor_message.hpp` message on fd 3 (send nothing when
   config fails to open). Report missing, insecure, or empty models as model states while still
   sending config so PAM decides eligibility; log guard failures and diagnostics to syslog because

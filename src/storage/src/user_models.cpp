@@ -1,7 +1,7 @@
 #include "storage/user_models.hpp"
 
-#include "storage/user_model_status.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_status.hpp"
+#include "storage_readiness/user_model_types.hpp"
 #include "support/file_security.hpp"
 #include "user_model_store/internal.hpp"
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "base/face_metric.hpp"
-#include "storage/user_model_status.hpp"
+#include "storage_readiness/user_model_status.hpp"
 
 #include <cstdint>
 #include <optional>

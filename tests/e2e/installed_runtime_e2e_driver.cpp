@@ -1,8 +1,8 @@
 #include "model_assets/opencv_model_manifest.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/runtime_session.hpp"
-#include "storage/user_model_status.hpp"
 #include "storage/user_models.hpp"
+#include "storage_readiness/user_model_status.hpp"
 
 #include <cstddef>
 #include <iostream>

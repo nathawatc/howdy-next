@@ -1,10 +1,13 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
+#include "config_file/verified_config_fd.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <cerrno>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -76,6 +79,11 @@ namespace howdy::native {
 		struct stat fd_stat{};
 		return fstat(fd, &fd_stat) == 0 && fd_stat.st_nlink == 0;
 	}
+
+	[[nodiscard]] auto
+	OpenSecureConfigForRead(const AbsolutePath &config_path, uid_t owner_uid,
+	                        const file_security_internal::ValidationRoot &validation_root = {})
+	    -> std::expected<VerifiedConfigFd, ConfigPathCheckResult>;
 
 	// The one way to open the config for reading: by path with O_NOFOLLOW, then the file and its
 	// ancestors are checked through the descriptor, so the checks vouch for what was opened. A

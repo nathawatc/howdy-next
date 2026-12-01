@@ -1,7 +1,7 @@
 #pragma once
 
-#include "storage/user_model_location.hpp"
 #include "storage/user_model_store.hpp"
+#include "storage_readiness/user_model_location.hpp"
 
 #include <filesystem>
 #include <functional>
@@ -34,7 +34,7 @@ namespace howdy::native::user_model_store_testing {
 	};
 
 	// A store at `location` that runs `hooks` at its fault points. Link howdy_storage_testing.
-	[[nodiscard]] auto MakeUserModelStoreWithFaults(UserModelLocation location, Hooks hooks)
+	[[nodiscard]] auto MakeUserModelStoreWithFaults(LegacyUserModelLocation location, Hooks hooks)
 	    -> UserModelStore;
 
 }  // namespace howdy::native::user_model_store_testing

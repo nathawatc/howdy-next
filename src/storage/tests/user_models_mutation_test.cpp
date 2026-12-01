@@ -1,10 +1,10 @@
 #include "base/bit_flags.hpp"
 #include "base/face_metric.hpp"
-#include "storage/user_model_limits.hpp"
-#include "storage/user_model_location.hpp"
-#include "storage/user_model_status.hpp"
 #include "storage/user_model_store.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_limits.hpp"
+#include "storage_readiness/user_model_location.hpp"
+#include "storage_readiness/user_model_status.hpp"
+#include "storage_readiness/user_model_types.hpp"
 #include "storage_test/user_models_test_support.hpp"
 #include "storage_testing/user_model_store_faults.hpp"
 #include "test_support.hpp"
@@ -115,9 +115,9 @@ namespace howdy::test::user_models {
 
 		// The open reports what failed, not a lock failure. The before_lock hook runs after the
 		// path checks and before the open, where only the open itself can notice a change.
-		auto ExpectOpenFailureCauses(const howdy::native::UserModelLocation &store_config,
-		                             const std::filesystem::path            &model_path,
-		                             const howdy::native::NewUserModelEntry &entry) -> bool {
+		auto ExpectOpenFailureCauses(const howdy::native::LegacyUserModelLocation &store_config,
+		                             const std::filesystem::path                  &model_path,
+		                             const howdy::native::NewUserModelEntry       &entry) -> bool {
 			namespace fs = std::filesystem;
 			using howdy::native::UserModelStatus;
 			using howdy::native::user_model_store_testing::Hooks;
@@ -248,8 +248,8 @@ namespace howdy::test::user_models {
 		// Anything put at a free model path between the open and the commit is a taken path,
 		// however late it appears: staging refuses a symlink there, and RENAME_NOREPLACE refuses
 		// whatever is there once staged.
-		auto ExpectFirstModelPathTaken(const howdy::native::UserModelLocation &store_config,
-		                               const std::filesystem::path            &model_path,
+		auto ExpectFirstModelPathTaken(const howdy::native::LegacyUserModelLocation &store_config,
+		                               const std::filesystem::path                  &model_path,
 		                               const howdy::native::NewUserModelEntry &entry) -> bool {
 			namespace fs = std::filesystem;
 			using howdy::native::UserModelStatus;
@@ -313,8 +313,8 @@ namespace howdy::test::user_models {
 
 		// An existing model replaced between the open and the commit is a changed model, for an
 		// update and for a removal alike.
-		auto ExpectExistingModelReplaced(const howdy::native::UserModelLocation &store_config,
-		                                 const std::filesystem::path            &model_path,
+		auto ExpectExistingModelReplaced(const howdy::native::LegacyUserModelLocation &store_config,
+		                                 const std::filesystem::path                  &model_path,
 		                                 const howdy::native::NewUserModelEntry &entry) -> bool {
 			namespace fs = std::filesystem;
 			using howdy::native::UserModelStatus;

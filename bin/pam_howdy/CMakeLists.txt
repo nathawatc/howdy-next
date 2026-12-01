@@ -29,7 +29,7 @@ string(
 )
 string(
  CONCAT pam_forbidden_fix
- "remove the edge named in the chain, PAM reaches models through howdy_user_model_readiness "
+ "remove the edge named in the chain, PAM reaches models through howdy_storage_readiness "
  "and howdy_runtime_descriptors, never howdy_user_models or vision"
 )
 howdy_check_forbidden_closure(

@@ -1,7 +1,7 @@
-#include "storage/user_model_limits.hpp"
-#include "storage/user_model_status.hpp"
-#include "storage/user_model_types.hpp"
 #include "storage/user_models.hpp"
+#include "storage_readiness/user_model_limits.hpp"
+#include "storage_readiness/user_model_status.hpp"
+#include "storage_readiness/user_model_types.hpp"
 #include "storage_test/user_models_test_support.hpp"
 #include "test_support.hpp"
 

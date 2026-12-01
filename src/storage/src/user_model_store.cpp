@@ -1,18 +1,21 @@
 #include "storage/user_model_store.hpp"
 
 #include "runtime_paths/runtime_paths.hpp"
-#include "storage/user_model_limits.hpp"
-#include "storage/user_model_status.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_descriptor.hpp"
+#include "storage_readiness/user_model_descriptor/file_checks.hpp"
+#include "storage_readiness/user_model_limits.hpp"
+#include "storage_readiness/user_model_location.hpp"
+#include "storage_readiness/user_model_status.hpp"
+#include "storage_readiness/user_model_types.hpp"
 #include "support/fd_io.hpp"
 #include "support/scoped_fd.hpp"
 #include "user_model_codec/internal.hpp"
 #include "user_model_store/internal.hpp"
-#include "user_model_store/readiness/internal.hpp"
 
 #include <cerrno>
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -171,6 +174,25 @@ namespace howdy::native {
 		}
 
 	}  // namespace user_model_store_internal
+
+	UserModelStore::UserModelStore(UserModelLocation location)
+	    : UserModelStore(LegacyUserModelLocation{
+	          .models_dir      = location.models_dir.Path(),
+	          .owner_uid       = location.owner_uid,
+	          .validation_root = std::move(location.validation_root),
+	      }) {}
+
+	UserModelStore::UserModelStore(LegacyUserModelLocation location)
+	    : config_(std::make_shared<const UserModelStoreConfig>(
+	          UserModelStoreConfig{std::move(location), {}})) {}
+
+	UserModelStore::UserModelStore(std::shared_ptr<const UserModelStoreConfig> config)
+	    : config_(std::move(config)) {}
+
+	auto UserModelStore::OpenRuntimeDescriptor(const std::string &user) const
+	    -> UserModelDescriptorResult {
+		return OpenUserModelDescriptor(*config_, user);
+	}
 
 	auto UserModelStore::Production() -> UserModelStore {
 		return UserModelStore({

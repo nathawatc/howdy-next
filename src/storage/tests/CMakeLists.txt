@@ -10,18 +10,6 @@ howdy_add_native_test(
 target_link_libraries(howdy_user_models_test PRIVATE howdy_user_models howdy_storage_testing)
 
 howdy_add_native_test(
- howdy_user_model_path_test
- native-user-model-path
- user_model_path_test.cpp
-)
-
-howdy_add_native_test(
- howdy_user_model_label_test
- native-user-model-label
- user_model_label_test.cpp
-)
-
-howdy_add_native_test(
  howdy_user_model_codec_test
  native-user-model-codec
  user_model_codec_test.cpp

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "storage/user_model_store.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_types.hpp"
 #include "storage_testing/user_model_store_faults.hpp"
 #include "test_support.hpp"
 
@@ -336,7 +336,7 @@ namespace howdy::test::user_models {
 	inline auto MakeTestStoreConfig(const std::filesystem::path &models_dir,
 	                                const std::filesystem::path &validation_root,
 	                                uid_t                        owner_uid = geteuid())
-	    -> howdy::native::UserModelLocation {
+	    -> howdy::native::LegacyUserModelLocation {
 		return {
 		    .models_dir      = models_dir,
 		    .owner_uid       = owner_uid,
@@ -344,7 +344,7 @@ namespace howdy::test::user_models {
 		};
 	}
 
-	inline auto WithTestHooks(howdy::native::UserModelLocation               location,
+	inline auto WithTestHooks(howdy::native::LegacyUserModelLocation         location,
 	                          howdy::native::user_model_store_testing::Hooks hooks)
 	    -> howdy::native::UserModelStore {
 		return howdy::native::user_model_store_testing::MakeUserModelStoreWithFaults(

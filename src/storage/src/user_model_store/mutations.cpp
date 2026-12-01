@@ -1,9 +1,9 @@
 #include "internal.hpp"
-#include "storage/user_model_label.hpp"
-#include "storage/user_model_limits.hpp"
-#include "storage/user_model_status.hpp"
 #include "storage/user_model_store.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_label.hpp"
+#include "storage_readiness/user_model_limits.hpp"
+#include "storage_readiness/user_model_status.hpp"
+#include "storage_readiness/user_model_types.hpp"
 #include "user_model_codec/internal.hpp"
 
 #include <algorithm>

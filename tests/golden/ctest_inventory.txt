@@ -98,6 +98,7 @@ native-runtime-config-defaults
 native-runtime-config-load
 native-runtime-descriptor-message
 native-runtime-descriptor-message-fuzz-replay
+native-runtime-file-capabilities
 native-runtime-paths
 native-set-cli
 native-snapshot-cli

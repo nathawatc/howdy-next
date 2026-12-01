@@ -2,7 +2,7 @@
 
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
-#include "storage/user_model_status.hpp"
+#include "storage_readiness/user_model_status.hpp"
 
 #include <cstdint>
 #include <string>

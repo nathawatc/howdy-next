@@ -14,7 +14,7 @@
 #include "runtime/child_process.hpp"
 #include "runtime/compare_process.hpp"
 #include "runtime/lid_probe.hpp"
-#include "storage/user_model_status.hpp"
+#include "storage_readiness/user_model_status.hpp"
 #include "support/process_status.hpp"
 #include "support/scoped_fd.hpp"
 #include "test_support.hpp"

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "config_schema/runtime_config.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_types.hpp"
 #include "test/preview_session.hpp"
 #include "vision/video_capture.hpp"
 

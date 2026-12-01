@@ -1,9 +1,10 @@
 #include "base/face_metric.hpp"
-#include "storage/user_model_limits.hpp"
-#include "storage/user_model_location.hpp"
-#include "storage/user_model_status.hpp"
 #include "storage/user_model_store.hpp"
-#include "storage/user_model_types.hpp"
+#include "storage_readiness/user_model_descriptor.hpp"
+#include "storage_readiness/user_model_limits.hpp"
+#include "storage_readiness/user_model_location.hpp"
+#include "storage_readiness/user_model_status.hpp"
+#include "storage_readiness/user_model_types.hpp"
 #include "storage_test/user_models_test_support.hpp"
 #include "storage_testing/user_model_store_faults.hpp"
 #include "test_support.hpp"
@@ -166,9 +167,9 @@ namespace howdy::test::user_models {
 			return ok;
 		}
 
-		auto ExpectClearMutationFailures(const howdy::native::UserModelLocation &store_config,
-		                                 const std::filesystem::path            &model_path,
-		                                 const std::string                      &backend) -> bool {
+		auto ExpectClearMutationFailures(const howdy::native::LegacyUserModelLocation &store_config,
+		                                 const std::filesystem::path                  &model_path,
+		                                 const std::string &backend) -> bool {
 			const howdy::native::UserModelStore store(store_config);
 			bool                                ok = true;
 			{
@@ -296,9 +297,10 @@ namespace howdy::test::user_models {
 
 		// A first enrollment creates nothing at the model path before it commits, so whichever
 		// step fails or returns early, the path is left absent.
-		auto ExpectFirstEnrollmentFailures(const howdy::native::UserModelLocation &store_config,
-		                                   const std::filesystem::path            &models_dir,
-		                                   const howdy::native::NewUserModelEntry &entry) -> bool {
+		auto
+		ExpectFirstEnrollmentFailures(const howdy::native::LegacyUserModelLocation &store_config,
+		                              const std::filesystem::path                  &models_dir,
+		                              const howdy::native::NewUserModelEntry       &entry) -> bool {
 			namespace fs = std::filesystem;
 			using howdy::native::UserModelStatus;
 			using howdy::native::user_model_store_testing::Hooks;
@@ -444,9 +446,10 @@ namespace howdy::test::user_models {
 
 		// A model removed or replaced after a writer's last identity check is a changed model:
 		// before an update's exchange, and before a clear's unlink.
-		auto ExpectModelRemovedDuringCommit(const howdy::native::UserModelLocation &store_config,
-		                                    const std::filesystem::path            &model_path,
-		                                    const howdy::native::NewUserModelEntry &entry) -> bool {
+		auto
+		ExpectModelRemovedDuringCommit(const howdy::native::LegacyUserModelLocation &store_config,
+		                               const std::filesystem::path                  &model_path,
+		                               const howdy::native::NewUserModelEntry &entry) -> bool {
 			namespace fs = std::filesystem;
 			using howdy::native::UserModelStatus;
 

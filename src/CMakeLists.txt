@@ -3,23 +3,10 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 
 # Converted modules, leaves first; each folder is one howdy_add_module() target.
 foreach(module IN ITEMS base version install_paths command_catalog pam_catalog support
-                        protocol runtime_paths config_schema model_assets)
+                        protocol runtime_paths config_schema model_assets config_file
+                        storage_readiness)
   add_subdirectory(${module})
 endforeach()
-
-# The one secure open for reading the config (secure_config_open.hpp). Its test seam, the hook
-# between open and check, is exposed only through howdy_config_file_testing.
-add_library(howdy_config_file STATIC config_file/src/secure_config_open.cpp)
-howdy_configure_native_target(howdy_config_file)
-target_link_libraries(howdy_config_file PRIVATE howdy_support)
-target_include_directories(
-  howdy_config_file PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/config_file/testing/include"
-)
-add_library(howdy_config_file_testing INTERFACE)
-target_include_directories(
-  howdy_config_file_testing INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/config_file/testing/include"
-)
-target_link_libraries(howdy_config_file_testing INTERFACE howdy_config_file)
 
 add_library(
  howdy_config
@@ -110,22 +97,6 @@ target_link_libraries(
  PRIVATE howdy_runtime_paths howdy_model_assets howdy_vision_core
 )
 
-# Readiness, the store constructor, and the runtime descriptor open, without the codec or the
-# writers: root PAM links only this through howdy_runtime_descriptors.
-add_library(
- howdy_user_model_readiness
- STATIC
- storage/src/user_model_store/readiness.cpp
- storage/src/user_model_store/readiness/internal.hpp
-)
-howdy_configure_native_target(howdy_user_model_readiness)
-target_link_libraries(howdy_user_model_readiness PRIVATE howdy_support)
-# The store's private config embeds its fault hooks; only howdy_storage_testing builds a store
-# that has any.
-target_include_directories(
-  howdy_user_model_readiness PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/storage/testing/include"
-)
-
 add_library(
  howdy_user_models
  STATIC
@@ -142,7 +113,7 @@ target_include_directories(
 )
 target_link_libraries(
  howdy_user_models
- PUBLIC howdy_user_model_readiness
+ PUBLIC howdy_storage_readiness
  PRIVATE howdy_runtime_paths howdy_user_model_codec
 )
 
@@ -238,7 +209,7 @@ howdy_configure_native_target(howdy_runtime_descriptors)
 target_link_libraries(howdy_runtime_descriptors PRIVATE howdy_support)
 target_link_libraries(
  howdy_runtime_descriptors
- PUBLIC howdy_protocol howdy_user_model_readiness
+ PUBLIC howdy_protocol howdy_storage_readiness
  PRIVATE howdy_config_file
 )
 
@@ -340,7 +311,7 @@ if(BUILD_TESTING)
 
   foreach(module IN ITEMS base command_catalog config_file app auth_helper compare config
                           storage vision cli protocol runtime_paths config_schema model_assets
-                          support)
+                          support storage_readiness)
     add_subdirectory(${module}/tests)
   endforeach()
 endif()

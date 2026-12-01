@@ -6,7 +6,7 @@
 #include "protocol/helper_channel.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime_paths/runtime_paths.hpp"
-#include "storage/user_model_location.hpp"
+#include "storage_readiness/user_model_location.hpp"
 #include "support/passwd_lookup.hpp"
 
 #include <algorithm>
@@ -169,7 +169,7 @@ namespace howdy::native::auth_helper::command {
 				const auto opened = OpenRuntimeDescriptors(
 				    user, {
 				              .config           = ResolveConfigPath(),
-				              .user_models      = howdy::native::UserModelLocation({
+				              .user_models      = howdy::native::LegacyUserModelLocation({
 				                  .models_dir = ResolveUserModelsDir(),
 				                  .owner_uid  = 0,
 				              }),
