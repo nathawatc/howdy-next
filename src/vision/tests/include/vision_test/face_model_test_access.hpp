@@ -1,6 +1,7 @@
 #pragma once
 
-#include "vision/face_model/internal.hpp"
+#include "face_model/internal.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 
 #include <utility>
 
@@ -10,7 +11,7 @@ namespace howdy::native {
 		using Backend = FaceModel::Backend;
 
 		static auto Create(const FaceConfig &config, Backend backend) -> FaceModel {
-			return {config, std::move(backend)};
+			return {config, ResolveModelsDir(), std::move(backend)};
 		}
 	};
 

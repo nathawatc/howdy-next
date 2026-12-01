@@ -2,13 +2,12 @@
 
 #include "base/face_metric.hpp"
 #include "config_schema/runtime_config.hpp"
+#include "face_encoding/internal.hpp"
+#include "face_model/internal.hpp"
 #include "model_assets/model_file.hpp"
-#include "runtime_paths/runtime_paths.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_encoding.hpp"
-#include "vision/face_encoding/internal.hpp"
 #include "vision/face_inference.hpp"
-#include "vision/face_model/internal.hpp"
 #include "vision/frame_validation.hpp"
 
 #include <exception>
@@ -62,7 +61,7 @@ namespace howdy::native {
 		}
 	}  // namespace
 
-	FaceModel::FaceModel(const FaceConfig &config)
+	FaceModel::FaceModel(const FaceConfig &config, const std::filesystem::path &models_dir)
 	    : metric_(config.sface_metric)
 	    , backend_(std::make_unique<Backend>()) {
 		backend_->check_readiness = [](const std::filesystem::path &path) -> OpenCvModelReadiness {
@@ -77,7 +76,7 @@ namespace howdy::native {
 		backend_->create_recognizer = [](const std::string &path) -> cv::Ptr<cv::FaceRecognizerSF> {
 			return cv::FaceRecognizerSF::create(path, "");
 		};
-		Initialize(config);
+		Initialize(config, models_dir);
 		if (ok_) {
 			const auto detector      = detector_;
 			backend_->set_input_size = [detector](const cv::Size &size) -> void {
@@ -121,14 +120,14 @@ namespace howdy::native {
 		return *this;
 	}
 
-	FaceModel::FaceModel(const FaceConfig &config, Backend backend)
+	FaceModel::FaceModel(const FaceConfig &config, const std::filesystem::path &models_dir,
+	                     Backend backend)
 	    : metric_(config.sface_metric)
 	    , backend_(std::make_unique<Backend>(std::move(backend))) {
-		Initialize(config);
+		Initialize(config, models_dir);
 	}
 
-	void FaceModel::Initialize(const FaceConfig &config) {
-		const auto models_dir      = ResolveModelsDir();
+	void FaceModel::Initialize(const FaceConfig &config, const std::filesystem::path &models_dir) {
 		const auto yunet_model     = (models_dir / kYunetModel).string();
 		const auto sface_model     = (models_dir / kSfaceModel).string();
 		const auto score_threshold = config.yunet_score_threshold;

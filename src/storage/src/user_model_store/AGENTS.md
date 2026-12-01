@@ -6,8 +6,8 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Related:
 ## Boundaries
 
 - Fault-injection hooks live in `storage/testing/` (`storage_testing/user_model_store_faults.hpp`).
-  The private `UserModelStoreConfig` (`store_config.hpp`) embeds them, empty except in stores built
-  by `MakeUserModelStoreWithFaults`, which only tests link (`howdy_storage_testing`, INV-STO-002).
+  The test factory maps them into the store's private overrides. Tests link
+  `MakeUserModelStoreWithFaults` through the seam (`howdy_storage_testing`, INV-STO-002).
 - `transaction.cpp` owns the cohesive `Mutate` boundary (namespace lock -> secure open ->
   revalidation/identity check -> decide -> staged commit/exchange or move-aside removal ->
   rollback/cleanup -> durability); keep it in one auditable unit rather than splitting for LOC.

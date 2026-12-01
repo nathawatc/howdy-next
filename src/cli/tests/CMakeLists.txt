@@ -55,7 +55,7 @@ howdy_add_native_test(
 )
 target_link_libraries(
  howdy_enrollment_capture_test
- PRIVATE howdy_frame_processing howdy_opencv
+ PRIVATE howdy_vision howdy_opencv
 )
 
 howdy_add_native_test(
@@ -96,7 +96,7 @@ target_link_libraries(
  howdy_test_preview_session_test
  PRIVATE
   howdy_cli
-  howdy_preview_engine
+  howdy_vision
   howdy_opencv
 )
 

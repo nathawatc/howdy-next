@@ -82,6 +82,7 @@ native-howdy-needed-libraries labels=golden,no-sanitizer
 native-howdy-nonroot-path
 native-howdy-privileged-install-paths
 native-howdy-production-bindings
+native-howdy-state-coverage
 native-howdy-state-diagrams labels=golden
 native-howdy-verify
 native-howdy-version
@@ -105,6 +106,8 @@ native-runtime-paths
 native-set-cli
 native-snapshot-cli
 native-snapshot-writer
+native-storage-fault-matrix
+native-storage-transaction-state-diagram labels=golden
 native-support-identity
 native-support-secure-open
 native-test-cli

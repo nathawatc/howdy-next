@@ -6,6 +6,7 @@
 #include "vision/face_encoding.hpp"
 #include "vision/face_inference.hpp"
 
+#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -27,7 +28,7 @@ namespace howdy::native {
 		static constexpr const char *kYunetModel  = kYunetModelDescriptor.filename.data();
 		static constexpr const char *kSfaceModel  = kSfaceModelDescriptor.filename.data();
 
-		explicit FaceModel(const FaceConfig &config);
+		FaceModel(const FaceConfig &config, const std::filesystem::path &models_dir);
 		~FaceModel();
 
 		FaceModel(const FaceModel &)                     = delete;
@@ -51,8 +52,9 @@ namespace howdy::native {
 
 		friend class FaceModelTestAccess;
 
-		FaceModel(const FaceConfig &config, Backend backend);
-		void Initialize(const FaceConfig &config);
+		FaceModel(const FaceConfig &config, const std::filesystem::path &models_dir,
+		          Backend backend);
+		void Initialize(const FaceConfig &config, const std::filesystem::path &models_dir);
 		void SetInputSizeFromFrame(const cv::Mat &frame);
 		void SetError(std::string message);
 

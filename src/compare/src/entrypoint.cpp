@@ -13,6 +13,7 @@
 #include "entrypoint/internal.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_exit.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 #include "storage/user_models.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
@@ -63,7 +64,8 @@ namespace {
 		if (context.dependencies != nullptr) {
 			return howdy::native::FaceInferenceComplete(context.dependencies->inference);
 		}
-		auto const &model = context.face_model.emplace(context.face_config.get());
+		auto const &model = context.face_model.emplace(context.face_config.get(),
+		                                               howdy::native::ResolveModelsDir());
 		if (!model.Ok()) {
 			std::cerr << model.ErrorMessage() << "\n";
 			return false;

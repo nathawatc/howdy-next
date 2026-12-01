@@ -6,10 +6,11 @@
 #include "config/runtime_config_loader.hpp"
 #include "config_defaults/default_runtime_config.hpp"
 #include "config_schema/runtime_config.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
-#include "support/capture_exposure.hpp"
+#include "vision/capture_exposure.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_encoding.hpp"
 #include "vision/face_model.hpp"
@@ -72,7 +73,8 @@ namespace {
 			};
 		}
 
-		auto const &face_model = production_context->face_model.emplace(config.face);
+		auto const &face_model =
+		    production_context->face_model.emplace(config.face, howdy::native::ResolveModelsDir());
 		if (!face_model.Ok()) {
 			return howdy::native::add_internal::AddPreflightResult{
 			    .status        = howdy::native::add_internal::AddPreflightStatus::kFaceModelError,

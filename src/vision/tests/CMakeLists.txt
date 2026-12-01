@@ -9,14 +9,14 @@ howdy_add_native_test(
  native-face-detection
  face_detection_test.cpp
 )
-target_link_libraries(howdy_face_detection_test PRIVATE howdy_vision_core)
+target_link_libraries(howdy_face_detection_test PRIVATE howdy_vision)
 
 howdy_add_native_test(
  howdy_face_encoding_test
  native-face-encoding
  face_encoding_test.cpp
 )
-target_link_libraries(howdy_face_encoding_test PRIVATE howdy_vision_core)
+target_link_libraries(howdy_face_encoding_test PRIVATE howdy_vision)
 
 howdy_add_native_test(
  howdy_face_model_test
@@ -27,7 +27,7 @@ howdy_add_native_test(
 target_link_libraries(
  howdy_face_model_test
  PRIVATE
-  howdy_face_model
+  howdy_vision
   howdy_runtime_paths
 )
 
@@ -36,7 +36,7 @@ howdy_add_native_test(
  native-video-capture
  video_capture_test.cpp
 )
-target_link_libraries(howdy_video_capture_test PRIVATE howdy_vision_core)
+target_link_libraries(howdy_video_capture_test PRIVATE howdy_vision)
 
 howdy_add_native_test(
  howdy_frame_processing_test
@@ -45,7 +45,7 @@ howdy_add_native_test(
 )
 target_link_libraries(
  howdy_frame_processing_test
- PRIVATE howdy_frame_processing howdy_opencv
+ PRIVATE howdy_vision
 )
 
 howdy_add_native_test(
@@ -55,5 +55,12 @@ howdy_add_native_test(
 )
 target_link_libraries(
  howdy_preview_engine_test
- PRIVATE howdy_preview_engine
+ PRIVATE howdy_vision
 )
+
+howdy_add_native_test(
+ howdy_capture_exposure_test
+ native-capture-exposure
+ capture_exposure_test.cpp
+)
+target_link_libraries(howdy_capture_exposure_test PRIVATE howdy_vision)

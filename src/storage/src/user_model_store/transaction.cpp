@@ -1,11 +1,11 @@
 #include "base/bit_flags.hpp"
+#include "base/state_trace.hpp"
 #include "internal.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_descriptor/file_checks.hpp"
 #include "storage_readiness/user_model_limits.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
-#include "storage_testing/user_model_store_faults.hpp"
 #include "support/atomic_files.hpp"
 #include "support/eintr.hpp"
 #include "support/fd_io.hpp"
@@ -13,6 +13,8 @@
 #include "support/file_security.hpp"
 #include "support/scoped_fd.hpp"
 #include "user_model_codec/internal.hpp"
+#include "user_model_store/store_hooks.hpp"
+#include "user_model_store/transaction_states.hpp"
 
 #include <cerrno>
 #include <expected>
@@ -31,6 +33,11 @@
 #include <sys/types.h>
 
 namespace howdy::native::user_model_store_internal {
+
+	auto TransactionTraceSink() noexcept -> StateTraceSink & {
+		static constinit thread_local StateTraceSink sink;
+		return sink;
+	}
 
 	namespace {
 
@@ -106,8 +113,8 @@ namespace howdy::native::user_model_store_internal {
 			return AtomicRename(paths, mode);
 		}
 
-		auto SyncModelsDirectory(const std::filesystem::path           &path,
-		                         const user_model_store_testing::Hooks &hooks) -> bool {
+		auto SyncModelsDirectory(const std::filesystem::path &path, const StoreHooks &hooks)
+		    -> bool {
 			return !hooks.fail_parent_sync && SyncParentDirectory(path);
 		}
 
@@ -134,11 +141,28 @@ namespace howdy::native::user_model_store_internal {
 					   : AtomicFileCommitResult::kNotCommitted;
 		}
 
+		auto AbortStagedWrite(StagedFile &staged, AtomicFileCommitResult result)
+		    -> AtomicFileCommitResult {
+			staged.Cleanup();
+			TraceTransaction<kStaged, kWriteAborted>();
+			return result;
+		}
+
+		template <TransactionState from>
+		auto SyncCommittedMutation(const std::filesystem::path &path, const StoreHooks &hooks)
+		    -> AtomicFileCommitResult {
+			if (SyncModelsDirectory(path, hooks)) {
+				TraceTransaction<from, kDurable>();
+				return AtomicFileCommitResult::kCommitted;
+			}
+			TraceTransaction<from, kDurabilityUncertain>();
+			return AtomicFileCommitResult::kCommittedSyncFailed;
+		}
+
 		// Links a first model in with RENAME_NOREPLACE through InstallStagedFile, with the
 		// store's hooks standing in for the rename and the parent sync.
 		auto CommitFirstModel(StagedFile &staged, const std::filesystem::path &path,
-		                      const user_model_store_testing::Hooks &hooks)
-		    -> AtomicFileCommitResult {
+		                      const StoreHooks &hooks) -> AtomicFileCommitResult {
 			return InstallStagedFile(
 			    staged, path,
 			    [&hooks](const std::filesystem::path &destination) -> bool {
@@ -153,8 +177,7 @@ namespace howdy::native::user_model_store_internal {
 		// A failure leaves the staged file to the caller's StagedFile, which removes it before the
 		// namespace lock is released, except when the state is uncertain: then it stays on disk.
 		auto ExchangeStagedModel(StagedFile &staged, const std::filesystem::path &path,
-		                         int opened_fd, const user_model_store_testing::Hooks &hooks)
-		    -> AtomicFileCommitResult {
+		                         int opened_fd, const StoreHooks &hooks) -> AtomicFileCommitResult {
 			const auto exchange_result =
 			    RenameUnlessInjected({.from = staged.Path(), .to = path},
 				                     AtomicRenameMode::kExchange, hooks.exchange_errno);
@@ -166,10 +189,11 @@ namespace howdy::native::user_model_store_internal {
 				                         ? IdentityFailure(path, opened_fd)
 				                         : std::nullopt;
 				if (failure == AtomicFileCommitResult::kDestinationChanged) {
-					return *failure;
+					return AbortStagedWrite(staged, *failure);
 				}
-				return FailedAtomicRenameCommitResult(exchange_result);
+				return AbortStagedWrite(staged, FailedAtomicRenameCommitResult(exchange_result));
 			}
+			TraceTransaction<kStaged, kExchanged>();
 			// The exchange must have swapped out the opened model. If another actor replaced it
 			// after the identity check, exchange back and sync the directory before unlinking the
 			// staged file so a crash cannot leave the replacement under the staged name.
@@ -179,9 +203,12 @@ namespace howdy::native::user_model_store_internal {
 				        {.from = staged.Path(), .to = path}, AtomicRenameMode::kExchange,
 				        hooks.rollback_exchange_errno) == AtomicRenameResult::kSuccess &&
 				    SyncModelsDirectory(path, hooks)) {
+					staged.Cleanup();
+					TraceTransaction<kExchanged, kRestored>();
 					return *failure;
 				}
 				staged.Disarm();
+				TraceTransaction<kExchanged, kStateUncertain>();
 				return AtomicFileCommitResult::kStateUncertain;
 			}
 
@@ -191,8 +218,7 @@ namespace howdy::native::user_model_store_internal {
 				std::filesystem::remove(staged.Path(), ec);
 			}
 			staged.Disarm();
-			return SyncModelsDirectory(path, hooks) ? AtomicFileCommitResult::kCommitted
-			                                        : AtomicFileCommitResult::kCommittedSyncFailed;
+			return SyncCommittedMutation<kExchanged>(path, hooks);
 		}
 
 		// Commits `document` at `path`. With `opened_fd`, the model it names is exchanged for
@@ -200,13 +226,14 @@ namespace howdy::native::user_model_store_internal {
 		// RENAME_NOREPLACE, which refuses a path another actor has filled since the open.
 		auto WriteModelsAtomically(const std::filesystem::path      &path,
 		                           const user_model_codec::Document &document, int opened_fd,
-		                           const user_model_store_testing::Hooks &hooks)
-		    -> AtomicFileCommitResult {
+		                           const StoreHooks &hooks) -> AtomicFileCommitResult {
+			TraceTransaction<kDecided, kWritePending>();
 			const bool creating   = opened_fd < 0;
 			const auto serialized = user_model_codec::SerializeDocument(document);
 			if (!serialized.has_value() ||
 			    serialized->size() > user_model_limits::kMaxUserModelFileBytes ||
 			    !CleanupStaleWriteArtifacts(path)) {
+				TraceTransaction<kWritePending, kRefused>();
 				return AtomicFileCommitResult::kNotCommitted;
 			}
 			if (hooks.before_write_staging) {
@@ -219,20 +246,22 @@ namespace howdy::native::user_model_store_internal {
 			                                         : StagedFileMetadataPolicy::kPreserveExisting,
 			                                StagedFileParentPolicy::kRequireExisting);
 			if (!staged.has_value()) {
+				TraceTransaction<kWritePending, kRefused>();
 				return StagingFailureResult(path);
 			}
+			TraceTransaction<kWritePending, kStaged>();
 			if (hooks.fail_write || !WriteAllToFd(staged->Fd().Get(), *serialized)) {
-				return AtomicFileCommitResult::kNotCommitted;
+				return AbortStagedWrite(*staged, AtomicFileCommitResult::kNotCommitted);
 			}
 			if (hooks.fail_fsync || !SyncFd(staged->Fd().Get())) {
-				return AtomicFileCommitResult::kNotCommitted;
+				return AbortStagedWrite(*staged, AtomicFileCommitResult::kNotCommitted);
 			}
 			if (hooks.before_write_commit) {
 				hooks.before_write_commit(path);
 			}
 			if (!creating) {
 				if (const auto failure = IdentityFailure(path, opened_fd); failure.has_value()) {
-					return *failure;
+					return AbortStagedWrite(*staged, *failure);
 				}
 			}
 			// Runs on both paths: the last hook before the exchange or the no-replace link.
@@ -240,10 +269,18 @@ namespace howdy::native::user_model_store_internal {
 				hooks.after_write_identity_check(path);
 			}
 			if (creating) {
-				return CommitFirstModel(*staged, path, hooks);
+				const auto result = CommitFirstModel(*staged, path, hooks);
+				if (result == AtomicFileCommitResult::kCommitted) {
+					TraceTransaction<kStaged, kDurable>();
+				} else if (result == AtomicFileCommitResult::kCommittedSyncFailed) {
+					TraceTransaction<kStaged, kDurabilityUncertain>();
+				} else {
+					TraceTransaction<kStaged, kWriteAborted>();
+				}
+				return result;
 			}
 			if (!staged->Fd().Close()) {
-				return AtomicFileCommitResult::kNotCommitted;
+				return AbortStagedWrite(*staged, AtomicFileCommitResult::kNotCommitted);
 			}
 			return ExchangeStagedModel(*staged, path, opened_fd, hooks);
 		}
@@ -253,13 +290,15 @@ namespace howdy::native::user_model_store_internal {
 		// are done; the state is uncertain when either fails, since the move aside is the
 		// commit and may be what reaches the disk.
 		auto MoveAsideBack(const std::filesystem::path &aside, const std::filesystem::path &path,
-		                   AtomicFileCommitResult                 result,
-		                   const user_model_store_testing::Hooks &hooks) -> AtomicFileCommitResult {
+		                   AtomicFileCommitResult result, const StoreHooks &hooks)
+		    -> AtomicFileCommitResult {
 			if (AtomicRename({.from = aside, .to = path}, AtomicRenameMode::kNoReplace) !=
 			        AtomicRenameResult::kSuccess ||
 			    !SyncModelsDirectory(path, hooks)) {
+				TraceTransaction<kMovedAside, kStateUncertain>();
 				return AtomicFileCommitResult::kStateUncertain;
 			}
+			TraceTransaction<kMovedAside, kRestored>();
 			return result;
 		}
 
@@ -268,13 +307,15 @@ namespace howdy::native::user_model_store_internal {
 		// path after the identity check is moved back and reported as a changed model, as the
 		// exchange's own check does for an update. The move aside is the commit; a crash after
 		// it leaves only a staged-prefix file that the next write removes.
-		auto RemoveOpenedFile(const std::filesystem::path &path, int fd,
-		                      const user_model_store_testing::Hooks &hooks)
+		auto RemoveOpenedFile(const std::filesystem::path &path, int fd, const StoreHooks &hooks)
 		    -> AtomicFileCommitResult {
+			TraceTransaction<kDecided, kRemoving>();
 			if (fd < 0) {
+				TraceTransaction<kRemoving, kRefused>();
 				return AtomicFileCommitResult::kNotCommitted;
 			}
 			if (const auto failure = IdentityFailure(path, fd); failure.has_value()) {
+				TraceTransaction<kRemoving, kRefused>();
 				return *failure;
 			}
 			if (hooks.before_delete_commit) {
@@ -285,6 +326,7 @@ namespace howdy::native::user_model_store_internal {
 			const auto aside = path.parent_path() / kUserModelRemovalName;
 			// Free the aside name, which only a removal a crash interrupted can still hold.
 			if (unlink(aside.c_str()) != 0 && errno != ENOENT) {
+				TraceTransaction<kRemoving, kRefused>();
 				return AtomicFileCommitResult::kNotCommitted;
 			}
 			const auto move_result =
@@ -293,13 +335,16 @@ namespace howdy::native::user_model_store_internal {
 				// Removed or replaced since the identity check: the model changed.
 				if (const auto failure = IdentityFailure(path, fd);
 				    failure == AtomicFileCommitResult::kDestinationChanged) {
+					TraceTransaction<kRemoving, kRefused>();
 					return *failure;
 				}
 				// The aside name taken (EEXIST) leaves the model untouched; it did not change.
+				TraceTransaction<kRemoving, kRefused>();
 				return move_result == AtomicRenameResult::kDestinationExists
 				           ? AtomicFileCommitResult::kNotCommitted
 						   : FailedAtomicRenameCommitResult(move_result);
 			}
+			TraceTransaction<kRemoving, kMovedAside>();
 			if (const auto failure = IdentityFailure(aside, fd); failure.has_value()) {
 				return MoveAsideBack(aside, path, *failure, hooks);
 			}
@@ -314,8 +359,7 @@ namespace howdy::native::user_model_store_internal {
 			if (ec) {
 				return MoveAsideBack(aside, path, AtomicFileCommitResult::kNotCommitted, hooks);
 			}
-			return SyncModelsDirectory(path, hooks) ? AtomicFileCommitResult::kCommitted
-			                                        : AtomicFileCommitResult::kCommittedSyncFailed;
+			return SyncCommittedMutation<kMovedAside>(path, hooks);
 		}
 
 		// The namespace lock and the model, or why a writer could not get them.
@@ -520,7 +564,7 @@ namespace howdy::native::user_model_store_internal {
 		class UserModelStoreTransaction {
 		public:
 			UserModelStoreTransaction(std::filesystem::path path, ScopedFileLock namespace_lock,
-			                          ScopedFd file, user_model_store_testing::Hooks hooks)
+			                          ScopedFd file, StoreHooks hooks)
 			    : path_(std::move(path))
 			    , namespace_lock_(std::move(namespace_lock))
 			    , file_(std::move(file))
@@ -537,6 +581,7 @@ namespace howdy::native::user_model_store_internal {
 			[[nodiscard]] auto WriteDocument(const user_model_codec::Document &document) const
 			    -> AtomicFileCommitResult {
 				if (namespace_lock_.Get() < 0) {
+					TraceTransaction<kDecided, kRefused>();
 					return AtomicFileCommitResult::kNotCommitted;
 				}
 				return WriteModelsAtomically(path_, document, file_.Get(), hooks_);
@@ -544,6 +589,7 @@ namespace howdy::native::user_model_store_internal {
 
 			[[nodiscard]] auto RemoveFile() const -> AtomicFileCommitResult {
 				if (namespace_lock_.Get() < 0) {
+					TraceTransaction<kDecided, kRefused>();
 					return AtomicFileCommitResult::kNotCommitted;
 				}
 				return RemoveOpenedFile(path_, file_.Get(), hooks_);
@@ -556,8 +602,8 @@ namespace howdy::native::user_model_store_internal {
 			// model existed and a first one is to be linked in. Not locked: the root-only
 			// namespace lock serializes writers, and a user holding a descriptor to the file from
 			// the auth helper could otherwise stall them with flock.
-			ScopedFd                        file_;
-			user_model_store_testing::Hooks hooks_;
+			ScopedFd   file_;
+			StoreHooks hooks_;
 		};
 
 		auto IsMissingModelStatus(UserModelStatus status) -> bool {
@@ -735,6 +781,7 @@ namespace howdy::native::user_model_store_internal {
 		                            MutationDecision decision) -> UserModelMutationResult {
 			switch (decision.action) {
 				case MutationAction::kAbort:
+					TraceTransaction<kDecided, kRefused>();
 					// An abort never reports success, whatever status the decider gave it.
 					if (decision.status == UserModelStatus::kOk) {
 						return MutationFailure(UserModelStatus::kParseError,
@@ -769,6 +816,7 @@ namespace howdy::native::user_model_store_internal {
 					};
 				}
 			}
+			TraceTransaction<kDecided, kRefused>();
 			return MutationFailure(UserModelStatus::kParseError,
 			                       "Internal user model store invariant failed");
 		}
@@ -781,19 +829,25 @@ namespace howdy::native::user_model_store_internal {
 		const bool allow_missing = options.existence == MutationExistence::kAllowMissing;
 		auto       locked        = LockAndRevalidateForMutation(config, user, allow_missing);
 		if (locked.failure.has_value()) {
+			TraceTransaction<kBegin, kRefused>();
 			return std::move(*locked.failure);
 		}
+
+		TraceTransaction<kBegin, kGuarded>();
 
 		MutationContext context;
 		if (auto failure = PopulateMutationContext(config, locked.path, locked.opened.file.Get(),
 		                                           options, &context)) {
+			TraceTransaction<kGuarded, kRefused>();
 			return std::move(*failure);
 		}
 
 		UserModelStoreTransaction const transaction(std::move(locked.path),
 		                                            std::move(locked.opened.namespace_lock),
 		                                            std::move(locked.opened.file), config.hooks);
-		return CommitMutationDecision(transaction, context.document, decide(context));
+		auto                            decision = decide(context);
+		TraceTransaction<kGuarded, kDecided>();
+		return CommitMutationDecision(transaction, context.document, std::move(decision));
 	}
 
 }  // namespace howdy::native::user_model_store_internal

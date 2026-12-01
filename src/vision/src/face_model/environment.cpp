@@ -1,4 +1,4 @@
-#include "vision/face_model/internal.hpp"
+#include "face_model/internal.hpp"
 
 #include <array>
 #include <string>
@@ -14,7 +14,7 @@
 namespace howdy::native {
 	namespace {
 
-		// Per-version mapping is documented at ForcedDnnEngine() in vision/face_model/internal.hpp.
+		// Per-version mapping is documented at ForcedDnnEngine() in face_model/internal.hpp.
 #if CV_VERSION_MAJOR == 5 && CV_VERSION_MINOR == 0
 		constexpr int kForcedEngine = cv::dnn::ENGINE_NEW;
 #else

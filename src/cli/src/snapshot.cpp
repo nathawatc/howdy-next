@@ -7,7 +7,7 @@
 #include "config_schema/runtime_config.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "support/atomic_files.hpp"
-#include "support/capture_exposure.hpp"
+#include "vision/capture_exposure.hpp"
 #include "vision/video_capture.hpp"
 
 #include <chrono>

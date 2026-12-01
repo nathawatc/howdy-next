@@ -5,8 +5,7 @@ howdy_add_native_test(
 )
 target_link_libraries(
  howdy_config_entry_points_test
- PRIVATE howdy_config howdy_runtime_descriptors howdy_user_models
-         howdy_config_file_testing
+ PRIVATE howdy_config howdy_runtime_descriptors howdy_config_file_testing
 )
 
 howdy_add_native_test(howdy_runtime_file_capabilities_test native-runtime-file-capabilities

@@ -1,0 +1,24 @@
+stateDiagram-v2
+    Begin --> Refused : fail closed
+    Begin --> Guarded
+    Guarded --> Refused : fail closed
+    Guarded --> Decided
+    Decided --> Refused : fail closed
+    Decided --> WritePending
+    Decided --> Removing
+    WritePending --> Refused : fail closed
+    WritePending --> Staged
+    Staged --> WriteAborted : rollback
+    Staged --> Exchanged
+    Staged --> Durable
+    Staged --> DurabilityUncertain
+    Exchanged --> Restored : rollback
+    Exchanged --> StateUncertain : fail closed
+    Exchanged --> Durable
+    Exchanged --> DurabilityUncertain
+    Removing --> Refused : fail closed
+    Removing --> MovedAside
+    MovedAside --> Restored : rollback
+    MovedAside --> StateUncertain : fail closed
+    MovedAside --> Durable
+    MovedAside --> DurabilityUncertain

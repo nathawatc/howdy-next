@@ -30,7 +30,7 @@ string(
 string(
  CONCAT pam_forbidden_fix
  "remove the edge named in the chain, PAM reaches models through howdy_storage_readiness "
- "and howdy_runtime_descriptors, never howdy_user_models or vision"
+ "and howdy_runtime_descriptors, never howdy_storage or vision"
 )
 howdy_check_forbidden_closure(
  pam_howdy
@@ -40,8 +40,8 @@ howdy_check_forbidden_closure(
  DOCS "src/pam/AGENTS.md"
  FORBIDDEN
   howdy_opencv PkgConfig::OPENCV5
-  howdy_vision_core howdy_frame_processing howdy_preview_engine howdy_face_model
-  howdy_user_models howdy_user_model_codec PkgConfig::YYJSON
+  howdy_vision
+  howdy_storage PkgConfig::YYJSON
   howdy_cli howdy_cli_core howdy_command_catalog PkgConfig::LIBCURL PkgConfig::OPENSSL
   howdy_model_assets
   howdy_runtime_paths howdy_config_defaults

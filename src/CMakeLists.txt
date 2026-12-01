@@ -4,81 +4,10 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 # Converted modules, leaves first; each folder is one howdy_add_module() target.
 foreach(module IN ITEMS base version install_paths command_catalog pam_catalog support
                         protocol runtime_paths config_schema model_assets config_file
-                        storage_readiness config runtime_descriptors config_defaults)
+                        storage_readiness config runtime_descriptors config_defaults
+                        storage vision)
   add_subdirectory(${module})
 endforeach()
-
-add_library(
- howdy_vision_core
- STATIC
- vision/src/face_detection.cpp
- vision/src/face_encoding.cpp
- vision/src/video_capture.cpp
-)
-howdy_configure_native_target(howdy_vision_core)
-target_link_libraries(howdy_vision_core PRIVATE howdy_support)
-target_link_libraries(howdy_vision_core PUBLIC howdy_opencv
-                      howdy_config_schema)
-
-add_library(howdy_frame_processing STATIC vision/src/frame_processing.cpp)
-howdy_configure_native_target(howdy_frame_processing)
-target_link_libraries(howdy_frame_processing PUBLIC howdy_opencv
-                      howdy_config_schema)
-
-add_library(howdy_preview_engine STATIC vision/src/preview_engine.cpp)
-howdy_configure_native_target(howdy_preview_engine)
-target_link_libraries(
- howdy_preview_engine
- PUBLIC howdy_opencv
- PRIVATE howdy_frame_processing
-)
-
-
-add_library(howdy_user_model_codec STATIC
- storage/src/user_model_codec.cpp
- storage/src/user_model_codec/internal.hpp
- storage/src/user_model_codec/parsing.cpp
-)
-howdy_configure_native_target(howdy_user_model_codec)
-target_link_libraries(howdy_user_model_codec PRIVATE PkgConfig::YYJSON)
-
-add_library(
- howdy_face_model STATIC vision/src/face_model.cpp vision/src/face_model/environment.cpp
-)
-howdy_configure_native_target(howdy_face_model)
-target_link_libraries(
- howdy_face_model
- PUBLIC howdy_opencv howdy_config_schema
- PRIVATE howdy_runtime_paths howdy_model_assets howdy_vision_core
-)
-
-add_library(
- howdy_user_models
- STATIC
- storage/src/user_model_store.cpp
- storage/src/user_model_store/internal.hpp
- storage/src/user_model_store/mutations.cpp
- storage/src/user_model_store/transaction.cpp
- storage/src/user_models.cpp
-)
-howdy_configure_native_target(howdy_user_models)
-target_link_libraries(howdy_user_models PRIVATE howdy_support)
-target_include_directories(
-  howdy_user_models PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/storage/testing/include"
-)
-target_link_libraries(
- howdy_user_models
- PUBLIC howdy_storage_readiness
- PRIVATE howdy_runtime_paths howdy_user_model_codec
-)
-
-# MakeUserModelStoreWithFaults: stores with fault hooks, linked only by tests.
-add_library(howdy_storage_testing STATIC storage/testing/src/user_model_store_faults.cpp)
-howdy_configure_native_target(howdy_storage_testing)
-target_include_directories(
-  howdy_storage_testing PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/storage/testing/include"
-)
-target_link_libraries(howdy_storage_testing PUBLIC howdy_user_models)
 
 add_library(howdy_compare_args STATIC compare/src/args.cpp)
 howdy_configure_native_target(howdy_compare_args)
@@ -95,7 +24,7 @@ target_link_libraries(
   howdy_opencv
   howdy_config_schema
  PRIVATE
-  howdy_frame_processing
+  howdy_vision
 )
 
 add_library(
@@ -106,7 +35,7 @@ howdy_configure_native_target(howdy_compare_capture_session)
 target_link_libraries(
  howdy_compare_capture_session
  PUBLIC howdy_opencv
- PRIVATE howdy_vision_core
+ PRIVATE howdy_vision
 )
 
 add_library(
@@ -150,8 +79,9 @@ target_link_libraries(
   howdy_compare_privileges
   howdy_compare_sandbox
   howdy_compare_capture_session
-  howdy_face_model
-  howdy_user_models
+  howdy_vision
+  howdy_runtime_paths
+  howdy_storage
   howdy_compare_engine
   howdy_compare_logic
 )
@@ -222,12 +152,9 @@ target_link_libraries(
   howdy_opencv
   howdy_config
   howdy_config_defaults
-  howdy_face_model
-  howdy_user_models
+  howdy_vision
+  howdy_storage
   howdy_runtime_paths
-  howdy_vision_core
-  howdy_preview_engine
-  howdy_frame_processing
   PkgConfig::OPENSSL
 )
 

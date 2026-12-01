@@ -8,7 +8,7 @@ src/config/tests 2
 src/pam/tests 12
 src/protocol/tests 3
 src/storage/tests 3
-src/support/tests 3
+src/support/tests 2
 src/vision/tests 7
 tests/e2e 7
 tests/integration 3
