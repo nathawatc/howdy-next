@@ -1,18 +1,18 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/config_utils.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 #include "support/file_security/validation_root.hpp"
-
-#include <filesystem>
 
 namespace howdy::native::set_internal {
 
-	using ResolveConfigPathFn = std::filesystem::path (*)(void *context);
+	using ResolveConfigPathFn = RuntimePathResult (*)(void *context);
 
-	using UpdateConfigValueFn = ConfigWriteResult (*)(void                        *context,
-	                                                  const std::filesystem::path &config_path,
-	                                                  const ConfigValueUpdate     &update);
+	using UpdateConfigValueFn = ConfigWriteResult (*)(void                    *context,
+	                                                  const AbsolutePath      &config_path,
+	                                                  const ConfigValueUpdate &update);
 
 	struct SetDependencies {
 		void               *context             = nullptr;

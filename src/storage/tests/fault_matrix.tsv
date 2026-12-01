@@ -1,5 +1,5 @@
 # operation hook syscall occurrence errno status terminal destination staged_files
-invalid	none	none	0	none	invalid-user	Refused	old	0
+outside-root	none	none	0	none	insecure	Refused	old	0
 damaged	none	none	0	none	parse-error	Refused	old	0
 stale	none	none	0	none	changed	Refused	old	0
 append	before-lock	none	0	none	insecure	Refused	symlink	0

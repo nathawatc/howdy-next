@@ -1,10 +1,12 @@
 #pragma once
+#include "config_file/verified_config_fd.hpp"
 #include "module/auth_flow.hpp"
 #include "module/caller_thread.hpp"
 #include "pam_test/pam_test_support.hpp"
 #include "pam_testing/caller_thread.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "storage_readiness/user_model_status.hpp"
+#include "support/fd_io.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <array>
@@ -16,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -75,6 +78,9 @@ namespace howdy::test::auth_flow {
 			DescriptorFile() {
 				const howdy::native::ScopedFd file(
 				    open(path_.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+				if (!file.Valid() || !howdy::native::WriteAllToFd(file.Get(), "[]")) {
+					throw std::runtime_error("could not write the auth-flow descriptor fixture");
+				}
 			}
 
 			DescriptorFile(const DescriptorFile &)                     = delete;
@@ -203,11 +209,9 @@ namespace howdy::test::auth_flow {
 		return static_cast<const EligibilityFlowFixture *>(context)->runtime.effective_uid;
 	}
 
-	inline auto FlowLoadRuntimeConfig(void *context, int config_fd,
-	                                  const std::filesystem::path &path, uid_t owner_uid)
-	    -> howdy::native::RuntimeConfigLoadResult {
-		(void)config_fd;
-		(void)owner_uid;
+	inline auto FlowLoadRuntimeConfig(
+	    void *context, [[maybe_unused]] const howdy::native::VerifiedConfigFd &source,
+	    const std::filesystem::path &path) -> howdy::native::RuntimeConfigLoadResult {
 		auto &state = static_cast<EligibilityFlowFixture *>(context)->runtime;
 		++state.load_calls;
 		if (state.load_status != howdy::native::RuntimeConfigLoadStatus::kOk) {

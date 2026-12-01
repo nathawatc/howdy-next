@@ -1,10 +1,12 @@
 #include "list.hpp"
 
+#include "base/user_names.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "list/internal.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
+#include "with_model_user.hpp"
 
 #include <array>
 #include <cstdint>
@@ -70,7 +72,11 @@ namespace {
 			    .error_message = "User model store is not initialized",
 			};
 		}
-		return store->ListEntries(user, {});
+		return howdy::native::WithModelUser(
+		    user,
+		    [&](const howdy::native::ModelUserName &name) -> howdy::native::UserModelListResult {
+			    return store->ListEntries(name, {});
+		    });
 	}
 
 }  // namespace

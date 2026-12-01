@@ -1,7 +1,10 @@
+#include "base/absolute_path.hpp"
 #include "config_schema/runtime_config.hpp"
 #include "model_assets/model_file.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
+#include "model_assets/verified_model_asset.hpp"
 #include "runtime_paths/runtime_paths.hpp"
+#include "support/environment.hpp"
 #include "test_support.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_encoding.hpp"
@@ -19,6 +22,7 @@
 #include <string>
 #include <utility>
 
+#include <opencv2/core.hpp>
 #include <opencv2/core/cvstd_wrapper.hpp>
 #include <opencv2/core/hal/interface.h>
 #include <opencv2/core/mat.hpp>
@@ -365,6 +369,35 @@ namespace {
 		return ok;
 	}
 
+	auto TestPinnedModelBuffers() -> bool {
+		namespace native   = howdy::native;
+		const auto fixture = native::environment::GetEnv("HOWDY_FACE_MODEL_FIXTURE_DIR");
+		if (!fixture) {
+			return true;
+		}
+		const auto path = native::AbsolutePath::Parse(*fixture);
+		if (!path) {
+			return Expect(false, "pinned model fixture path is absolute");
+		}
+		auto assets = native::LoadVerifiedModelAssets(*path, {}, {path->Path()});
+		if (!assets) {
+			return Expect(false, "pinned model fixture hashes verify");
+		}
+		auto config                  = native::DefaultFaceConfig();
+		config.yunet_score_threshold = 0.0001F;
+		auto model                   = native::FaceModel::Create(config, std::move(*assets));
+		if (!Expect(model.Ok(), model.ErrorMessage())) {
+			return false;
+		}
+		cv::Mat frame(cv::Size(320, 320), CV_8UC3);
+		cv::RNG rng(1201);
+		rng.fill(frame, cv::RNG::UNIFORM, 0, 256);
+		const auto detected = model.Detect(frame);
+		return Expect(native::FaceDetectionSucceeded(detected) && !detected.detections.empty(),
+		              "the verified detector buffer runs inference") &&
+		       Expect(model.WarmUpRecognizer(), "the verified recognizer buffer runs inference");
+	}
+
 }  // namespace
 
 auto main() -> int {
@@ -391,12 +424,16 @@ auto main() -> int {
 		auto const model = howdy::native::FaceModelTestAccess::Create(
 		    howdy::native::DefaultFaceConfig(), std::move(backend));
 		const auto models_dir = howdy::native::ResolveModelsDir();
+		if (!models_dir) {
+			return 1;
+		}
 		ok &= Expect(model.Ok(), "default config model initializes");
-		ok &= Expect(detector_path == (models_dir / howdy::native::FaceModel::kYunetModel).string(),
+		ok &= Expect(detector_path ==
+		                 (models_dir->Path() / howdy::native::FaceModel::kYunetModel).string(),
 		             "default config uses canonical YuNet path");
-		ok &=
-		    Expect(recognizer_path == (models_dir / howdy::native::FaceModel::kSfaceModel).string(),
-			       "default config uses canonical SFace path");
+		ok &= Expect(recognizer_path ==
+		                 (models_dir->Path() / howdy::native::FaceModel::kSfaceModel).string(),
+		             "default config uses canonical SFace path");
 	}
 
 	ok &= howdy::test::face_model::RunFaceModelEnvironmentTests();
@@ -754,6 +791,7 @@ auto main() -> int {
 		}
 	}
 
+	ok &= TestPinnedModelBuffers();
 	ok &= TestFaceModelInferenceOperations();
 	ok &= TestRecognizerWarmUp();
 	ok &= TestFaceModelMoveSemantics();

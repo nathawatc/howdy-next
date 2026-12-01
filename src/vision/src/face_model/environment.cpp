@@ -1,10 +1,10 @@
+#include "support/environment.hpp"
+
 #include "face_model/internal.hpp"
 
 #include <array>
 #include <string>
 #include <string_view>
-
-#include <stdlib.h>
 
 #include <opencv2/core/utils/logger.defines.hpp>
 #include <opencv2/core/utils/logger.hpp>
@@ -100,13 +100,13 @@ namespace howdy::native {
 	auto ConfigureFaceModelEnvironment() -> bool {
 		InstallOpenCvLogFilter();
 		// Avoid environment mutation when compare has configured it before its worker starts.
-		const auto *engine = getenv("OPENCV_FORCE_DNN_ENGINE");
-		if (engine != nullptr && std::string_view(engine) == ForcedDnnEngine()) {
+		const auto engine = environment::GetEnv("OPENCV_FORCE_DNN_ENGINE");
+		if (engine == ForcedDnnEngine()) {
 			return true;
 		}
 		// Pin the intended engine: OpenCV 5.0 would otherwise fall back to the Classic engine,
 		// and an inherited value could select another engine such as ONNX Runtime.
-		return setenv("OPENCV_FORCE_DNN_ENGINE", ForcedDnnEngine(), 1) == 0;
+		return !environment::SetEnv("OPENCV_FORCE_DNN_ENGINE", ForcedDnnEngine());
 	}
 
 }  // namespace howdy::native

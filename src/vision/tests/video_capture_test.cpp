@@ -1,4 +1,5 @@
 #include "base/frame_limits.hpp"
+#include "support/capture_device_path.hpp"
 #include "test_support.hpp"
 #include "vision/video_capture.hpp"
 
@@ -187,8 +188,9 @@ namespace {
 	auto UnconfiguredDeviceIsRejectedBeforeOpen() -> bool {
 		auto capture =
 		    howdy::native::VideoCapture(howdy::native::CaptureSettings{.device_path = "none"});
-		const bool result = capture.Open();
-		bool       ok     = true;
+		const bool result =
+		    capture.Open(howdy::native::ResolveCaptureDevice(capture.ConfiguredDevice()));
+		bool ok = true;
 		ok &= Expect(!result, "unconfigured camera is rejected");
 		ok &= Expect(capture.ErrorMessage() == "Camera is not configured; set video.device_path",
 		             "unconfigured camera error is concise and names config setting");

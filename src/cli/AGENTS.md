@@ -5,9 +5,8 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../app/AGENTS.md`](../app/AGE
 ## Boundaries
 
 - Keep commands single-file until a genuine workflow or process seam emerges.
-  `confirmation_prompt.{cpp,hpp}` (shared `[y/N]` prompt for `clear` and `remove`) and
-  `privilege_drop.{cpp,hpp}` (permanent drop to the invoking user for `test` and the `config` editor)
-  are the only non-command components.
+  `confirmation_prompt.{cpp,hpp}` serves the shared `[y/N]` prompt for `clear` and `remove`.
+  Use `support` for process execution, credential changes, environment access, and file I/O.
 - Subcommands receive typed invocations from app dispatch and own command-specific semantic
   validation.
 - Keep editor, capture, and environment adapters in production code (`add.cpp`,
@@ -27,7 +26,9 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../app/AGENTS.md`](../app/AGE
 - Validate BGR frame batches in the snapshot writer and report commit-sync uncertainty without
   destructive retry.
 - Route enrollment capture diagnostics through `ClassifyEnrollmentCaptureFailure()`.
-- Drop root for good only through `DropPrivilegesPermanently`, and stop when it fails.
+- `RunForegroundEditor` verifies a permanent drop before executing a command. A root session must
+  have a resolved non-root invoking identity (INV-CFG-EDITOR-001).
+- Drop root for good through `DropPrivilegesPermanently` and make failures terminal.
 - `howdy test` never probes the invoking user's home or runtime dir as root: probe under that
   user's temporary effective IDs before the permanent drop, and fail closed if switching or
   restoring credentials fails.

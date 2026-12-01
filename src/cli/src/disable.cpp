@@ -1,5 +1,6 @@
 #include "disable.hpp"
 
+#include "base/absolute_path.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/config_utils.hpp"
 #include "config/runtime_config_loader.hpp"
@@ -9,7 +10,6 @@
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"
 
-#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -18,18 +18,19 @@ namespace {
 	constexpr int kDisableExitOk    = 0;
 	constexpr int kDisableExitAbort = 1;
 
-	auto ResolveConfigPathDependency([[maybe_unused]] void *context) -> std::filesystem::path {
+	auto ResolveConfigPathDependency([[maybe_unused]] void *context)
+	    -> howdy::native::RuntimePathResult {
 		return howdy::native::ResolveConfigPath();
 	}
 
-	auto LoadRuntimeConfigDependency(void *context, const std::filesystem::path &config_path)
+	auto LoadRuntimeConfigDependency(void *context, const howdy::native::AbsolutePath &config_path)
 	    -> howdy::native::RuntimeConfigLoadResult {
 		return howdy::native::LoadRuntimeConfig(
 		    config_path, howdy::native::DefaultSecureOwnerUid(),
 		    *static_cast<howdy::native::file_security_internal::ValidationRoot *>(context));
 	}
 
-	auto UpdateConfigValueDependency(void *context, const std::filesystem::path &config_path,
+	auto UpdateConfigValueDependency(void *context, const howdy::native::AbsolutePath &config_path,
 	                                 const howdy::native::ConfigValueUpdate &update)
 	    -> howdy::native::ConfigWriteResult {
 		return howdy::native::UpdateConfigValue(
@@ -67,8 +68,12 @@ auto howdy::native::disable_internal::DisableMainWithDependencies(
 		return kDisableExitAbort;
 	}
 
-	const auto config_path   = dependencies.resolve_config_path(dependencies.context);
-	auto       config_result = dependencies.load_runtime_config(dependencies.context, config_path);
+	const auto config_path = dependencies.resolve_config_path(dependencies.context);
+	if (!config_path) {
+		std::cerr << "Invalid config path: " << config_path.error().string() << "\n";
+		return kDisableExitAbort;
+	}
+	auto config_result = dependencies.load_runtime_config(dependencies.context, *config_path);
 	if (config_result.status != howdy::native::RuntimeConfigLoadStatus::kOk ||
 	    !config_result.config.has_value()) {
 		std::cerr << config_result.error_message << "\n";
@@ -83,7 +88,7 @@ auto howdy::native::disable_internal::DisableMainWithDependencies(
 	const auto &disabled_option = howdy::native::config_schema::RuntimeConfigOption(
 	    howdy::native::config_schema::OptionId::kCoreDisabled);
 	const auto result = dependencies.update_config_value(
-	    dependencies.context, config_path,
+	    dependencies.context, *config_path,
 	    {.key = std::string(disabled_option.key), .value = out_value});
 	if (result.status != howdy::native::ConfigWriteStatus::kOk) {
 		std::cout << (result.message.empty() ? "Failed to update \"disabled\" config option"

@@ -30,6 +30,10 @@ namespace howdy::native {
 	[[nodiscard]] auto DropPrivilegesPermanently(const InvokingUser &user) noexcept
 	    -> std::expected<PermanentlyDroppedPrivileges, IdentityError>;
 
+	// A process that started unelevated still needs no_new_privs before executing an editor.
+	[[nodiscard]] auto ConfirmUnprivilegedProcess() noexcept
+	    -> std::expected<PermanentlyDroppedPrivileges, IdentityError>;
+
 	class PermanentlyDroppedPrivileges final {
 	public:
 		~PermanentlyDroppedPrivileges() = default;
@@ -45,6 +49,9 @@ namespace howdy::native {
 
 	private:
 		friend auto DropPrivilegesPermanently(const InvokingUser &user) noexcept
+		    -> std::expected<PermanentlyDroppedPrivileges, IdentityError>;
+
+		friend auto ConfirmUnprivilegedProcess() noexcept
 		    -> std::expected<PermanentlyDroppedPrivileges, IdentityError>;
 
 		struct Identity {

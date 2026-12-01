@@ -1,62 +1,50 @@
-#ifndef _GNU_SOURCE
-#	define _GNU_SOURCE
-#endif
-
 #include "runtime_paths/runtime_paths.hpp"
 
+#include "base/absolute_path.hpp"
 #include "install_paths/install_paths.hpp"
+#include "support/credentials.hpp"
+#include "support/environment.hpp"
 
+#include <expected>
 #include <filesystem>
-
-#include <stdlib.h>
-#include <unistd.h>
+#include <utility>
 
 namespace howdy::native {
 
 	namespace {
 
-		auto AllowEnvPathOverrides() -> bool {
-			return geteuid() == getuid() && getegid() == getgid();
-		}
-
-		auto PathFromEnv(const char *name) -> std::filesystem::path {
-			if (!AllowEnvPathOverrides()) {
-				return {};
-			}
-
-			if (const char *value = secure_getenv(name); value != nullptr && *value != '\0') {
-				std::filesystem::path path(value);
-				// Relative overrides keep their long-standing silent fallback to the configured
-				// path. An absolute '..' override is returned unchanged so the file_security.hpp
-				// helpers reject it; normalizing it here would quietly pick another directory.
-				if (path.is_absolute()) {
-					return path;
+		auto SelectRuntimePath(const char *env_name, const std::filesystem::path &configured_path)
+		    -> RuntimePathResult {
+			auto selected = configured_path;
+			if (credentials::IdsAreUnelevated()) {
+				if (const auto value = environment::SecureGetEnv(env_name)) {
+					std::filesystem::path candidate(*value);
+					if (candidate.is_absolute()) {
+						selected = std::move(candidate);
+					}
 				}
 			}
-			return {};
-		}
-
-		auto SelectRuntimePath(const char *env_name, const std::filesystem::path &configured_path)
-		    -> std::filesystem::path {
-			const auto env_path = PathFromEnv(env_name);
-			return env_path.empty() ? configured_path : env_path;
+			if (auto parsed = AbsolutePath::Parse(selected.native())) {
+				return std::move(*parsed);
+			}
+			return std::unexpected(std::move(selected));
 		}
 
 	}  // namespace
 
-	auto ResolveConfigPath() -> std::filesystem::path {
+	auto ResolveConfigPath() -> RuntimePathResult {
 		return SelectRuntimePath(kConfigPathEnvVar, kConfiguredConfigPath);
 	}
 
-	auto ResolveModelsDir() -> std::filesystem::path {
+	auto ResolveModelsDir() -> RuntimePathResult {
 		return SelectRuntimePath(kModelsDirEnvVar, kConfiguredModelsDir);
 	}
 
-	auto ResolveUserModelsDir() -> std::filesystem::path {
+	auto ResolveUserModelsDir() -> RuntimePathResult {
 		return SelectRuntimePath(kUserModelsDirEnvVar, kConfiguredUserModelsDir);
 	}
 
-	auto ResolveLogPath() -> std::filesystem::path {
+	auto ResolveLogPath() -> RuntimePathResult {
 		return SelectRuntimePath(kLogPathEnvVar, kConfiguredLogPath);
 	}
 

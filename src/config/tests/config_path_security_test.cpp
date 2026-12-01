@@ -1,6 +1,7 @@
 #include "base/bit_flags.hpp"
 #include "config/config_utils.hpp"
 #include "config_file/secure_config_open.hpp"
+#include "config_path_test_support.hpp"
 #include "config_reader/internal.hpp"
 #include "config_test/config_utils_test_support.hpp"
 #include "config_validation/internal.hpp"
@@ -72,7 +73,7 @@ namespace howdy::test {
 				return true;
 			}
 			auto waiting = std::async(std::launch::async, [&] -> native::ConfigWriteResult {
-				return native::UpdateConfigValue(
+				return howdy::test::config_input::UpdateConfigValue(
 				    context.config_path, {.key = "disabled", .value = "true"},
 				    {.validate_runtime = false, .validation_root = {context.temp_root}});
 			});
@@ -108,7 +109,7 @@ namespace howdy::test {
 		ec.clear();
 		fs::create_symlink("/tmp", lock_failure_path, ec);
 		ok &= Expect(!ec, "create config lock symlink for lock failure");
-		auto lock_result = howdy::native::UpdateConfigValue(
+		auto lock_result = howdy::test::config_input::UpdateConfigValue(
 		    context.config_path, {.key = "disabled", .value = "false"},
 		    {.validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &= Expect(lock_result.status == howdy::native::ConfigWriteStatus::kLockFailed &&
@@ -122,7 +123,7 @@ namespace howdy::test {
 		             "create pre-existing lock file with relaxed permissions");
 		ok &= Expect(chmod(lock_failure_path.c_str(), 0644) == 0,
 		             "set config lock file group/world-readable");
-		lock_result = howdy::native::UpdateConfigValue(
+		lock_result = howdy::test::config_input::UpdateConfigValue(
 		    context.config_path, {.key = "disabled", .value = "false"},
 		    {.validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &= Expect(lock_result.status == howdy::native::ConfigWriteStatus::kLockFailed &&
@@ -132,7 +133,7 @@ namespace howdy::test {
 		                 lock_result.message);
 		ok &= Expect(chmod(lock_failure_path.c_str(), 0664) == 0,
 		             "set config lock file group-writable");
-		lock_result = howdy::native::UpdateConfigValue(
+		lock_result = howdy::test::config_input::UpdateConfigValue(
 		    context.config_path, {.key = "disabled", .value = "false"},
 		    {.validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &= Expect(lock_result.status == howdy::native::ConfigWriteStatus::kLockFailed &&
@@ -150,7 +151,7 @@ namespace howdy::test {
 		ec.clear();
 		ok &= Expect(link(lock_failure_path.c_str(), lock_hardlink.c_str()) == 0,
 		             "hard-link config lock file");
-		lock_result = howdy::native::UpdateConfigValue(
+		lock_result = howdy::test::config_input::UpdateConfigValue(
 		    context.config_path, {.key = "disabled", .value = "false"},
 		    {.validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &= Expect(lock_result.status == howdy::native::ConfigWriteStatus::kLockFailed &&
@@ -182,7 +183,7 @@ namespace howdy::test {
 		             "write install-failure config");
 		howdy::native::ConfigWriteResult update_result;
 		bool                             update_failed = false;
-		const auto install_failure_security            = howdy::native::CheckSecureConfigPath(
+		const auto install_failure_security = howdy::test::config_input::CheckSecureConfigPath(
 		    install_failure_path, howdy::native::DefaultSecureOwnerUid(), {context.temp_root});
 		ok &= Expect(install_failure_security.ok,
 		             "install-failure config passes secure path check before update");
@@ -192,7 +193,7 @@ namespace howdy::test {
 		const bool set_file_size_limit = file_size_limit_guard.SetZero();
 		ok &= Expect(set_file_size_limit, "set file-size limit for install-failure test");
 		if (install_failure_security.ok && set_file_size_limit) {
-			update_result = howdy::native::UpdateConfigValue(
+			update_result = howdy::test::config_input::UpdateConfigValue(
 			    install_failure_path, {.key = "disabled", .value = "true"},
 			    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 			update_failed = update_result.status != howdy::native::ConfigWriteStatus::kOk;
@@ -217,7 +218,7 @@ namespace howdy::test {
 		             "write symlink config target");
 		fs::create_symlink(symlink_target, symlink_config, ec);
 		ok &= Expect(!ec, "create symlinked config path");
-		const auto symlink_result = howdy::native::UpdateConfigValue(
+		const auto symlink_result = howdy::test::config_input::UpdateConfigValue(
 		    symlink_config, {.key = "disabled", .value = "true"},
 		    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &= Expect(symlink_result.status == howdy::native::ConfigWriteStatus::kInsecurePath,
@@ -231,9 +232,9 @@ namespace howdy::test {
 		             "config lock absent before insecure config update");
 		ok &= Expect(chmod(context.config_path.c_str(), 0666) == 0,
 		             "make config file world-writable");
-		ok &= Expect(howdy::native::UpdateConfigValue(context.config_path,
-		                                              {.key = "disabled", .value = "false"},
-		                                              {.validation_root = {context.temp_root}})
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
+		                 context.config_path, {.key = "disabled", .value = "false"},
+		                 {.validation_root = {context.temp_root}})
 		                     .status != howdy::native::ConfigWriteStatus::kOk,
 		             "update_config_value rejects insecure config permissions");
 		ok &= Expect(!fs::exists(config_lock_path),
@@ -251,14 +252,14 @@ namespace howdy::test {
 		ok &= Expect(!ec && !fs::exists(insecure_config_lock_path),
 		             "config lock absent before insecure directory update");
 		ok &= Expect(chmod(insecure_dir.c_str(), 0777) == 0, "make config dir world-writable");
-		ok &= Expect(!howdy::native::CheckSecureConfigPath(insecure_config_path,
-		                                                   howdy::native::DefaultSecureOwnerUid(),
-		                                                   {context.temp_root})
-		                  .ok,
-		             "check_secure_config_path rejects insecure config directory");
-		ok &= Expect(howdy::native::UpdateConfigValue(insecure_config_path,
-		                                              {.key = "disabled", .value = "true"},
-		                                              {.validation_root = {context.temp_root}})
+		ok &= Expect(
+		    !howdy::test::config_input::CheckSecureConfigPath(
+		         insecure_config_path, howdy::native::DefaultSecureOwnerUid(), {context.temp_root})
+		         .ok,
+		    "check_secure_config_path rejects insecure config directory");
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
+		                 insecure_config_path, {.key = "disabled", .value = "true"},
+		                 {.validation_root = {context.temp_root}})
 		                     .status != howdy::native::ConfigWriteStatus::kOk,
 		             "update_config_value rejects insecure config directory");
 		ok &= Expect(!fs::exists(insecure_config_lock_path),
@@ -279,14 +280,14 @@ namespace howdy::test {
 		             "config lock absent before insecure ancestor update");
 		ok &= Expect(chmod(insecure_ancestor_root.c_str(), 0777) == 0,
 		             "make ancestor config dir world-writable");
-		ok &= Expect(!howdy::native::CheckSecureConfigPath(nested_config_path,
-		                                                   howdy::native::DefaultSecureOwnerUid(),
-		                                                   {context.temp_root})
-		                  .ok,
-		             "check_secure_config_path rejects insecure ancestor directory");
-		ok &= Expect(howdy::native::UpdateConfigValue(nested_config_path,
-		                                              {.key = "disabled", .value = "true"},
-		                                              {.validation_root = {context.temp_root}})
+		ok &= Expect(
+		    !howdy::test::config_input::CheckSecureConfigPath(
+		         nested_config_path, howdy::native::DefaultSecureOwnerUid(), {context.temp_root})
+		         .ok,
+		    "check_secure_config_path rejects insecure ancestor directory");
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
+		                 nested_config_path, {.key = "disabled", .value = "true"},
+		                 {.validation_root = {context.temp_root}})
 		                     .status != howdy::native::ConfigWriteStatus::kOk,
 		             "update_config_value rejects insecure ancestor directory");
 		ok &= Expect(!fs::exists(nested_config_lock_path),
@@ -303,7 +304,7 @@ namespace howdy::test {
 		             "write config in unreadable dir");
 		ok &= Expect(chmod(unreadable_dir.c_str(), 0000) == 0, "make config dir unreadable");
 		if (geteuid() != 0) {
-			const auto unreadable_check = howdy::native::CheckSecureConfigPath(
+			const auto unreadable_check = howdy::test::config_input::CheckSecureConfigPath(
 			    unreadable_config_path, howdy::native::DefaultSecureOwnerUid(),
 			    {context.temp_root});
 			ok &= Expect(!unreadable_check.ok,
@@ -316,7 +317,7 @@ namespace howdy::test {
 			             "inaccessible config path warns against insecure permissions");
 		}
 		if (geteuid() != 0) {
-			const auto uninspected = howdy::native::UpdateConfigValue(
+			const auto uninspected = howdy::test::config_input::UpdateConfigValue(
 			    unreadable_config_path, {.key = "disabled", .value = "true"},
 			    {.lock = false, .validation_root = {context.temp_root}});
 			ok &= Expect(uninspected.status == howdy::native::ConfigWriteStatus::kReadFailed,
@@ -329,7 +330,7 @@ namespace howdy::test {
 		ok &= Expect(WriteConfigTestFile(protected_path, "[core]\ndisabled = false\n"),
 		             "write protected config");
 		ok &= Expect(chmod(protected_path.c_str(), 0600) == 0, "set protected config mode");
-		const auto strict_root_check = howdy::native::CheckSecureConfigPath(
+		const auto strict_root_check = howdy::test::config_input::CheckSecureConfigPath(
 		    protected_path, static_cast<uid_t>(0), {context.temp_root});
 		if (geteuid() != 0) {
 			ok &= Expect(!strict_root_check.ok,
@@ -340,7 +341,7 @@ namespace howdy::test {
 			ok &= Expect(strict_root_check.ok,
 			             "strict root-owned config check accepts root-owned config");
 		}
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 protected_path, {.key = "disabled", .value = "true"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
 		                     .status == howdy::native::ConfigWriteStatus::kOk,
@@ -353,7 +354,7 @@ namespace howdy::test {
 		const auto hardlink_path = context.temp_root / "protected-hardlink.ini";
 		ok &= Expect(link(protected_path.c_str(), hardlink_path.c_str()) == 0,
 		             "create hard link to protected config");
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 hardlink_path, {.key = "disabled", .value = "false"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
 		                     .status != howdy::native::ConfigWriteStatus::kOk,

@@ -4,14 +4,13 @@
 #include "config_schema/runtime_config.hpp"
 #include "face_encoding/internal.hpp"
 #include "face_model/internal.hpp"
-#include "model_assets/model_file.hpp"
+#include "model_assets/verified_model_asset.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_encoding.hpp"
 #include "vision/face_inference.hpp"
 #include "vision/frame_validation.hpp"
 
 #include <exception>
-#include <filesystem>
 #include <memory>
 #include <new>
 #include <string>
@@ -25,11 +24,8 @@
 #include <opencv2/imgproc.hpp>
 #include <opencv2/objdetect/face.hpp>
 
-#include <sys/types.h>
-
 namespace howdy::native {
 	namespace {
-		constexpr auto kFaceModelNotReadyMessage          = "Face model is not ready";
 		constexpr auto kFaceDetectorInitializationMessage = "Failed to initialize face detector";
 		constexpr auto kFaceRecognizerInitializationMessage =
 		    "Failed to initialize face recognizer";
@@ -61,31 +57,33 @@ namespace howdy::native {
 		}
 	}  // namespace
 
-	FaceModel::FaceModel(const FaceConfig &config, const std::filesystem::path &models_dir)
-	    : metric_(config.sface_metric)
-	    , backend_(std::make_unique<Backend>()) {
-		backend_->check_readiness = [](const std::filesystem::path &path) -> OpenCvModelReadiness {
-			return CheckOpencvModelReadiness(path, "OpenCV face model file", static_cast<uid_t>(0));
-		};
-		backend_->create_detector = [](const std::string &path, const cv::Size &size,
-		                               float score_threshold, float nms_threshold,
-		                               int top_k) -> cv::Ptr<cv::FaceDetectorYN> {
-			return cv::FaceDetectorYN::create(path, "", size, score_threshold, nms_threshold,
-			                                  top_k);
-		};
-		backend_->create_recognizer = [](const std::string &path) -> cv::Ptr<cv::FaceRecognizerSF> {
-			return cv::FaceRecognizerSF::create(path, "");
-		};
-		Initialize(config, models_dir);
-		if (ok_) {
-			const auto detector      = detector_;
-			backend_->set_input_size = [detector](const cv::Size &size) -> void {
+	auto FaceModel::Create(const FaceConfig &config, VerifiedModelAssetSet &&assets) -> FaceModel {
+		const auto owned_assets = std::move(assets);
+		FaceModel  model(config, {});
+		if (owned_assets.Detector().Bytes().empty() || owned_assets.Recognizer().Bytes().empty()) {
+			model.SetError(kFaceModelNotReadyMessage);
+			return model;
+		}
+		model.InitializeNetworks({
+		    .create_detector = [&model, &config, &owned_assets] -> cv::Ptr<cv::FaceDetectorYN> {
+			    return cv::FaceDetectorYN::create("onnx", owned_assets.Detector().Bytes(), {},
+				                                  model.input_size_, config.yunet_score_threshold,
+				                                  config.yunet_nms_threshold, config.yunet_top_k);
+		    },
+		    .create_recognizer = [&owned_assets] -> cv::Ptr<cv::FaceRecognizerSF> {
+			    return cv::FaceRecognizerSF::create("onnx", owned_assets.Recognizer().Bytes(), {});
+		    },
+		});
+		if (model.ok_) {
+			const auto detector            = model.detector_;
+			model.backend_->set_input_size = [detector](const cv::Size &size) -> void {
 				detector->setInputSize(size);
 			};
-			backend_->detect = [detector](const cv::Mat &frame, cv::Mat &faces) -> void {
+			model.backend_->detect = [detector](const cv::Mat &frame, cv::Mat &faces) -> void {
 				detector->detect(frame, faces);
 			};
 		}
+		return model;
 	}
 
 	FaceModel::~FaceModel() = default;
@@ -120,51 +118,22 @@ namespace howdy::native {
 		return *this;
 	}
 
-	FaceModel::FaceModel(const FaceConfig &config, const std::filesystem::path &models_dir,
-	                     Backend backend)
+	FaceModel::FaceModel(const FaceConfig &config, Backend backend)
 	    : metric_(config.sface_metric)
-	    , backend_(std::make_unique<Backend>(std::move(backend))) {
-		Initialize(config, models_dir);
-	}
+	    , backend_(std::make_unique<Backend>(std::move(backend))) {}
 
-	void FaceModel::Initialize(const FaceConfig &config, const std::filesystem::path &models_dir) {
-		const auto yunet_model     = (models_dir / kYunetModel).string();
-		const auto sface_model     = (models_dir / kSfaceModel).string();
-		const auto score_threshold = config.yunet_score_threshold;
-		const auto nms_threshold   = config.yunet_nms_threshold;
-		const auto top_k           = config.yunet_top_k;
-
-		if (!backend_->check_readiness) {
-			SetError(kFaceModelNotReadyMessage);
-			return;
-		}
-
-		for (const auto &model_path : {yunet_model, sface_model}) {
-			OpenCvModelReadiness readiness;
-			try {
-				readiness = backend_->check_readiness(model_path);
-			} catch (const std::exception &) {
-				SetError(kFaceModelNotReadyMessage);
-				return;
-			}
-			if (readiness.status != OpenCvModelStatus::kOk) {
-				SetError(kFaceModelNotReadyMessage);
-				return;
-			}
-		}
-
+	void FaceModel::InitializeNetworks(const NetworkFactories &factories) {
 		if (!ConfigureFaceModelEnvironment()) {
 			SetError(kOpenCvDnnEngineConfigErrorMessage);
 			return;
 		}
 
-		if (!backend_->create_detector) {
+		if (!factories.create_detector) {
 			SetError(kFaceDetectorInitializationMessage);
 			return;
 		}
 		try {
-			detector_ = backend_->create_detector(yunet_model, input_size_, score_threshold,
-			                                      nms_threshold, top_k);
+			detector_ = factories.create_detector();
 		} catch (const std::exception &error) {
 			SetError(InitializationFailureMessage(kFaceDetectorInitializationMessage, error));
 			return;
@@ -174,12 +143,12 @@ namespace howdy::native {
 			return;
 		}
 
-		if (!backend_->create_recognizer) {
+		if (!factories.create_recognizer) {
 			SetError(kFaceRecognizerInitializationMessage);
 			return;
 		}
 		try {
-			recognizer_ = backend_->create_recognizer(sface_model);
+			recognizer_ = factories.create_recognizer();
 		} catch (const std::exception &error) {
 			SetError(InitializationFailureMessage(kFaceRecognizerInitializationMessage, error));
 			return;

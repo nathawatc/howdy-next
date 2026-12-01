@@ -1,10 +1,14 @@
 #include "config/runtime_config_loader.hpp"
 #include "config_defaults/default_runtime_config.hpp"
 #include "config_file/secure_config_open.hpp"
+#include "config_file/verified_config_fd.hpp"
 #include "config_file_testing/open_hooks.hpp"
+#include "config_path_test_support.hpp"
 #include "config_schema/config_limits.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "support/file_security.hpp"
+#include "support/scoped_fd.hpp"
+#include "support/secure_open.hpp"
 #include "test_support.hpp"
 
 #include <array>
@@ -45,10 +49,25 @@ namespace {
 		return WriteFile(path, content) && chmod(path.c_str(), 0644) == 0;
 	}
 
+	auto LoadTransportConfig(int descriptor, const std::filesystem::path &display_path, uid_t owner)
+	    -> howdy::native::RuntimeConfigLoadResult {
+		namespace native = howdy::native;
+		const auto proof = native::VerifyInheritedConfigFd(
+		    native::ScopedFd(fcntl(descriptor, F_DUPFD_CLOEXEC, 3)), owner);
+		if (!proof) {
+			return {
+			    .path          = display_path,
+			    .error_message = native::DescribeSecureOpenError(
+			        proof.error(), native::kConfigFileLabel, display_path, owner),
+			    .error_code = proof.error().error_number,
+			};
+		}
+		return native::LoadRuntimeConfigFromFd(*proof, display_path);
+	}
+
 	// Descriptors stand in for ones another process opened: no path is walked, so only the
 	// descriptor itself decides, and the shared file offset must not move.
 	auto ExpectDescriptorLoading(const std::filesystem::path &temp_root) -> bool {
-		using howdy::native::LoadRuntimeConfigFromFd;
 		using howdy::native::RuntimeConfigLoadStatus;
 		using howdy::test::ScopedFd;
 		bool                        ok           = true;
@@ -62,7 +81,7 @@ namespace {
 		const ScopedFd valid_fd(open(valid_path.c_str(), O_RDONLY | O_CLOEXEC));
 		ok &= Expect(valid_fd.Valid() && lseek(valid_fd.Get(), 3, SEEK_SET) == 3,
 		             "open descriptor config away from offset 0");
-		const auto valid = LoadRuntimeConfigFromFd(valid_fd.Get(), display_path, owner);
+		const auto valid = LoadTransportConfig(valid_fd.Get(), display_path, owner);
 		ok &= Expect(valid.ok && valid.status == RuntimeConfigLoadStatus::kOk &&
 		                 valid.config.has_value() && valid.config->core.disabled &&
 		                 valid.config->video.timeout == 7,
@@ -71,7 +90,7 @@ namespace {
 		             "descriptor config reports the display path");
 		ok &= Expect(lseek(valid_fd.Get(), 0, SEEK_CUR) == 3,
 		             "descriptor config load leaves the shared offset alone");
-		ok &= Expect(LoadRuntimeConfigFromFd(valid_fd.Get(), display_path, owner).ok,
+		ok &= Expect(LoadTransportConfig(valid_fd.Get(), display_path, owner).ok,
 		             "descriptor config loads again from the same descriptor");
 
 		{
@@ -84,19 +103,19 @@ namespace {
 			ok &= Expect(rename(snapshot_path.c_str(), moved_path.c_str()) == 0 &&
 			                 WriteSecureConfig(snapshot_path, "[video]\ntimeout = 9\n"),
 			             "move snapshot config and write another at its path");
-			const auto moved = LoadRuntimeConfigFromFd(snapshot_fd.Get(), display_path, owner);
+			const auto moved = LoadTransportConfig(snapshot_fd.Get(), display_path, owner);
 			ok &= Expect(moved.ok && moved.config.has_value() && moved.config->video.timeout == 7,
 			             "descriptor config ignores what its old path now names");
 
 			// Once the file is unlinked (replaced or removed) it has no link left, and the
 			// load fails closed instead of using the stale contents.
 			ok &= Expect(unlink(moved_path.c_str()) == 0, "unlink snapshot descriptor config");
-			ok &= ExpectFailure(LoadRuntimeConfigFromFd(snapshot_fd.Get(), display_path, owner),
+			ok &= ExpectFailure(LoadTransportConfig(snapshot_fd.Get(), display_path, owner),
 			                    RuntimeConfigLoadStatus::kPathError, "unlinked descriptor config");
 		}
 
 		const auto wrong_owner =
-		    LoadRuntimeConfigFromFd(valid_fd.Get(), display_path, static_cast<uid_t>(owner + 1));
+		    LoadTransportConfig(valid_fd.Get(), display_path, static_cast<uid_t>(owner + 1));
 		ok &= ExpectFailure(wrong_owner, RuntimeConfigLoadStatus::kPathError,
 		                    "descriptor config with another owner");
 		ok &= Expect(wrong_owner.error_message.contains("owned by UID") &&
@@ -105,11 +124,11 @@ namespace {
 
 		ok &= Expect(fchmod(valid_fd.Get(), 0664) == 0, "make descriptor config group-writable");
 		ok &=
-		    ExpectFailure(LoadRuntimeConfigFromFd(valid_fd.Get(), display_path, owner),
+		    ExpectFailure(LoadTransportConfig(valid_fd.Get(), display_path, owner),
 			              RuntimeConfigLoadStatus::kPathError, "group-writable descriptor config");
 		ok &= Expect(fchmod(valid_fd.Get(), 0646) == 0, "make descriptor config world-writable");
 		ok &=
-		    ExpectFailure(LoadRuntimeConfigFromFd(valid_fd.Get(), display_path, owner),
+		    ExpectFailure(LoadTransportConfig(valid_fd.Get(), display_path, owner),
 			              RuntimeConfigLoadStatus::kPathError, "world-writable descriptor config");
 		ok &= Expect(fchmod(valid_fd.Get(), 0644) == 0, "restore descriptor config mode");
 
@@ -117,7 +136,7 @@ namespace {
 		ok &= Expect(link(valid_path.c_str(), linked_path.c_str()) == 0,
 		             "hard-link descriptor config");
 		const ScopedFd linked_fd(open(valid_path.c_str(), O_RDONLY | O_CLOEXEC));
-		const auto     linked = LoadRuntimeConfigFromFd(linked_fd.Get(), display_path, owner);
+		const auto     linked = LoadTransportConfig(linked_fd.Get(), display_path, owner);
 		ok &= ExpectFailure(linked, RuntimeConfigLoadStatus::kPathError,
 		                    "hard-linked descriptor config");
 		ok &= Expect(linked.error_message.contains("hard-linked"),
@@ -125,28 +144,28 @@ namespace {
 		ok &= Expect(unlink(linked_path.c_str()) == 0, "remove descriptor config hard link");
 
 		const ScopedFd read_write_fd(open(valid_path.c_str(), O_RDWR | O_CLOEXEC));
-		const auto read_write = LoadRuntimeConfigFromFd(read_write_fd.Get(), display_path, owner);
+		const auto     read_write = LoadTransportConfig(read_write_fd.Get(), display_path, owner);
 		ok &= ExpectFailure(read_write, RuntimeConfigLoadStatus::kPathError,
 		                    "writable descriptor config");
 		ok &= Expect(read_write.error_message.contains("must be open read-only"),
 		             "writable descriptor config reports its open mode");
 
 		const ScopedFd path_fd(open(valid_path.c_str(), O_PATH | O_CLOEXEC));
-		ok &= ExpectFailure(LoadRuntimeConfigFromFd(path_fd.Get(), display_path, owner),
+		ok &= ExpectFailure(LoadTransportConfig(path_fd.Get(), display_path, owner),
 		                    RuntimeConfigLoadStatus::kPathError, "O_PATH descriptor config");
 
 		const ScopedFd directory_fd(open(temp_root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-		ok &= ExpectFailure(LoadRuntimeConfigFromFd(directory_fd.Get(), display_path, owner),
+		ok &= ExpectFailure(LoadTransportConfig(directory_fd.Get(), display_path, owner),
 		                    RuntimeConfigLoadStatus::kPathError, "directory descriptor config");
 
 		std::array<int, 2> pipe_fds{{-1, -1}};
 		ok &= Expect(pipe2(pipe_fds.data(), O_CLOEXEC) == 0, "create descriptor config pipe");
 		const ScopedFd pipe_read(pipe_fds.at(0));
 		const ScopedFd pipe_write(pipe_fds.at(1));
-		ok &= ExpectFailure(LoadRuntimeConfigFromFd(pipe_read.Get(), display_path, owner),
+		ok &= ExpectFailure(LoadTransportConfig(pipe_read.Get(), display_path, owner),
 		                    RuntimeConfigLoadStatus::kPathError, "pipe descriptor config");
 
-		const auto invalid_fd = LoadRuntimeConfigFromFd(-1, display_path, owner);
+		const auto invalid_fd = LoadTransportConfig(-1, display_path, owner);
 		ok &= ExpectFailure(invalid_fd, RuntimeConfigLoadStatus::kPathError,
 		                    "negative descriptor config");
 		ok &= Expect(invalid_fd.error_code == EBADF, "negative descriptor config is EBADF");
@@ -157,14 +176,14 @@ namespace {
 			                                  std::string(howdy::native::kMaxConfigFileSize, '\n')),
 		    "write oversized descriptor config");
 		const ScopedFd large_fd(open(large_path.c_str(), O_RDONLY | O_CLOEXEC));
-		ok &= ExpectFailure(LoadRuntimeConfigFromFd(large_fd.Get(), display_path, owner),
+		ok &= ExpectFailure(LoadTransportConfig(large_fd.Get(), display_path, owner),
 		                    RuntimeConfigLoadStatus::kParseError, "oversized descriptor config");
 
 		const auto malformed_path = temp_root / "fd-malformed.ini";
 		ok &= Expect(WriteSecureConfig(malformed_path, "[core\n"),
 		             "write malformed descriptor config");
 		const ScopedFd malformed_fd(open(malformed_path.c_str(), O_RDONLY | O_CLOEXEC));
-		const auto     malformed = LoadRuntimeConfigFromFd(malformed_fd.Get(), display_path, owner);
+		const auto     malformed = LoadTransportConfig(malformed_fd.Get(), display_path, owner);
 		ok &= ExpectFailure(malformed, RuntimeConfigLoadStatus::kParseError,
 		                    "malformed descriptor config");
 		ok &= Expect(malformed.error_message.contains(display_path.string()),
@@ -174,7 +193,7 @@ namespace {
 		ok &= Expect(WriteSecureConfig(zeroed_path, std::string(64, '\0')),
 		             "write zero-filled descriptor config");
 		const ScopedFd zeroed_fd(open(zeroed_path.c_str(), O_RDONLY | O_CLOEXEC));
-		const auto     zeroed = LoadRuntimeConfigFromFd(zeroed_fd.Get(), display_path, owner);
+		const auto     zeroed = LoadTransportConfig(zeroed_fd.Get(), display_path, owner);
 		ok &= ExpectFailure(zeroed, RuntimeConfigLoadStatus::kParseError,
 		                    "zero-filled descriptor config");
 		ok &= Expect(zeroed.error_message ==
@@ -186,7 +205,7 @@ namespace {
 		ok &= Expect(WriteSecureConfig(invalid_value_path, "[video]\ntimeout = 0\n"),
 		             "write invalid descriptor config");
 		const ScopedFd invalid_value_fd(open(invalid_value_path.c_str(), O_RDONLY | O_CLOEXEC));
-		ok &= ExpectFailure(LoadRuntimeConfigFromFd(invalid_value_fd.Get(), display_path, owner),
+		ok &= ExpectFailure(LoadTransportConfig(invalid_value_fd.Get(), display_path, owner),
 		                    RuntimeConfigLoadStatus::kInvalidRuntimeValue,
 		                    "invalid descriptor config value");
 		return ok;
@@ -213,7 +232,8 @@ namespace {
 						           rename(staging_path.c_str(), replaced_path.c_str()) == 0;
 					}
 				});
-				return howdy::native::LoadRuntimeConfig(replaced_path, std::nullopt, {temp_root});
+				return howdy::test::config_input::LoadRuntimeConfig(replaced_path, std::nullopt,
+				                                                    {temp_root});
 			}();
 			ok &= Expect(hook_ok, "retry-bound replacement hook succeeded");
 			ok &= Expect(open_calls == howdy::native::kMaxConfigReopens + 1,
@@ -252,8 +272,12 @@ auto main() -> int {
 	ok &= Expect(WriteFile(valid_path, "[core]\ndisabled = false\n"), "write valid config");
 	ok &= Expect(chmod(valid_path.c_str(), 0644) == 0, "secure valid config");
 	setenv("HOWDY_CONFIG", valid_path.c_str(), 1);
-	auto const valid = howdy::native::LoadRuntimeConfig(
-	    howdy::native::ResolveConfigPath(), howdy::native::DefaultSecureOwnerUid(), {temp_root});
+	const auto selected = howdy::native::ResolveConfigPath();
+	if (!selected) {
+		return 1;
+	}
+	const auto valid = howdy::native::LoadRuntimeConfig(
+	    *selected, howdy::native::DefaultSecureOwnerUid(), {temp_root});
 	unsetenv("HOWDY_CONFIG");
 	ok &= Expect(valid.ok && valid.status == RuntimeConfigLoadStatus::kOk, "valid config loads");
 	ok &= Expect(valid.config.has_value(), "valid config has config");
@@ -269,20 +293,20 @@ auto main() -> int {
 	ok &= Expect(default_load.path == valid_path, "default loader resolves configured path");
 	ok &= Expect(chmod(temp_root.c_str(), 0755) == 0, "restore loader fixture boundary");
 
-	ok &= ExpectFailure(howdy::native::LoadRuntimeConfig(
+	ok &= ExpectFailure(howdy::test::config_input::LoadRuntimeConfig(
 	                        valid_path, static_cast<uid_t>(geteuid() + 1), {temp_root}),
 	                    RuntimeConfigLoadStatus::kPathError, "mismatched owner_uid is rejected");
-	ok &= Expect(
-	    howdy::native::LoadRuntimeConfig(valid_path, static_cast<uid_t>(geteuid() + 1), {temp_root})
-	        .error_message.contains("owned by UID"),
-	    "mismatched owner_uid reports ownership error");
+	ok &= Expect(howdy::test::config_input::LoadRuntimeConfig(
+	                 valid_path, static_cast<uid_t>(geteuid() + 1), {temp_root})
+	                 .error_message.contains("owned by UID"),
+	             "mismatched owner_uid reports ownership error");
 
 	const auto      symlink_path = temp_root / "link.ini";
 	std::error_code link_ec;
 	fs::create_symlink(valid_path, symlink_path, link_ec);
 	ok &= Expect(!link_ec, "create symlinked config");
 	const auto symlink_result =
-	    howdy::native::LoadRuntimeConfig(symlink_path, std::nullopt, {temp_root});
+	    howdy::test::config_input::LoadRuntimeConfig(symlink_path, std::nullopt, {temp_root});
 	ok &= ExpectFailure(symlink_result, RuntimeConfigLoadStatus::kPathError,
 	                    "symlinked config is rejected");
 	ok &= Expect(symlink_result.error_code == ELOOP, "symlinked config preserves ELOOP");
@@ -296,7 +320,7 @@ auto main() -> int {
 	    Expect(WriteFile(large_runtime_path, large_runtime_content), "write large runtime config");
 	ok &= Expect(chmod(large_runtime_path.c_str(), 0644) == 0, "secure large runtime config");
 	const auto large_runtime =
-	    howdy::native::LoadRuntimeConfig(large_runtime_path, std::nullopt, {temp_root});
+	    howdy::test::config_input::LoadRuntimeConfig(large_runtime_path, std::nullopt, {temp_root});
 	ok &= ExpectFailure(large_runtime, RuntimeConfigLoadStatus::kParseError,
 	                    "runtime config rejects content above bounded config size");
 
@@ -305,7 +329,7 @@ auto main() -> int {
 	fs::create_directory(dir_config_path, ec);
 	ok &= Expect(!ec, "create directory config path");
 	const auto dir_result =
-	    howdy::native::LoadRuntimeConfig(dir_config_path, std::nullopt, {temp_root});
+	    howdy::test::config_input::LoadRuntimeConfig(dir_config_path, std::nullopt, {temp_root});
 	ok &= ExpectFailure(dir_result, RuntimeConfigLoadStatus::kPathError,
 	                    "directory config is rejected");
 
@@ -323,8 +347,8 @@ auto main() -> int {
 				                 symlink("/dev/null", invariant_path.c_str()) == 0;
 			});
 
-			const auto invariant_result =
-			    howdy::native::LoadRuntimeConfig(invariant_path, std::nullopt, {temp_root});
+			const auto invariant_result = howdy::test::config_input::LoadRuntimeConfig(
+			    invariant_path, std::nullopt, {temp_root});
 			ok &= Expect(replacement_ok, "invariant pathname replacement succeeded");
 			ok &= Expect(invariant_result.ok,
 			             "load succeeds using already opened and validated descriptor");
@@ -352,8 +376,8 @@ auto main() -> int {
 				    chmod(invariant_path.c_str(), 0644) == 0;
 			});
 
-			const auto insecure_opened_result =
-			    howdy::native::LoadRuntimeConfig(invariant_path, std::nullopt, {temp_root});
+			const auto insecure_opened_result = howdy::test::config_input::LoadRuntimeConfig(
+			    invariant_path, std::nullopt, {temp_root});
 			ok &= Expect(insecure_replacement_ok,
 			             "insecure invariant pathname replacement succeeded");
 			ok &= ExpectFailure(insecure_opened_result, RuntimeConfigLoadStatus::kPathError,
@@ -375,7 +399,7 @@ auto main() -> int {
 		});
 
 		const auto replaced =
-		    howdy::native::LoadRuntimeConfig(replaced_path, std::nullopt, {temp_root});
+		    howdy::test::config_input::LoadRuntimeConfig(replaced_path, std::nullopt, {temp_root});
 		if (replacement_secure) {
 			ok &= Expect(replaced.config.has_value() && replaced.config->video.timeout == 9,
 			             "config replaced during the load is loaded: " + replaced.error_message);
@@ -388,26 +412,29 @@ auto main() -> int {
 	ok &= ExpectConfigReopenBounds(temp_root);
 
 	const auto missing_path = temp_root / "missing.ini";
-	const auto missing = howdy::native::LoadRuntimeConfig(missing_path, std::nullopt, {temp_root});
+	const auto missing =
+	    howdy::test::config_input::LoadRuntimeConfig(missing_path, std::nullopt, {temp_root});
 	ok &= ExpectFailure(missing, RuntimeConfigLoadStatus::kPathError, "missing config");
 	ok &= Expect(missing.error_code == ENOENT, "missing config preserves open errno");
 
 	const auto empty_path = temp_root / "empty.ini";
 	ok &= Expect(WriteSecureConfig(empty_path, ""), "write empty config");
-	const auto empty = howdy::native::LoadRuntimeConfig(empty_path, std::nullopt, {temp_root});
+	const auto empty =
+	    howdy::test::config_input::LoadRuntimeConfig(empty_path, std::nullopt, {temp_root});
 	ok &= ExpectFailure(empty, RuntimeConfigLoadStatus::kParseError, "empty config");
 	ok &= Expect(empty.error_message == "Config file is blank: " + empty_path.string() +
 	                                        "; repair it with \"howdy config\"",
 	             "empty config says why: " + empty.error_message);
-	ok &= Expect(WriteSecureConfig(empty_path, "# defaults\n") &&
-	                 howdy::native::LoadRuntimeConfig(empty_path, std::nullopt, {temp_root}).ok,
-	             "comments-only config loads");
+	ok &= Expect(
+	    WriteSecureConfig(empty_path, "# defaults\n") &&
+	        howdy::test::config_input::LoadRuntimeConfig(empty_path, std::nullopt, {temp_root}).ok,
+	    "comments-only config loads");
 
 	const auto malformed_path = temp_root / "malformed.ini";
 	ok &= Expect(WriteFile(malformed_path, "[core\n"), "write malformed config");
 	ok &= Expect(chmod(malformed_path.c_str(), 0644) == 0, "secure malformed config");
 	const auto malformed =
-	    howdy::native::LoadRuntimeConfig(malformed_path, std::nullopt, {temp_root});
+	    howdy::test::config_input::LoadRuntimeConfig(malformed_path, std::nullopt, {temp_root});
 	ok &= ExpectFailure(malformed, RuntimeConfigLoadStatus::kParseError, "malformed config");
 	ok &= Expect(malformed.error_message.contains("Failed to parse config: "),
 	             "parse error message includes parse prefix");
@@ -419,7 +446,8 @@ auto main() -> int {
 	const auto invalid_path = temp_root / "invalid.ini";
 	ok &= Expect(WriteFile(invalid_path, "[video]\ntimeout = 0\n"), "write invalid config");
 	ok &= Expect(chmod(invalid_path.c_str(), 0644) == 0, "secure invalid config");
-	const auto invalid = howdy::native::LoadRuntimeConfig(invalid_path, std::nullopt, {temp_root});
+	const auto invalid =
+	    howdy::test::config_input::LoadRuntimeConfig(invalid_path, std::nullopt, {temp_root});
 	ok &= ExpectFailure(invalid, RuntimeConfigLoadStatus::kInvalidRuntimeValue,
 	                    "invalid runtime config");
 	ok &= Expect(invalid.error_message.contains("Invalid runtime config in "),
@@ -436,8 +464,8 @@ auto main() -> int {
 	ok &= Expect(WriteFile(insecure_root_config, "[core]\ndisabled = false\n"),
 	             "write insecure trust-root config");
 	ok &= Expect(chmod(insecure_root.c_str(), 0777) == 0, "make trust root insecure");
-	const auto insecure_trust =
-	    howdy::native::LoadRuntimeConfig(insecure_root_config, std::nullopt, {temp_root});
+	const auto insecure_trust = howdy::test::config_input::LoadRuntimeConfig(
+	    insecure_root_config, std::nullopt, {temp_root});
 	ok &= ExpectFailure(insecure_trust, RuntimeConfigLoadStatus::kPathError, "insecure trust root");
 
 	ok &= ExpectDescriptorLoading(temp_root);

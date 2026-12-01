@@ -32,7 +32,7 @@ howdy_add_cli_test(
  disable_cli_test.cpp
 )
 target_link_libraries(howdy_disable_cli_test PRIVATE howdy_cli
-  howdy_command_catalog howdy_config howdy_config_schema howdy_support
+  howdy_command_catalog howdy_config howdy_config_schema howdy_support howdy_runtime_paths
 )
 
 howdy_add_cli_test(
@@ -41,7 +41,7 @@ howdy_add_cli_test(
  set_cli_test.cpp
 )
 target_link_libraries(howdy_set_cli_test PRIVATE howdy_cli
-  howdy_command_catalog howdy_config howdy_support
+  howdy_command_catalog howdy_config howdy_support howdy_runtime_paths
 )
 
 howdy_add_cli_test(

@@ -1,0 +1,5 @@
+InheritParentConfig: true
+Checks: '-cppcoreguidelines-pro-type-vararg,-hicpp-vararg,-concurrency-mt-unsafe'
+CheckOptions:
+  portability-restrict-system-includes.Includes: '*'
+  bugprone-unsafe-functions.CustomFunctions: ''

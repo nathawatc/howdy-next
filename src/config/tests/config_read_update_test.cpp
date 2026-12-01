@@ -1,5 +1,5 @@
 #include "config/config_utils.hpp"
-#include "config_file/secure_config_open.hpp"
+#include "config_path_test_support.hpp"
 #include "config_reader/internal.hpp"
 #include "config_test/config_utils_test_support.hpp"
 #include "config_validation/internal.hpp"
@@ -28,14 +28,14 @@ namespace howdy::test {
 			auto const expect_float_write_path = [&](const std::string &label) -> bool {
 				bool ok = true;
 				ok &= Expect(write_float_config(), label + ": write baseline float config");
-				ok &= Expect(howdy::native::UpdateConfigValue(
+				ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 				                 config_path, {.key = "clahe_clip_limit", .value = "1.25"},
 				                 {.lock = false, .validation_root = {config_path.parent_path()}})
 				                     .status == howdy::native::ConfigWriteStatus::kOk,
 				             label + ": update_config_value accepts clahe_clip_limit dot decimal");
 				ok &= Expect(ReadFile(config_path).contains("clahe_clip_limit = 1.25\n"),
 				             label + ": clahe_clip_limit written unchanged");
-				ok &= Expect(howdy::native::UpdateConfigValue(
+				ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 				                 config_path, {.key = "yunet_score_threshold", .value = "0.8845"},
 				                 {.lock = false, .validation_root = {config_path.parent_path()}})
 				                     .status == howdy::native::ConfigWriteStatus::kOk,
@@ -44,14 +44,14 @@ namespace howdy::test {
 				ok &= Expect(ReadFile(config_path).contains("yunet_score_threshold = 0.8845\n"),
 				             label + ": yunet_score_threshold written unchanged");
 				ok &=
-				    Expect(howdy::native::UpdateConfigValue(
+				    Expect(howdy::test::config_input::UpdateConfigValue(
 				               config_path, {.key = "yunet_nms_threshold", .value = "0.3"},
 				               {.lock = false, .validation_root = {config_path.parent_path()}})
 					               .status == howdy::native::ConfigWriteStatus::kOk,
 					       label + ": update_config_value accepts yunet_nms_threshold dot decimal");
 				ok &= Expect(ReadFile(config_path).contains("yunet_nms_threshold = 0.3\n"),
 				             label + ": yunet_nms_threshold written unchanged");
-				ok &= Expect(howdy::native::UpdateConfigValue(
+				ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 				                 config_path, {.key = "sface_threshold", .value = "0.6942"},
 				                 {.lock = false, .validation_root = {config_path.parent_path()}})
 				                     .status == howdy::native::ConfigWriteStatus::kOk,
@@ -62,7 +62,7 @@ namespace howdy::test {
 				for (const auto *const value : {"1,25", "1.25abc", "nan", "inf", "+inf", "-inf"}) {
 					const auto before_invalid = ReadFile(config_path);
 					ok &=
-					    Expect(howdy::native::UpdateConfigValue(
+					    Expect(howdy::test::config_input::UpdateConfigValue(
 					               config_path, {.key = "clahe_clip_limit", .value = value},
 					               {.lock = false, .validation_root = {config_path.parent_path()}})
 						               .status != howdy::native::ConfigWriteStatus::kOk,
@@ -108,7 +108,7 @@ namespace howdy::test {
 		                                                      "[video]\n"
 		                                                      "dark_threshold = 60\n"),
 		             "write initial config");
-		const auto parentless_check = howdy::native::CheckSecureConfigPath(
+		const auto parentless_check = howdy::test::config_input::CheckSecureConfigPath(
 		    "config.ini", howdy::native::DefaultSecureOwnerUid(), {context.temp_root});
 		ok &= Expect(!parentless_check.ok &&
 		                 parentless_check.error_message.contains("must be absolute"),
@@ -118,7 +118,7 @@ namespace howdy::test {
 		             "write config exactly at size limit");
 		// The padding-only fixture has no "disabled" key, so the update must get past the read
 		// and the size limit and fail only on the missing option.
-		auto size_result = howdy::native::UpdateConfigValue(
+		auto size_result = howdy::test::config_input::UpdateConfigValue(
 		    context.config_path, {.key = "disabled", .value = "true"},
 		    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &=
@@ -128,7 +128,7 @@ namespace howdy::test {
 			           size_result.message);
 		ok &= Expect(WriteConfigTestFile(context.config_path, context.config_over_limit),
 		             "write oversized config");
-		size_result = howdy::native::UpdateConfigValue(
+		size_result = howdy::test::config_input::UpdateConfigValue(
 		    context.config_path, {.key = "disabled", .value = "true"},
 		    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &= Expect(size_result.status == howdy::native::ConfigWriteStatus::kReadFailed,
@@ -144,7 +144,7 @@ namespace howdy::test {
 		                                                      "dark_threshold = 60\n"),
 		             "restore initial config after size-limit reads");
 
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 context.config_path, {.key = "disabled", .value = "true"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
 		                     .status == howdy::native::ConfigWriteStatus::kOk,
@@ -162,7 +162,7 @@ namespace howdy::test {
 		         std::string("true\n[video]\ntimeout = 0"),
 		         std::string("[video]"),
 		     }) {
-			const auto result = howdy::native::UpdateConfigValue(
+			const auto result = howdy::test::config_input::UpdateConfigValue(
 			    context.config_path, {.key = "disabled", .value = unsafe_value},
 			    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 			ok &= Expect(result.status == howdy::native::ConfigWriteStatus::kInvalidRequest,
@@ -173,7 +173,7 @@ namespace howdy::test {
 			             "unsafe scalar update leaves config file unchanged");
 		}
 
-		const auto nonexistent_path_result = howdy::native::UpdateConfigValue(
+		const auto nonexistent_path_result = howdy::test::config_input::UpdateConfigValue(
 		    context.temp_root / "nonexistent.ini", {.key = "disabled", .value = "[section]"},
 		    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &= Expect(nonexistent_path_result.status ==
@@ -195,7 +195,7 @@ namespace howdy::test {
 		         "a\t;b",
 		         "a\v; b",
 		     }) {
-			const auto result = howdy::native::UpdateConfigValue(
+			const auto result = howdy::test::config_input::UpdateConfigValue(
 			    context.config_path, {.key = "device_path", .value = altered_value},
 			    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 			ok &= Expect(
@@ -214,7 +214,7 @@ namespace howdy::test {
 			    long_value) {
 				std::cerr << "SKIP: this inih build reads overlong lines whole\n";
 			} else {
-				const auto result = howdy::native::UpdateConfigValue(
+				const auto result = howdy::test::config_input::UpdateConfigValue(
 				    context.config_path, {.key = "dark_threshold", .value = long_value},
 				    {
 				        .lock             = false,
@@ -228,7 +228,7 @@ namespace howdy::test {
 				const auto bare_path = context.temp_root / "overlong-bare.ini";
 				ok &= Expect(WriteConfigTestFile(bare_path, "[video]\ndark_threshold 60\n"),
 				             "write malformed option for an overlong value");
-				const auto repaired = howdy::native::UpdateConfigValue(
+				const auto repaired = howdy::test::config_input::UpdateConfigValue(
 				    bare_path, {.key = "dark_threshold", .value = long_value},
 				    {
 				        .lock             = false,
@@ -243,13 +243,13 @@ namespace howdy::test {
 			}
 		}
 
-		const auto unknown = howdy::native::UpdateConfigValue(
+		const auto unknown = howdy::test::config_input::UpdateConfigValue(
 		    context.config_path, {.key = "devcie_path", .value = "/dev/video0 "},
 		    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &= Expect(unknown.message == "Could not find a \"devcie_path\" config option to set",
 		             "unknown option is named before its value is judged: " + unknown.message);
 
-		const auto value_first = howdy::native::UpdateConfigValue(
+		const auto value_first = howdy::test::config_input::UpdateConfigValue(
 		    context.temp_root / "missing-for-value.ini",
 		    {.key = "device_path", .value = "/dev/video0 "},
 		    {.lock = false, .validation_root = {context.temp_root}});
@@ -269,7 +269,7 @@ namespace howdy::test {
 		         "#a",
 		     }) {
 			ok &= Expect(WriteConfigTestFile(kept_value_path, "[video]\ndevice_path = none\n") &&
-			                 howdy::native::UpdateConfigValue(
+			                 howdy::test::config_input::UpdateConfigValue(
 			                     kept_value_path, {.key = "device_path", .value = kept_value},
 			                     {
 			                         .lock             = false,
@@ -287,7 +287,7 @@ namespace howdy::test {
 		ok &= Expect(WriteConfigTestFile(empty_scalar_path, "[video]\ndevice_path = none\n"),
 		             "write config for empty scalar update");
 		ok &= Expect(
-		    howdy::native::UpdateConfigValue(
+		    howdy::test::config_input::UpdateConfigValue(
 		        empty_scalar_path, {.key = "device_path", .value = ""},
 		        {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}})
 		            .status == howdy::native::ConfigWriteStatus::kOk,
@@ -295,7 +295,7 @@ namespace howdy::test {
 		ok &= Expect(ReadFile(empty_scalar_path) == "[video]\ndevice_path = \n",
 		             "empty scalar value is written unchanged");
 
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 context.config_path, {.key = "dark_threshold", .value = "42"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
 		                     .status == howdy::native::ConfigWriteStatus::kOk,
@@ -308,7 +308,7 @@ namespace howdy::test {
 		ok &= Expect(WriteConfigTestFile(whitespace_path, "   \n\t  "),
 		             "write whitespace-only config lines");
 		ok &= Expect(
-		    howdy::native::UpdateConfigValue(
+		    howdy::test::config_input::UpdateConfigValue(
 		        whitespace_path, {.key = "missing_key", .value = "x"},
 		        {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}})
 		            .status != howdy::native::ConfigWriteStatus::kOk,
@@ -317,7 +317,7 @@ namespace howdy::test {
 		ok &= Expect(WriteConfigTestFile(alternate_syntax_path, "[core]\ndisabled true\n"),
 		             "write space-separated config option");
 		ok &= Expect(
-		    howdy::native::UpdateConfigValue(
+		    howdy::test::config_input::UpdateConfigValue(
 		        alternate_syntax_path, {.key = "disabled", .value = "false"},
 		        {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}})
 		            .status == howdy::native::ConfigWriteStatus::kOk,
@@ -329,7 +329,7 @@ namespace howdy::test {
 		ok &= Expect(WriteConfigTestFile(mixed_case_path, "[CORE]\nDISABLED=false\n"),
 		             "write mixed-case config identifiers");
 		ok &= Expect(
-		    howdy::native::UpdateConfigValue(
+		    howdy::test::config_input::UpdateConfigValue(
 		        mixed_case_path, {.key = "disabled", .value = "true"},
 		        {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}})
 		            .status == howdy::native::ConfigWriteStatus::kOk,
@@ -341,7 +341,7 @@ namespace howdy::test {
 		ok &= Expect(WriteConfigTestFile(bom_path, "\xEF\xBB\xBF[core]\ndisabled=false\n"),
 		             "write config with UTF-8 BOM");
 		ok &= Expect(
-		    howdy::native::UpdateConfigValue(
+		    howdy::test::config_input::UpdateConfigValue(
 		        bom_path, {.key = "disabled", .value = "true"},
 		        {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}})
 		            .status == howdy::native::ConfigWriteStatus::kOk,
@@ -358,7 +358,7 @@ namespace howdy::test {
 		                                                      "disabled=false\n"),
 		             "write same option name in unrelated section");
 		ok &= Expect(
-		    howdy::native::UpdateConfigValue(
+		    howdy::test::config_input::UpdateConfigValue(
 		        duplicate_name_path, {.key = "disabled", .value = "true"},
 		        {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}})
 		            .status == howdy::native::ConfigWriteStatus::kOk,
@@ -386,7 +386,7 @@ namespace howdy::test {
 		ok &= Expect(duplicate_target_reader.Ok() &&
 		                 !duplicate_target_reader.GetBool("core", "disabled", true),
 		             "duplicate target fixture has effective false value before update");
-		const auto duplicate_target_result = howdy::native::UpdateConfigValue(
+		const auto duplicate_target_result = howdy::test::config_input::UpdateConfigValue(
 		    duplicate_target_path, {.key = "disabled", .value = "true"},
 		    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &= Expect(duplicate_target_result.status ==
@@ -397,12 +397,12 @@ namespace howdy::test {
 		ok &= Expect(ReadFile(duplicate_target_path) == duplicate_target_content,
 		             "rejected duplicate target update leaves config unchanged");
 
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 context.config_path, {.key = "missing_key", .value = "x"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
 		                     .status != howdy::native::ConfigWriteStatus::kOk,
 		             "update_config_value fails for missing key");
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 context.config_path,
 		                 {.key = "dark_threshold", .value = "0\n[core]\ndisabled = true"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
@@ -410,14 +410,14 @@ namespace howdy::test {
 		             "update_config_value rejects newline injection");
 		ok &= Expect(ReadFile(context.config_path) == after_threshold,
 		             "rejected injection leaves config unchanged");
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 context.config_path, {.key = "dark_threshold", .value = "1000"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
 		                     .status == howdy::native::ConfigWriteStatus::kInvalidRequest,
 		             "update_config_value rejects semantically invalid values as the request");
 		ok &= Expect(ReadFile(context.config_path) == after_threshold,
 		             "semantic validation failure leaves config unchanged");
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 context.config_path, {.key = "device_fps", .value = "-1"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
 		                     .status != howdy::native::ConfigWriteStatus::kOk,
@@ -433,13 +433,13 @@ namespace howdy::test {
 		                                                      "[video]\n"
 		                                                      "timeout = 0\n"),
 		             "write config with invalid timeout");
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 context.config_path, {.key = "disabled", .value = "true"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
 		                     .status == howdy::native::ConfigWriteStatus::kInvalidConfig,
 		             "an update that leaves another setting invalid blames the config");
 		ok &= Expect(
-		    howdy::native::UpdateConfigValue(
+		    howdy::test::config_input::UpdateConfigValue(
 		        context.config_path, {.key = "disabled", .value = "true"},
 		        {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}})
 		            .status == howdy::native::ConfigWriteStatus::kOk,
@@ -461,7 +461,7 @@ namespace howdy::test {
 		         std::string("[core]\ndisabled = false\n") + '\0',
 		     }) {
 			ok &= Expect(WriteConfigTestFile(damaged_path, damaged), "write damaged config");
-			const auto result = howdy::native::UpdateConfigValue(
+			const auto result = howdy::test::config_input::UpdateConfigValue(
 			    damaged_path, {.key = "disabled", .value = "true"},
 			    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 			ok &= Expect(result.status == howdy::native::ConfigWriteStatus::kInvalidConfig &&
@@ -476,7 +476,7 @@ namespace howdy::test {
 		                                                 "  continued_line\n"
 		                                                 "timeout = 4\n"),
 		             "write multiline INI option fixture");
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 multiline_path, {.key = "device_path", .value = "none"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
 		                     .status == howdy::native::ConfigWriteStatus::kOk,
@@ -494,7 +494,7 @@ namespace howdy::test {
 		                                                 "\n"
 		                                                 "timeout = 4\n"),
 		             "write continuation-after-blank-and-comment fixture");
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 multiline_path, {.key = "device_path", .value = "none"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
 		                     .status == howdy::native::ConfigWriteStatus::kOk,
@@ -518,7 +518,7 @@ namespace howdy::test {
 			                    "  /dev/v4l/by-path/pci-0000:00:14.0-usb-0:1:1.0-video-index0\n"
 			                    "timeout = 4\n"),
 		    "write device path continuation fixture");
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 multiline_path, {.key = "device_path", .value = "none"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
 		                         .status == howdy::native::ConfigWriteStatus::kOk &&
@@ -535,7 +535,7 @@ namespace howdy::test {
 		                                                 "timeout = 4\n"),
 		             "write form-feed continuation fixture");
 		ok &=
-		    Expect(howdy::native::UpdateConfigValue(
+		    Expect(howdy::test::config_input::UpdateConfigValue(
 		               multiline_path, {.key = "device_path", .value = "none"},
 		               {.lock = false, .validation_root = {context.temp_root}})
 			                   .status == howdy::native::ConfigWriteStatus::kOk &&
@@ -550,7 +550,7 @@ namespace howdy::test {
 		                                                 "  second ; note: old = camera\n"
 		                                                 "timeout = 4\n"),
 		             "write inline-comment continuation fixture");
-		ok &= Expect(howdy::native::UpdateConfigValue(
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 multiline_path, {.key = "device_path", .value = "none"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
 		                         .status == howdy::native::ConfigWriteStatus::kOk &&
@@ -563,7 +563,7 @@ namespace howdy::test {
 		     {"disabled\r\n", "disabled\ftrue\n", "disabled\n", "disabled"}) {
 			ok &= Expect(WriteConfigTestFile(multiline_path, std::string("[core]\n") + bare),
 			             "write separator-less option fixture");
-			ok &= Expect(howdy::native::UpdateConfigValue(
+			ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 			                 multiline_path, {.key = "disabled", .value = "true"},
 			                 {.lock = false, .validation_root = {context.temp_root}})
 			                         .status == howdy::native::ConfigWriteStatus::kOk &&
@@ -593,7 +593,7 @@ namespace howdy::test {
 		     }) {
 			ok &= Expect(WriteConfigTestFile(multiline_path, ambiguous),
 			             "write ambiguous continuation fixture");
-			const auto ambiguous_result = howdy::native::UpdateConfigValue(
+			const auto ambiguous_result = howdy::test::config_input::UpdateConfigValue(
 			    multiline_path, {.key = "disabled", .value = "true"},
 			    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 			ok &= Expect(ambiguous_result.status ==

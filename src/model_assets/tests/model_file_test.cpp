@@ -1,7 +1,15 @@
+#include "base/absolute_path.hpp"
 #include "model_assets/model_file.hpp"
+#include "model_assets/opencv_model_manifest.hpp"
+#include "model_assets/verified_model_asset.hpp"
 #include "support/file_security.hpp"
+#include "support/secure_open.hpp"
+#include "support/trust_policy.hpp"
 #include "test_support.hpp"
 
+#include <algorithm>
+#include <array>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -26,8 +34,65 @@ namespace {
 	auto Readiness(const std::filesystem::path &path, const std::string_view label = "Model file",
 	               const std::optional<uid_t> owner_uid = std::nullopt)
 	    -> howdy::native::OpenCvModelReadiness {
+		const auto target = howdy::native::AbsolutePath::Parse(path.native());
+		if (!target) {
+			std::string_view reason = " must be absolute";
+			if (path.native().contains('\0')) {
+				reason = " must not contain NUL";
+			} else if (path.is_absolute()) {
+				reason = " must not contain '..' or '.'";
+			}
+			return {
+			    .status        = howdy::native::OpenCvModelStatus::kInsecure,
+			    .error_message = std::string(label) + std::string(reason),
+			};
+		}
 		return howdy::native::CheckOpencvModelReadiness(
-		    path, label, owner_uid, {std::filesystem::current_path() / "howdy-model-file-test"});
+		    *target, label, owner_uid, {std::filesystem::current_path() / "howdy-model-file-test"});
+	}
+
+	auto TestVerifiedAssets(const std::filesystem::path &root) -> bool {
+		namespace native = howdy::native;
+		using enum native::OpenCvModelStatus;
+		const auto path = native::AbsolutePath::Parse(root.native());
+		if (!path) {
+			return Expect(false, "model test fixture directory has a validated path");
+		}
+		const native::TrustPolicy policy{.owner = geteuid()};
+		const auto                directory = native::OpenValidatedDirectory(*path, policy, {root});
+		if (!directory) {
+			return Expect(false, "model verification pins a trusted directory");
+		}
+		constexpr native::OpenCvModelDescriptor descriptor{
+		    .filename = "verified-bytes.onnx",
+		    .sha256   = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+		    .size     = 3,
+		};
+		const auto candidate = root / descriptor.filename;
+		const auto verify =
+		    [&] -> std::expected<native::VerifiedModelAsset, native::OpenCvModelReadiness> {
+			return native::LoadVerifiedModelAsset(*directory, descriptor, policy);
+		};
+		const auto missing = verify();
+		bool       ok      = Expect(!missing && missing.error().status == kMissing,
+		                            "manifest verification distinguishes a missing model");
+		ok &= Expect(WriteFile(candidate, "abc"), "write precisely the pinned bytes");
+		const auto approved = verify();
+		ok &= Expect(approved && std::ranges::equal(approved->Bytes(),
+		                                            std::to_array<unsigned char>({'a', 'b', 'c'})),
+		             "model proof holds the verified bytes");
+		ok &= Expect(WriteFile(candidate, "def"), "change the file without changing its size");
+		const auto wrong_digest = verify();
+		ok &= Expect(!wrong_digest && wrong_digest.error().status == kInvalid,
+		             "matching length with different contents cannot yield a proof");
+		ok &= Expect(approved && std::ranges::equal(approved->Bytes(),
+		                                            std::to_array<unsigned char>({'a', 'b', 'c'})),
+		             "the proof survives changes to the file name");
+		ok &= Expect(WriteFile(candidate, "abcd"), "write data beyond the manifest size");
+		const auto too_long = verify();
+		ok &= Expect(!too_long && too_long.error().status == kInvalid,
+		             "an otherwise valid prefix cannot pass an oversized read");
+		return ok;
 	}
 
 }  // namespace
@@ -42,6 +107,7 @@ auto main() -> int {
 	fs::remove_all(temp_root, ec);
 	fs::create_directories(temp_root, ec);
 	ok &= Expect(!ec, "create temp root");
+	ok &= TestVerifiedAssets(temp_root);
 
 	const auto parentless           = fs::path("model.onnx");
 	const auto parentless_readiness = Readiness(parentless);

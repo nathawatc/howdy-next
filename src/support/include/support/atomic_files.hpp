@@ -1,8 +1,11 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
+#include "base/path_component.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -10,12 +13,11 @@
 #include <type_traits>
 #include <utility>
 
-#include <sys/stat.h>
 #include <sys/types.h>
 
 namespace howdy::native {
 
-	inline constexpr mode_t kDefaultAtomicFileMode = S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
+	inline constexpr mode_t kDefaultAtomicFileMode = 0644;
 
 	class StagedFile {
 	public:
@@ -72,6 +74,16 @@ namespace howdy::native {
 		ScopedFd              fd_;
 		std::filesystem::path path_;
 	};
+
+	struct FileOwner {
+		uid_t user;
+		gid_t group;
+	};
+
+	// An exclusive, close-on-exec editor copy in the process scratch directory.
+	[[nodiscard]] auto CreateTemporaryStagedFile(const PathComponent     &prefix,
+	                                             std::optional<FileOwner> owner)
+	    -> std::optional<StagedFile>;
 
 	enum class StagedFileMetadataPolicy : std::uint8_t {
 		kPreserveExisting,
@@ -142,6 +154,9 @@ namespace howdy::native {
 
 	// rename(2) of `paths.from` over `paths.to`, replacing whatever is there.
 	[[nodiscard]] auto ReplacePath(const RenamePaths &paths) -> bool;
+
+	// Unlinks a directory entry without following it. Directories are refused.
+	[[nodiscard]] auto UnlinkFile(const AbsolutePath &path) -> std::expected<void, int>;
 
 	using AtomicRenameFn = AtomicRenameResult (*)(const RenamePaths &paths, AtomicRenameMode mode);
 

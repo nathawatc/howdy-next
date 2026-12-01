@@ -1,5 +1,7 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
+#include "config_file/verified_config_fd.hpp"
 #include "config_schema/runtime_config.hpp"
 #include "support/file_security/validation_root.hpp"
 
@@ -29,15 +31,12 @@ namespace howdy::native {
 	};
 
 	[[nodiscard]] auto
-	LoadRuntimeConfig(const std::filesystem::path &config_path, std::optional<uid_t> owner_uid,
+	LoadRuntimeConfig(const AbsolutePath &config_path, std::optional<uid_t> owner_uid,
 	                  const file_security_internal::ValidationRoot &validation_root = {})
 	    -> RuntimeConfigLoadResult;
-	// Loads from a descriptor opened by another process. It must be open read-only and name a
-	// regular file with one link, owned by `owner_uid`, that neither group nor others can write.
-	// The read is positional, so the shared file offset does not move. `display_path` only names
-	// the source in the result and messages; no path is opened or walked.
-	[[nodiscard]] auto LoadRuntimeConfigFromFd(int                          config_fd,
-	                                           const std::filesystem::path &display_path,
-	                                           uid_t owner_uid) -> RuntimeConfigLoadResult;
+	// The read is positional. The display path contributes only to results and diagnostics.
+	[[nodiscard]] auto LoadRuntimeConfigFromFd(const VerifiedConfigFd      &config,
+	                                           const std::filesystem::path &display_path)
+	    -> RuntimeConfigLoadResult;
 
 }  // namespace howdy::native

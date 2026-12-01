@@ -1,9 +1,12 @@
 #pragma once
 
 #include "config_schema/runtime_config.hpp"
+#include "support/capture_device_path.hpp"
 
+#include <expected>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include <opencv2/videoio.hpp>
 
@@ -27,7 +30,12 @@ namespace howdy::native {
 	public:
 		explicit VideoCapture(CaptureSettings settings);
 
-		[[nodiscard]] auto Open(bool perform_warm_up = true) -> bool;
+		[[nodiscard]] auto ConfiguredDevice() const -> std::string_view;
+		[[nodiscard]] auto Open(const VerifiedCaptureDevice &device, bool perform_warm_up = true)
+		    -> bool;
+		[[nodiscard]] auto
+		Open(const std::expected<VerifiedCaptureDevice, CaptureDeviceError> &device,
+		     bool perform_warm_up = true) -> bool;
 		[[nodiscard]] auto WarmUp() -> bool;
 		[[nodiscard]] auto Read(cv::Mat &frame, cv::Mat *gray_frame = nullptr) -> bool;
 		void               Release();

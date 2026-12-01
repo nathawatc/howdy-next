@@ -11,6 +11,7 @@
 namespace howdy::native {
 
 	enum class CaptureDeviceError : std::uint8_t {
+		kInvalidSyntax,
 		// lstat failed for a reason other than a missing entry.
 		kLookupFailed,
 		kResolveFailed,
@@ -64,6 +65,9 @@ namespace howdy::native {
 		std::filesystem::path path_;
 		bool                  present_;
 	};
+
+	[[nodiscard]] auto ResolveCaptureDevice(std::string_view configured_path)
+	    -> std::expected<VerifiedCaptureDevice, CaptureDeviceError>;
 
 	[[nodiscard]] auto IsAllowedCaptureDevicePath(std::string_view device_path) -> bool;
 

@@ -1,6 +1,9 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
+
 #include <array>
+#include <expected>
 #include <filesystem>
 
 namespace howdy::native {
@@ -16,9 +19,12 @@ namespace howdy::native {
 	    kLogPathEnvVar,
 	};
 
-	[[nodiscard]] auto ResolveConfigPath() -> std::filesystem::path;
-	[[nodiscard]] auto ResolveModelsDir() -> std::filesystem::path;
-	[[nodiscard]] auto ResolveUserModelsDir() -> std::filesystem::path;
-	[[nodiscard]] auto ResolveLogPath() -> std::filesystem::path;
+	// An invalid absolute override is retained only for the caller's error message.
+	using RuntimePathResult = std::expected<AbsolutePath, std::filesystem::path>;
+
+	[[nodiscard]] auto ResolveConfigPath() -> RuntimePathResult;
+	[[nodiscard]] auto ResolveModelsDir() -> RuntimePathResult;
+	[[nodiscard]] auto ResolveUserModelsDir() -> RuntimePathResult;
+	[[nodiscard]] auto ResolveLogPath() -> RuntimePathResult;
 
 }  // namespace howdy::native

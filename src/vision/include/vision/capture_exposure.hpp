@@ -1,6 +1,9 @@
 #pragma once
 
 #include "base/best_effort.hpp"
+#include "support/capture_device_path.hpp"
+
+#include <expected>
 
 #include <opencv2/core/exception.hpp>
 #include <opencv2/videoio.hpp>
@@ -31,8 +34,11 @@ namespace howdy::native {
 	}
 
 	template <typename Capture>
-	auto OpenCaptureWithExposure(Capture &capture, int exposure) -> bool {
-		if (!capture.Open()) {
+	auto
+	OpenCaptureWithExposure(Capture                                                        &capture,
+	                        const std::expected<VerifiedCaptureDevice, CaptureDeviceError> &device,
+	                        int exposure) -> bool {
+		if (!capture.Open(device)) {
 			return false;
 		}
 		if (exposure == -1) {

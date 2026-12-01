@@ -33,7 +33,9 @@ Iterate with focused builds and tests, then finish with the single entrypoint,
 
 3. **Repository rules** — after editing comments, suppressions, CMake flags, `.clang-tidy`, or
    `docs/INVARIANTS.md`, run the rule and registry checks and follow each finding's `fix:` line.
-   Reconfigure debug whenever module dependencies change so the checks read the current graph:
+   Reconfigure debug whenever module dependencies change so the checks read the current graph.
+   `HOWDY-OS-HEADER` points to the owner of a direct system header. `HOWDY-API-RAW` points to the
+   capability factory a public API should use:
 
    ```sh
    cmake --preset debug

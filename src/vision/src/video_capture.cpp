@@ -7,11 +7,11 @@
 #include "vision/frame_validation.hpp"
 
 #include <cstddef>
-#include <filesystem>
+#include <expected>
 #include <format>
 #include <memory>
 #include <string>
-#include <system_error>
+#include <string_view>
 #include <utility>
 
 #include <opencv2/core/exception.hpp>
@@ -63,40 +63,43 @@ namespace howdy::native {
 	    : settings_(std::move(settings))
 	    , frame_reader_(std::move(frame_reader)) {}
 
-	auto VideoCapture::Open(bool perform_warm_up) -> bool {
-		if (settings_.device_path == kNoCaptureDevice) {
-			error_message_ = "Camera is not configured; set video.device_path";
-			return false;
-		}
+	auto VideoCapture::ConfiguredDevice() const -> std::string_view {
+		return settings_.device_path;
+	}
 
+	auto VideoCapture::Open(const std::expected<VerifiedCaptureDevice, CaptureDeviceError> &device,
+	                        bool perform_warm_up) -> bool {
+		if (device) {
+			return Open(*device, perform_warm_up);
+		}
 		Release();
-		error_message_.clear();
-
-		if (settings_.warn_no_device) {
-			std::error_code exists_error;
-			const bool      exists = std::filesystem::exists(settings_.device_path, exists_error);
-			if (exists_error) {
-				error_message_ =
-				    "Failed to inspect configured camera device: " + settings_.device_path + ": " +
-				    exists_error.message();
-				return false;
-			}
-			if (!exists) {
-				error_message_ =
-				    "Configured camera device does not exist: " + settings_.device_path;
-				return false;
-			}
-		}
-
-		if (!IsAllowedCaptureDevicePath(settings_.device_path)) {
+		if (device.error() == CaptureDeviceError::kLookupFailed) {
+			error_message_ = "Failed to inspect configured camera device: " + settings_.device_path;
+		} else {
 			error_message_ = "Configured camera device must be a " +
 			                 AcceptedCaptureDevicePatternsText() +
 			                 " character device: " + settings_.device_path;
+		}
+		return false;
+	}
+
+	auto VideoCapture::Open(const VerifiedCaptureDevice &device, bool perform_warm_up) -> bool {
+		Release();
+		error_message_.clear();
+		if (device.Kind() == CaptureDevicePathKind::kNone) {
+			error_message_ = "Camera is not configured; set video.device_path";
+			return false;
+		}
+		if (!device.Present()) {
+			error_message_ =
+			    settings_.warn_no_device
+			        ? "Configured camera device does not exist: " + settings_.device_path
+			        : "Failed to open camera device: " + settings_.device_path;
 			return false;
 		}
 
 		try {
-			capture_.open(settings_.device_path, cv::CAP_V4L);
+			capture_.open(device.Path().native(), cv::CAP_V4L);
 			if (!capture_.isOpened()) {
 				error_message_ = "Failed to open camera device: " + settings_.device_path;
 				return false;

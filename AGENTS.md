@@ -103,6 +103,9 @@ local guides add detail without relaxing these invariants.
 
 ## Security
 
+- Use the [capability factories](docs/INVARIANTS.md#capabilities) for security paths, descriptors,
+  and identities. The module boundary test and clang-tidy enforce the OS boundary and the public
+  capability API rules.
 - Fail closed on unexpected errors, malformed inputs, or privilege/ownership violations. Preserve
   privilege boundaries, ownership/mode checks, descriptor lifetimes, lock ordering, staged-file
   semantics, and durability handling; treat post-rename commit-sync failure as potentially

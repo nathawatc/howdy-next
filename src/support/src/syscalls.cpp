@@ -2,18 +2,25 @@
 #include "syscalls/internal.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstddef>
 
 #include <fcntl.h>
+#include <grp.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 
 #include <sys/file.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
+#include <sys/wait.h>
+
+#include <linux/prctl.h>
 
 namespace howdy::native::syscalls {
 
@@ -38,8 +45,8 @@ namespace howdy::native::syscalls {
 			return ::openat(directory_fd, path, flags, mode);
 		}
 
-		auto FcntlGetLibc(int fd, int command) -> int {
-			return ::fcntl(fd, command, 0);
+		auto FcntlIntLibc(int fd, int command, int argument) -> int {
+			return ::fcntl(fd, command, argument);
 		}
 
 		// The libc entry points, in one place.
@@ -47,7 +54,7 @@ namespace howdy::native::syscalls {
 			int (*openat)(int, const char *, int, mode_t);
 			int (*fstat)(int, struct stat *);
 			int (*fstatat)(int, const char *, struct stat *, int);
-			int (*fcntl_get)(int, int);
+			int (*fcntl_int)(int, int, int);
 			ssize_t (*read)(int, void *, std::size_t);
 			ssize_t (*pread)(int, void *, std::size_t, off_t);
 			ssize_t (*write)(int, const void *, std::size_t);
@@ -61,13 +68,15 @@ namespace howdy::native::syscalls {
 			int (*fchown)(int, uid_t, gid_t);
 			int (*flock)(int, int);
 			int (*close)(int);
+			int (*setenv)(const char *, const char *, int);
+			int (*unsetenv)(const char *);
 		};
 
 		constexpr SyscallTable kLibc{
 		    .openat    = OpenatLibc,
 		    .fstat     = ::fstat,
 		    .fstatat   = ::fstatat,
-		    .fcntl_get = FcntlGetLibc,
+		    .fcntl_int = FcntlIntLibc,
 		    .read      = ::read,
 		    .pread     = ::pread,
 		    .write     = ::write,
@@ -81,6 +90,8 @@ namespace howdy::native::syscalls {
 		    .fchown    = ::fchown,
 		    .flock     = ::flock,
 		    .close     = ::close,
+		    .setenv    = ::setenv,
+		    .unsetenv  = ::unsetenv,
 		};
 
 		auto CurrentInterceptor() noexcept -> const Interceptor *& {
@@ -136,19 +147,25 @@ namespace howdy::native::syscalls {
 
 	auto FcntlGetFlags(int fd) -> int {
 		return Run(Syscall::kFcntl, [&](std::size_t /*limit*/) -> int {
-			return kLibc.fcntl_get(fd, F_GETFL);
+			return kLibc.fcntl_int(fd, F_GETFL, 0);
 		});
 	}
 
 	auto FcntlGetDescriptorFlags(int fd) -> int {
 		return Run(Syscall::kFcntl, [&](std::size_t /*limit*/) -> int {
-			return kLibc.fcntl_get(fd, F_GETFD);
+			return kLibc.fcntl_int(fd, F_GETFD, 0);
+		});
+	}
+
+	auto FcntlSetDescriptorFlags(DescriptorFlagUpdate update) -> int {
+		return Run(Syscall::kFcntl, [update](std::size_t) -> int {
+			return kLibc.fcntl_int(update.descriptor, F_SETFD, update.flags);
 		});
 	}
 
 	auto DuplicateFdCloseOnExec(int fd) -> int {
 		return Run(Syscall::kFcntl, [&](std::size_t /*limit*/) -> int {
-			return kLibc.fcntl_get(fd, F_DUPFD_CLOEXEC);
+			return kLibc.fcntl_int(fd, F_DUPFD_CLOEXEC, 0);
 		});
 	}
 
@@ -234,6 +251,61 @@ namespace howdy::native::syscalls {
 			return -1;
 		}
 		return result;
+	}
+
+	auto Setenv(const char *name, const char *value) -> int {
+		return Run(Syscall::kSetenv, [name, value](std::size_t) -> int {
+			return kLibc.setenv(name, value, 1);
+		});
+	}
+
+	auto Unsetenv(const char *name) -> int {
+		return Run(Syscall::kUnsetenv, [name](std::size_t) -> int {
+			return kLibc.unsetenv(name);
+		});
+	}
+
+	auto SetNoNewPrivileges() -> int {
+		return Run(Syscall::kNoNewPrivileges, [](std::size_t) -> int {
+			return ::prctl(PR_SET_NO_NEW_PRIVS, 1UL, 0UL, 0UL, 0UL);
+		});
+	}
+
+	auto Initgroups(const char *name, gid_t group) -> int {
+		return Run(Syscall::kInitgroups, [name, group](std::size_t) -> int {
+			return ::initgroups(name, group);
+		});
+	}
+
+	auto PipeCloseOnExec(std::array<int, 2> &pipe) -> int {
+		return Run(Syscall::kPipe2, [&pipe](std::size_t) -> int {
+			return ::pipe2(pipe.data(), O_CLOEXEC);
+		});
+	}
+
+	auto Fork() -> pid_t {
+		return Run(Syscall::kFork, [](std::size_t) -> pid_t {
+			return ::fork();
+		});
+	}
+
+	auto PosixSpawn(pid_t &child, const SpawnRequest &request) -> int {
+		const auto error = Run(Syscall::kPosixSpawn, [&](std::size_t) -> int {
+			return ::posix_spawn(&child, request.program, nullptr, nullptr, request.argv,
+			                     request.envp);
+		});
+		return error == -1 ? errno : error;
+	}
+
+	auto Waitpid(pid_t child, int &status) -> pid_t {
+		return Run(Syscall::kWaitpid, [&](std::size_t) -> pid_t {
+			return ::waitpid(child, &status, 0);
+		});
+	}
+
+	auto ShouldAttemptWarning() noexcept -> bool {
+		// syslog has no error result. Fault tests can still model a dropped warning.
+		return Decide(Syscall::kSyslog).error_number == 0;
 	}
 
 }  // namespace howdy::native::syscalls

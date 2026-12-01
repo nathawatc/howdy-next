@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/user_names.hpp"
 #include "user_model_store/store_config.hpp"
 
 // Store contracts shared by user_model_store.cpp, user_models.cpp, transaction.cpp, and
@@ -10,6 +11,7 @@
 #include "storage_readiness/user_model_descriptor/file_checks.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
+#include "support/scoped_fd.hpp"
 #include "user_model_codec/internal.hpp"
 
 #include <cstdint>
@@ -60,7 +62,7 @@ namespace howdy::native::user_model_store_internal {
 	using MutationDecider = std::function<MutationDecision(MutationContext &)>;
 
 	// Validates an already-open descriptor and decodes its document.
-	[[nodiscard]] auto LoadDocumentFromFd(int fd, const std::filesystem::path &path,
+	[[nodiscard]] auto LoadDocumentFromFd(const ScopedFd &file, const std::filesystem::path &path,
 	                                      const UserModelExpectations &expectations,
 	                                      uid_t owner_uid) -> user_model_codec::Document;
 
@@ -70,20 +72,20 @@ namespace howdy::native::user_model_store_internal {
 
 	// Runs the cohesive namespace-lock -> open -> revalidate -> decide -> commit/rollback
 	// transaction.
-	[[nodiscard]] auto Mutate(const UserModelStoreConfig &config, const std::string &user,
+	[[nodiscard]] auto Mutate(const UserModelStoreConfig &config, const ModelUserName &user,
 	                          const MutationOptions &options, const MutationDecider &decide)
 	    -> UserModelMutationResult;
 
-	[[nodiscard]] auto AppendEntry(const UserModelStoreConfig &config, const std::string &user,
+	[[nodiscard]] auto AppendEntry(const UserModelStoreConfig &config, const ModelUserName &user,
 	                               const NewUserModelEntry &new_entry) -> UserModelMutationResult;
 
 	[[nodiscard]] auto RemoveEntryIfMatches(const UserModelStoreConfig      &config,
-	                                        const std::string               &user,
+	                                        const ModelUserName             &user,
 	                                        const UserModelEntryExpectation &expected)
 	    -> UserModelMutationResult;
 
 	[[nodiscard]] auto ClearEntriesIfUnchanged(const UserModelStoreConfig  &config,
-	                                           const std::string           &user,
+	                                           const ModelUserName         &user,
 	                                           const UserModelFileSnapshot &expected_snapshot)
 	    -> UserModelMutationResult;
 

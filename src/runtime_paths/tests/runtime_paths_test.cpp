@@ -3,6 +3,7 @@
 #include "runtime_paths/runtime_paths.hpp"
 #include "support/file_security.hpp"
 #include "test_support.hpp"
+#include "validated_test_values.hpp"
 
 #include <filesystem>
 #include <optional>
@@ -13,6 +14,11 @@
 #include <sys/stat.h>
 
 namespace {
+
+	auto ResolvesTo(const howdy::native::RuntimePathResult &result,
+	                const std::filesystem::path            &expected) -> bool {
+		return result && result->Path() == expected;
+	}
 
 	using howdy::test::Expect;
 	using howdy::test::WriteFile;
@@ -47,13 +53,13 @@ auto main() -> int {
 	const fs::path default_user_models_dir = kConfiguredUserModelsDir;
 	const fs::path default_log_path        = kConfiguredLogPath;
 
-	ok &= Expect(howdy::native::ResolveConfigPath() == default_config_path,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveConfigPath(), default_config_path),
 	             "default config path uses configured path");
-	ok &= Expect(howdy::native::ResolveModelsDir() == default_models_dir,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveModelsDir(), default_models_dir),
 	             "default models directory uses configured path");
-	ok &= Expect(howdy::native::ResolveUserModelsDir() == default_user_models_dir,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveUserModelsDir(), default_user_models_dir),
 	             "default user models directory uses configured path");
-	ok &= Expect(howdy::native::ResolveLogPath() == default_log_path,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveLogPath(), default_log_path),
 	             "default log path uses configured path");
 
 	setenv("HOWDY_CONFIG", config_path.c_str(), 1);
@@ -61,46 +67,46 @@ auto main() -> int {
 	setenv("HOWDY_USER_MODELS_DIR", user_models_dir.c_str(), 1);
 	setenv("HOWDY_LOG_PATH", log_path.c_str(), 1);
 
-	ok &= Expect(howdy::native::ResolveConfigPath() == config_path,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveConfigPath(), config_path),
 	             "resolve_config_path respects HOWDY_CONFIG");
-	ok &= Expect(howdy::native::ResolveModelsDir() == models_dir,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveModelsDir(), models_dir),
 	             "resolve_models_dir respects HOWDY_MODELS_DIR");
-	ok &= Expect(howdy::native::ResolveUserModelsDir() == user_models_dir,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveUserModelsDir(), user_models_dir),
 	             "resolve_user_models_dir respects HOWDY_USER_MODELS_DIR");
-	ok &= Expect(howdy::native::ResolveLogPath() == log_path,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveLogPath(), log_path),
 	             "resolve_log_path respects HOWDY_LOG_PATH");
 
 	setenv("HOWDY_CONFIG", "", 1);
 	setenv("HOWDY_MODELS_DIR", "", 1);
 	setenv("HOWDY_USER_MODELS_DIR", "", 1);
 	setenv("HOWDY_LOG_PATH", "", 1);
-	ok &= Expect(howdy::native::ResolveConfigPath() == default_config_path,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveConfigPath(), default_config_path),
 	             "empty HOWDY_CONFIG is ignored");
-	ok &= Expect(howdy::native::ResolveModelsDir() == default_models_dir,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveModelsDir(), default_models_dir),
 	             "empty HOWDY_MODELS_DIR is ignored");
-	ok &= Expect(howdy::native::ResolveUserModelsDir() == default_user_models_dir,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveUserModelsDir(), default_user_models_dir),
 	             "empty HOWDY_USER_MODELS_DIR is ignored");
-	ok &= Expect(howdy::native::ResolveLogPath() == default_log_path,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveLogPath(), default_log_path),
 	             "empty HOWDY_LOG_PATH is ignored");
 
 	setenv("HOWDY_CONFIG", "relative-config.ini", 1);
 	setenv("HOWDY_MODELS_DIR", "relative-models", 1);
 	setenv("HOWDY_USER_MODELS_DIR", "relative-user-models", 1);
 	setenv("HOWDY_LOG_PATH", "relative-log", 1);
-	ok &= Expect(howdy::native::ResolveConfigPath() == default_config_path,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveConfigPath(), default_config_path),
 	             "relative HOWDY_CONFIG is ignored and default config path is used");
-	ok &= Expect(howdy::native::ResolveModelsDir() == default_models_dir,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveModelsDir(), default_models_dir),
 	             "relative HOWDY_MODELS_DIR is ignored and default models directory is used");
 	ok &= Expect(
-	    howdy::native::ResolveUserModelsDir() == default_user_models_dir,
+	    ResolvesTo(howdy::native::ResolveUserModelsDir(), default_user_models_dir),
 	    "relative HOWDY_USER_MODELS_DIR is ignored and default user models directory is used");
-	ok &= Expect(howdy::native::ResolveLogPath() == default_log_path,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveLogPath(), default_log_path),
 	             "relative HOWDY_LOG_PATH is ignored and default log path is used");
 	// A '..' override must reach the file_security helpers unchanged so they reject it; falling
 	// back to the default here would silently swap in another directory.
 	setenv("HOWDY_MODELS_DIR", "/srv/howdy/../models", 1);
-	ok &= Expect(howdy::native::ResolveModelsDir() == std::filesystem::path("/srv/howdy/../models"),
-	             "absolute '..' HOWDY_MODELS_DIR is passed through unnormalized");
+	ok &= Expect(!howdy::native::ResolveModelsDir(),
+	             "absolute '..' HOWDY_MODELS_DIR is rejected without using the default");
 
 	ok &= Expect(chmod(temp_root.c_str(), 0755) == 0, "pin temp root mode");
 	const auto insecure_dir    = temp_root / "insecure-config-dir";
@@ -112,28 +118,31 @@ auto main() -> int {
 	ok &= Expect(chmod(insecure_config.c_str(), 0644) == 0, "pin config fixture mode");
 	ok &= Expect(chmod(insecure_dir.c_str(), 0777) == 0, "make config dir insecure");
 	setenv("HOWDY_CONFIG", insecure_config.c_str(), 1);
-	ok &= Expect(howdy::native::ResolveConfigPath() == insecure_config,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveConfigPath(), insecure_config),
 	             "absolute config override still resolves before trust check");
-	ok &=
-	    Expect(!howdy::native::CheckSecureConfigPath(insecure_config, std::nullopt, {temp_root}).ok,
-		       "insecure config path is rejected before runtime use");
+	ok &= Expect(!howdy::native::CheckSecureConfigPath(
+	                  howdy::test::RequireAbsoluteTestPath(insecure_config.native()), std::nullopt,
+	                  {temp_root})
+	                  .ok,
+	             "insecure config path is rejected before runtime use");
 	ok &= Expect(chmod(insecure_dir.c_str(), 0755) == 0, "restore insecure config dir mode");
-	ok &=
-	    Expect(howdy::native::CheckSecureConfigPath(insecure_config, std::nullopt, {temp_root}).ok,
-		       "restored config fixture is secure inside boundary");
+	ok &= Expect(howdy::native::CheckSecureConfigPath(
+	                 howdy::test::RequireAbsoluteTestPath(insecure_config.native()), std::nullopt,
+	                 {temp_root})
+	                 .ok,
+	             "restored config fixture is secure inside boundary");
 
 	const auto insecure_models = temp_root / "insecure-models";
 	fs::create_directories(insecure_models, ec);
 	ok &= Expect(!ec, "create insecure models dir");
 	ok &= Expect(chmod(insecure_models.c_str(), 0777) == 0, "make models dir insecure");
 	setenv("HOWDY_MODELS_DIR", insecure_models.c_str(), 1);
-	ok &= Expect(howdy::native::ResolveModelsDir() == insecure_models,
+	ok &= Expect(ResolvesTo(howdy::native::ResolveModelsDir(), insecure_models),
 	             "absolute models override still resolves before trust check");
-	ok &= Expect(
-	    !howdy::native::CheckSecureRootOwnedDirectoryTree(
-	         howdy::native::ResolveModelsDir(), "Models directory", std::nullopt, {temp_root})
-	         .ok,
-	    "insecure model directory is rejected before model load");
+	ok &= Expect(!howdy::native::CheckSecureRootOwnedDirectoryTree(
+	                  insecure_models, "Models directory", std::nullopt, {temp_root})
+	                  .ok,
+	             "insecure model directory is rejected before model load");
 	ok &= Expect(chmod(insecure_models.c_str(), 0755) == 0, "restore insecure models dir mode");
 	ok &= Expect(howdy::native::CheckSecureRootOwnedDirectoryTree(
 	                 insecure_models, "Models directory", std::nullopt, {temp_root})

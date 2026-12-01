@@ -1,13 +1,15 @@
 #include "model_assets/model_file.hpp"
 
+#include "base/absolute_path.hpp"
 #include "base/ascii.hpp"
 #include "base/error_message.hpp"
-#include "support/eintr.hpp"
+#include "support/fd_io.hpp"
+#include "support/file_metadata.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"
 #include "support/scoped_fd.hpp"
+#include "support/secure_open.hpp"
 
-#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -16,10 +18,6 @@
 #include <string>
 #include <string_view>
 
-#include <fcntl.h>
-#include <unistd.h>
-
-#include <sys/stat.h>
 #include <sys/types.h>
 
 namespace howdy::native {
@@ -38,17 +36,17 @@ namespace howdy::native {
 
 		// Keep runtime readiness bounded to metadata checks and prefix reads. Full-file
 		// SHA-256 integrity validation belongs to download-models, not FaceModel/PAM.
-		auto CheckPlaceholderPrefix(const int fd) -> PlaceholderCheckResult {
-			std::array<char, 128> buffer{};
-			const ssize_t         bytes_read = RetryOnEintr([&] -> ssize_t {
-				return pread(fd, buffer.data(), buffer.size(), 0);
+		auto CheckPlaceholderPrefix(const ScopedFd &file) -> PlaceholderCheckResult {
+			constexpr std::size_t prefix_length = 128;
+			const auto            read          = ReadFdToStringBounded({
+			    .fd        = file.Get(),
+			    .max_bytes = prefix_length,
+			    .offset    = 0,
 			});
-			if (bytes_read < 0) {
-				const int error_number = errno;
-				return {.status = PlaceholderStatus::kReadError, .error_number = error_number};
+			if (read.read_error) {
+				return {.status = PlaceholderStatus::kReadError, .error_number = read.error_number};
 			}
-
-			const std::string_view prefix(buffer.data(), static_cast<std::size_t>(bytes_read));
+			const std::string_view prefix(read.output);
 			const auto             content_start = prefix.find_first_not_of(" \t\r\n");
 			const auto             content       = content_start == std::string_view::npos
 			                                           ? std::string_view{}
@@ -62,13 +60,15 @@ namespace howdy::native {
 
 	}  // namespace
 
-	auto CheckOpencvModelReadiness(const std::filesystem::path &path, const std::string_view label,
+	auto CheckOpencvModelReadiness(const AbsolutePath &model_path, const std::string_view label,
 	                               const std::optional<uid_t>                   &owner_uid,
 	                               const file_security_internal::ValidationRoot &validation_root)
 	    -> OpenCvModelReadiness {
 		// Same helper the download writer stages through, so readiness and staging accept the
 		// same paths.
-		const auto directory_security = CheckSecureRootOwnedFileParent(
+
+		const auto &path               = model_path.Path();
+		const auto  directory_security = CheckSecureRootOwnedFileParent(
 		    path, {.directory = kModelsDirectoryLabel, .file = label}, owner_uid, validation_root);
 		if (!directory_security.ok) {
 			return {
@@ -77,9 +77,9 @@ namespace howdy::native {
 			};
 		}
 
-		struct stat path_stat{};
-		if (lstat(path.c_str(), &path_stat) != 0) {
-			const int error_number = errno;
+		const auto named = InspectPathNoFollow(model_path);
+		if (!named) {
+			const int error_number = named.error();
 			if (error_number == ENOENT) {
 				return {
 				    .status        = OpenCvModelStatus::kMissing,
@@ -92,29 +92,25 @@ namespace howdy::native {
 				                 " (" + howdy::native::SystemErrorMessage(error_number) + ")",
 			};
 		}
-		if (const auto security = CheckSecurePathStat(path_stat, SecurePathKind::kRegularFile, path,
-		                                              label, owner_uid);
-		    !security.ok) {
+		if (const auto security = named->CheckRegularFile(path, label, owner_uid); !security.ok) {
 			return {
 			    .status        = OpenCvModelStatus::kInsecure,
 			    .error_message = security.error_message,
 			};
 		}
 
-		// O_NONBLOCK prevents blocking indefinitely if a FIFO replaces the regular file between
-		// lstat() and open(); the fstat() check below rejects non-regular files.
-		const ScopedFd fd(open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
-		if (!fd.Valid()) {
-			const int error_number = errno;
+		const auto fd = OpenReadOnlyNoFollow(model_path);
+		if (!fd) {
+			const int error_number = fd.error();
 			return {
 			    .status        = OpenCvModelStatus::kInsecure,
 			    .error_message = "Failed to open " + std::string(label) + ": " + path.string() +
 				                 " (" + howdy::native::SystemErrorMessage(error_number) + ")",
 			};
 		}
-		struct stat opened_stat{};
-		if (fstat(fd.Get(), &opened_stat) != 0) {
-			const int error_number = errno;
+		const auto opened = InspectOpenFile(*fd);
+		if (!opened) {
+			const int error_number = opened.error();
 			return {
 			    .status        = OpenCvModelStatus::kInsecure,
 			    .error_message = "Failed to fstat opened " + std::string(label) + " '" +
@@ -122,21 +118,19 @@ namespace howdy::native {
 				                 "': " + howdy::native::SystemErrorMessage(error_number),
 			};
 		}
-		if (opened_stat.st_dev != path_stat.st_dev || opened_stat.st_ino != path_stat.st_ino) {
+		if (!opened->MatchesFile(*named)) {
 			return {
 			    .status        = OpenCvModelStatus::kInsecure,
 			    .error_message = "Model file changed while opening: " + path.string(),
 			};
 		}
-		if (const auto security = CheckSecurePathStat(opened_stat, SecurePathKind::kRegularFile,
-		                                              path, label, owner_uid);
-		    !security.ok) {
+		if (const auto security = opened->CheckRegularFile(path, label, owner_uid); !security.ok) {
 			return {
 			    .status        = OpenCvModelStatus::kInsecure,
 			    .error_message = security.error_message,
 			};
 		}
-		if (opened_stat.st_size == 0) {
+		if (opened->Size() == 0) {
 			return {
 			    .status = OpenCvModelStatus::kInvalid,
 			    .error_message =
@@ -144,7 +138,7 @@ namespace howdy::native {
 			};
 		}
 
-		const auto placeholder = CheckPlaceholderPrefix(fd.Get());
+		const auto placeholder = CheckPlaceholderPrefix(*fd);
 		if (placeholder.status == PlaceholderStatus::kReadError) {
 			return {
 			    .status = OpenCvModelStatus::kInsecure,

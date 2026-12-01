@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 namespace howdy::native {
 
 	class ScopedFd {
@@ -50,5 +52,9 @@ namespace howdy::native {
 	private:
 		int fd_ = -1;
 	};
+
+	// The transport transfers ownership of an announced, open descriptor. Set FD_CLOEXEC after
+	// exec before the caller can open other files or spawn another child.
+	[[nodiscard]] auto TakeInheritedFd(int descriptor) noexcept -> std::optional<ScopedFd>;
 
 }  // namespace howdy::native

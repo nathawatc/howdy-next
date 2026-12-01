@@ -69,6 +69,7 @@ endfunction()
 
 howdy_registry_ids("${root}" registry_ids)
 include("${CMAKE_CURRENT_LIST_DIR}/module_include_rules.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/capability_rules.cmake")
 howdy_load_module_graph()
 
 # ---- Allowlist ---------------------------------------------------------------------------------
@@ -295,6 +296,8 @@ foreach(path IN LISTS files)
   endif()
 
   if(kind STREQUAL "prod")
+    howdy_check_capability_rules("${path}" "${text}")
+
     # DECL-HATCH
     howdy_scan_lines("${text}" "${decl_regex}" hits)
     foreach(hit IN LISTS hits)

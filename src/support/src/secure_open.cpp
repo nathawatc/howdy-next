@@ -2,6 +2,7 @@
 
 #include "base/absolute_path.hpp"
 #include "base/bit_flags.hpp"
+#include "base/error_message.hpp"
 #include "base/path_component.hpp"
 #include "file_security/internal.hpp"
 #include "support/eintr.hpp"
@@ -12,12 +13,16 @@
 
 #include <cerrno>
 #include <expected>
+#include <filesystem>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include <fcntl.h>
 
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 
 namespace howdy::native {
 
@@ -40,7 +45,10 @@ namespace howdy::native {
 				return Refuse(SecureOpenErrorKind::kWrongOwner);
 			}
 			if (HasAnyBits(info.st_mode, policy.forbidden_mode)) {
-				return Refuse(SecureOpenErrorKind::kForbiddenMode);
+				return std::unexpected(SecureOpenError{
+				    .kind          = SecureOpenErrorKind::kForbiddenMode,
+				    .rejected_mode = info.st_mode,
+				});
 			}
 			return {};
 		}
@@ -88,6 +96,69 @@ namespace howdy::native {
 		}
 
 	}  // namespace
+
+	auto DescribeSecureOpenError(const SecureOpenError &error, std::string_view label,
+	                             const std::filesystem::path &display_path, uid_t owner)
+	    -> std::string {
+		using enum SecureOpenErrorKind;
+		const auto describe = [&](std::string_view reason) -> std::string {
+			return std::string(label) + " " + std::string(reason) + ": " + display_path.string();
+		};
+		switch (error.kind) {
+			case kWrongType:
+				return describe("must be a regular file");
+			case kWrongOwner:
+				return describe("must be owned by UID " + std::to_string(owner));
+			case kForbiddenMode:
+				if (HasAnyBits(error.rejected_mode, S_IWGRP)) {
+					return describe("must not be group-writable");
+				}
+				if (HasAnyBits(error.rejected_mode, S_IWOTH)) {
+					return describe("must not be world-writable");
+				}
+				return describe("has forbidden permission bits");
+			case kLinkCount:
+			case kUnlinked:
+				return describe("must not be hard-linked or unlinked");
+			case kEmptyFile:
+				return describe("is empty");
+			case kWrongAccess:
+				return describe("must be open read-only");
+			case kMissingCloseOnExec:
+				return describe("is not close-on-exec");
+			case kPathReplaced:
+				return describe("changed while it was being opened");
+			case kSystem:
+				return describe("could not be inspected") + " (" +
+				       SystemErrorMessage(error.error_number) + ")";
+			case kInvalidTarget:
+				return describe("has an invalid path");
+		}
+		return describe("did not pass verification");
+	}
+
+	namespace {
+
+		// Nonblocking keeps an unexpected FIFO from stalling the subsequent type check.
+		auto OpenNoFollow(const AbsolutePath &path, int access) -> std::expected<ScopedFd, int> {
+			ScopedFd opened(
+			    syscalls::Openat({.directory_fd = AT_FDCWD, .path = path.Path().c_str()},
+				                 CombineBitsAs<int>(access, O_CLOEXEC, O_NOFOLLOW, O_NONBLOCK)));
+			if (!opened.Valid()) {
+				return std::unexpected(errno);
+			}
+			return opened;
+		}
+
+	}  // namespace
+
+	auto OpenReadOnlyNoFollow(const AbsolutePath &path) -> std::expected<ScopedFd, int> {
+		return OpenNoFollow(path, O_RDONLY);
+	}
+
+	auto OpenReadWriteNoFollow(const AbsolutePath &path) -> std::expected<ScopedFd, int> {
+		return OpenNoFollow(path, O_RDWR);
+	}
 
 	auto OpenValidatedDirectory(const AbsolutePath &path, const TrustPolicy &policy,
 	                            const file_security_internal::ValidationRoot &root)
@@ -184,8 +255,13 @@ namespace howdy::native {
 
 		struct stat locked{};
 		struct stat named{};
-		if (syscalls::Fstat(lock_fd, &locked) != 0 ||
-		    syscalls::Fstatat(slot, &named, AT_SYMLINK_NOFOLLOW) != 0) {
+		if (syscalls::Fstat(lock_fd, &locked) != 0) {
+			return SystemError();
+		}
+		if (syscalls::Fstatat(slot, &named, AT_SYMLINK_NOFOLLOW) != 0) {
+			if (errno == ENOENT) {
+				return Refuse(SecureOpenErrorKind::kPathReplaced);
+			}
 			return SystemError();
 		}
 		if (locked.st_dev != named.st_dev || locked.st_ino != named.st_ino) {
@@ -195,6 +271,24 @@ namespace howdy::native {
 			return std::unexpected(checked.error());
 		}
 		return ValidatedLock(std::move(*validated));
+	}
+
+	auto ValidatedLock::StillNamedAt(const AbsolutePath &directory, const PathComponent &name) const
+	    -> std::expected<bool, int> {
+		const auto  path = directory.Path() / name.View();
+		struct stat named{};
+		if (syscalls::Fstatat({.directory_fd = AT_FDCWD, .path = path.c_str()}, &named,
+		                      AT_SYMLINK_NOFOLLOW) != 0) {
+			if (errno == ENOENT || errno == ENOTDIR) {
+				return false;
+			}
+			return std::unexpected(errno);
+		}
+		struct stat locked{};
+		if (syscalls::Fstat(Get(), &locked) != 0) {
+			return std::unexpected(errno);
+		}
+		return locked.st_dev == named.st_dev && locked.st_ino == named.st_ino;
 	}
 
 	template auto AdoptValidatedFile<ValidatedAccess::kReadOnly>(ScopedFd &&, const TrustPolicy &)

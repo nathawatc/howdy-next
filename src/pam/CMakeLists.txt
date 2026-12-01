@@ -34,7 +34,8 @@ howdy_add_module(
     src/state_trace.cpp
     src/module/production_entrypoint.cpp
   PUBLIC_DEPS PAM::PAM
-  PRIVATE_DEPS howdy_base howdy_config howdy_config_schema howdy_install_paths howdy_pam_catalog
+  PRIVATE_DEPS howdy_base howdy_config howdy_config_file howdy_config_schema howdy_install_paths
+               howdy_pam_catalog
                howdy_protocol howdy_runtime_descriptors howdy_storage_readiness howdy_support
                PkgConfig::LIBEVDEV Threads::Threads
 )

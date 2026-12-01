@@ -1,9 +1,10 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
 #include "config/config_utils.hpp"
 #include "support/atomic_files.hpp"
-#include "support/file_lock.hpp"
 #include "support/file_security/validation_root.hpp"
+#include "support/secure_open.hpp"
 
 #include <cerrno>
 #include <cstddef>
@@ -28,8 +29,9 @@ namespace howdy::native::config_utils_internal {
 
 	// The held lock, or a message saying why it could not be taken.
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
-	AcquireConfigLock(const std::filesystem::path &config_path)
-	    -> std::expected<ScopedFileLock, std::string>;
+	AcquireConfigLock(const AbsolutePath                           &config_path,
+	                  const file_security_internal::ValidationRoot &validation_root)
+	    -> std::expected<ValidatedLock, std::string>;
 
 	// The result of a failed check. An errno says that the path could not be inspected, not that
 	// it is insecure.
@@ -50,14 +52,19 @@ namespace howdy::native::config_utils_internal {
 		};
 	}
 
+	[[nodiscard]] inline auto ConfigOpenFailure(ConfigFileOpenError error) -> ConfigWriteResult {
+		return error.stage == ConfigFileOpenStage::kOpen ? OpenFailure(error.diagnostic.error_code)
+		                                                 : PathFailure(std::move(error.diagnostic));
+	}
+
 	// kOk, or kStale, kInsecurePath or kReadFailed.
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
-	CheckExpectedContent(const std::filesystem::path &config_path, const std::string &expected,
+	CheckExpectedContent(const AbsolutePath &config_path, const std::string &expected,
 	                     const file_security_internal::ValidationRoot &validation_root)
 	    -> ConfigWriteResult;
 
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
-	InstallConfigContent(const std::filesystem::path &config_path, const std::string &content,
+	InstallConfigContent(const AbsolutePath &config_path, const std::string &content,
 	                     SyncParentDirectoryFn sync_parent)
 	    -> std::optional<AtomicFileCommitResult>;
 

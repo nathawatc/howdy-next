@@ -1,9 +1,9 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
 #include "support/file_security/validation_root.hpp"
 
 #include <cstdint>
-#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,7 +26,7 @@ namespace howdy::native {
 	};
 
 	[[nodiscard]] auto
-	CheckOpencvModelReadiness(const std::filesystem::path &path, std::string_view label,
+	CheckOpencvModelReadiness(const AbsolutePath &model_path, std::string_view label,
 	                          const std::optional<uid_t>                   &owner_uid,
 	                          const file_security_internal::ValidationRoot &validation_root = {})
 	    -> OpenCvModelReadiness;

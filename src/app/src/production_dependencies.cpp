@@ -1,8 +1,7 @@
 #include "app/howdy.hpp"
 #include "command_catalog/command_mains.hpp"
+#include "support/credentials.hpp"
 #include "support/invoking_user.hpp"
-
-#include <unistd.h>
 
 #include <sys/types.h>
 
@@ -16,7 +15,7 @@ namespace howdy::native {
 		}
 
 		auto EffectiveUid([[maybe_unused]] void *context) -> uid_t {
-			return geteuid();
+			return credentials::EffectiveUid();
 		}
 
 	}  // namespace

@@ -6,8 +6,8 @@ howdy_add_module(
   SOURCES src/user_model_codec.cpp src/user_model_codec/parsing.cpp src/user_model_store.cpp
           src/user_model_store/mutations.cpp src/user_model_store/transaction.cpp
           src/user_models.cpp
-  PUBLIC_DEPS howdy_storage_readiness
-  PRIVATE_DEPS howdy_runtime_paths howdy_support howdy_base PkgConfig::YYJSON
+  PUBLIC_DEPS howdy_base howdy_storage_readiness
+  PRIVATE_DEPS howdy_runtime_paths howdy_support PkgConfig::YYJSON
 )
 if(BUILD_TESTING)
   howdy_add_module_testing(

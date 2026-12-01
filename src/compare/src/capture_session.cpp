@@ -1,6 +1,7 @@
 #include "capture_session.hpp"
 
 #include "config_schema/runtime_config.hpp"
+#include "support/capture_device_path.hpp"
 #include "vision/capture_exposure.hpp"
 #include "vision/video_capture.hpp"
 
@@ -13,7 +14,8 @@
 namespace {
 
 	auto OpenCaptureDependency(void *context) -> bool {
-		return static_cast<howdy::native::VideoCapture *>(context)->Open(false);
+		auto &capture = *static_cast<howdy::native::VideoCapture *>(context);
+		return capture.Open(howdy::native::ResolveCaptureDevice(capture.ConfiguredDevice()), false);
 	}
 
 	auto WarmUpCaptureDependency(void *context) -> bool {

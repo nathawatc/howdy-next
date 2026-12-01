@@ -1,9 +1,12 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
+#include "base/user_names.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_types.hpp"
 #include "storage_testing/user_model_store_faults.hpp"
 #include "test_support.hpp"
+#include "validated_test_values.hpp"
 
 #include <cstdio>
 #include <filesystem>
@@ -146,7 +149,7 @@ namespace howdy::test::user_models {
 		const auto      readiness_store =
 		    [&](const fs::path &dir, uid_t owner_uid = geteuid()) -> howdy::native::UserModelStore {
 			return howdy::native::UserModelStore({
-			    .models_dir      = dir,
+			    .models_dir      = howdy::test::RequireAbsoluteTestPath(dir.native()),
 			    .owner_uid       = owner_uid,
 			    .validation_root = {.path = temp_root},
 			});
@@ -154,36 +157,35 @@ namespace howdy::test::user_models {
 		const auto store           = readiness_store(models_dir);
 		const auto expect_insecure = [&](const howdy::native::UserModelStore &target_store,
 		                                 const std::string                   &description) -> void {
-			ok &= Expect(target_store.InspectFile("readiness-user").status ==
-			                 UserModelStatus::kInsecurePath,
-			             description + " (inspect)");
-			ok &= Expect(target_store.OpenRuntimeDescriptor("readiness-user").status ==
-			                 UserModelDescriptorStatus::kInvalidStorage,
-			             description + " (open descriptor)");
+			ok &= Expect(
+			    target_store.InspectFile(howdy::test::RequireModelUser("readiness-user")).status ==
+			        UserModelStatus::kInsecurePath,
+			    description + " (inspect)");
+			ok &= Expect(
+			    target_store.OpenRuntimeDescriptor(howdy::test::RequireModelUser("readiness-user"))
+			            .status == UserModelDescriptorStatus::kInvalidStorage,
+			    description + " (open descriptor)");
 		};
 
 		fs::remove_all(models_dir, ec);
 		ec.clear();
 		{
-			const auto inspected = store.InspectFile("readiness-user");
+			const auto inspected =
+			    store.InspectFile(howdy::test::RequireModelUser("readiness-user"));
 			ok &= Expect(inspected.status == UserModelStatus::kNoModelDirectory,
 			             "readiness missing model directory returns kNoModelDirectory");
-			const auto listed = store.ListEntries("readiness-user", {});
+			const auto listed =
+			    store.ListEntries(howdy::test::RequireModelUser("readiness-user"), {});
 			ok &= Expect(listed.status == UserModelStatus::kNoModelDirectory,
 			             "list missing model directory returns kNoModelDirectory");
-			const auto opened = store.OpenRuntimeDescriptor("readiness-user");
-			ok &= Expect(opened.status == UserModelDescriptorStatus::kMissing && !opened.fd.Valid(),
+			const auto opened =
+			    store.OpenRuntimeDescriptor(howdy::test::RequireModelUser("readiness-user"));
+			ok &= Expect(opened.status == UserModelDescriptorStatus::kMissing &&
+			                 !opened.fd.has_value(),
 			             "open descriptor missing model directory returns kMissing");
 		}
-		{
-			const auto inspected = store.InspectFile("../alice");
-			ok &= Expect(inspected.status == UserModelStatus::kInvalidUser,
-			             "readiness invalid username returns kInvalidUser");
-			const auto opened = store.OpenRuntimeDescriptor("../alice");
-			ok &= Expect(opened.status == UserModelDescriptorStatus::kInvalidUser &&
-			                 !opened.fd.Valid(),
-			             "open descriptor invalid username returns kInvalidUser");
-		}
+		ok &= Expect(!howdy::native::ModelUserName::Parse("../alice"),
+		             "readiness and descriptor opens require a validated username");
 
 		const auto real_models_dir    = temp_root / "real-readiness-models";
 		const auto symlink_models_dir = temp_root / "symlink-readiness-models";
@@ -223,25 +225,31 @@ namespace howdy::test::user_models {
 		ok &= Expect(chmod(models_dir.c_str(), 0755) == 0,
 		             "set explicit readiness models directory mode");
 		{
-			const auto inspected = store.InspectFile("readiness-user");
+			const auto inspected =
+			    store.InspectFile(howdy::test::RequireModelUser("readiness-user"));
 			ok &= Expect(inspected.status == UserModelStatus::kNoModel,
 			             "readiness missing model file returns kNoModel");
-			const auto opened = store.OpenRuntimeDescriptor("readiness-user");
-			ok &= Expect(opened.status == UserModelDescriptorStatus::kMissing && !opened.fd.Valid(),
+			const auto opened =
+			    store.OpenRuntimeDescriptor(howdy::test::RequireModelUser("readiness-user"));
+			ok &= Expect(opened.status == UserModelDescriptorStatus::kMissing &&
+			                 !opened.fd.has_value(),
 			             "open descriptor missing model file returns kMissing");
 		}
 
 		ok &= Expect(WriteFile(model_path, "not-json"), "write readiness model file");
 		ok &= Expect(chmod(model_path.c_str(), 0644) == 0, "set readiness model file mode");
 		{
-			const auto inspected = store.InspectFile("readiness-user");
+			const auto inspected =
+			    store.InspectFile(howdy::test::RequireModelUser("readiness-user"));
 			ok &= Expect(inspected.status == UserModelStatus::kOk,
 			             "readiness accepts secure model without parsing JSON");
-			const auto  opened = store.OpenRuntimeDescriptor("readiness-user");
+			const auto opened =
+			    store.OpenRuntimeDescriptor(howdy::test::RequireModelUser("readiness-user"));
 			struct stat opened_stat{};
 			struct stat expected_stat{};
-			ok &= Expect(opened.status == UserModelDescriptorStatus::kReady && opened.fd.Valid() &&
-			                 fstat(opened.fd.Get(), &opened_stat) == 0 &&
+			ok &= Expect(opened.status == UserModelDescriptorStatus::kReady &&
+			                 opened.fd.has_value() &&
+			                 fstat(opened.fd->Descriptor().Get(), &opened_stat) == 0 &&
 			                 stat(model_path.c_str(), &expected_stat) == 0 &&
 			                 opened_stat.st_dev == expected_stat.st_dev &&
 			                 opened_stat.st_ino == expected_stat.st_ino,
@@ -336,15 +344,15 @@ namespace howdy::test::user_models {
 	inline auto MakeTestStoreConfig(const std::filesystem::path &models_dir,
 	                                const std::filesystem::path &validation_root,
 	                                uid_t                        owner_uid = geteuid())
-	    -> howdy::native::LegacyUserModelLocation {
+	    -> howdy::native::UserModelLocation {
 		return {
-		    .models_dir      = models_dir,
+		    .models_dir      = howdy::test::RequireAbsoluteTestPath(models_dir.native()),
 		    .owner_uid       = owner_uid,
 		    .validation_root = {.path = validation_root},
 		};
 	}
 
-	inline auto WithTestHooks(howdy::native::LegacyUserModelLocation         location,
+	inline auto WithTestHooks(howdy::native::UserModelLocation               location,
 	                          howdy::native::user_model_store_testing::Hooks hooks)
 	    -> howdy::native::UserModelStore {
 		return howdy::native::user_model_store_testing::MakeUserModelStoreWithFaults(
@@ -362,7 +370,7 @@ namespace howdy::test::user_models {
 
 	inline auto RequireSnapshot(const howdy::native::UserModelStore &store, const std::string &user)
 	    -> std::optional<howdy::native::UserModelFileSnapshot> {
-		const auto inspection = store.InspectFile(user);
+		const auto inspection = store.InspectFile(howdy::test::RequireModelUser(user));
 		if (inspection.status != howdy::native::UserModelStatus::kOk ||
 		    !inspection.snapshot.has_value()) {
 			return std::nullopt;

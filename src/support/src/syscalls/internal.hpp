@@ -2,6 +2,7 @@
 
 #include "support/syscall.hpp"
 
+#include <array>
 #include <cstddef>
 #include <limits>
 
@@ -38,6 +39,13 @@ namespace howdy::native::syscalls {
 	[[nodiscard]] auto Fstatat(PathAt target, struct stat *stat, int flags) -> int;
 	[[nodiscard]] auto FcntlGetFlags(int fd) -> int;
 	[[nodiscard]] auto FcntlGetDescriptorFlags(int fd) -> int;
+
+	struct DescriptorFlagUpdate {
+		int descriptor;
+		int flags;
+	};
+
+	[[nodiscard]] auto FcntlSetDescriptorFlags(DescriptorFlagUpdate update) -> int;
 	[[nodiscard]] auto DuplicateFdCloseOnExec(int fd) -> int;
 	[[nodiscard]] auto Read(int fd, void *buffer, std::size_t count) -> ssize_t;
 	[[nodiscard]] auto Pread(int fd, void *buffer, std::size_t count, off_t offset) -> ssize_t;
@@ -54,5 +62,23 @@ namespace howdy::native::syscalls {
 	[[nodiscard]] auto Flock(int fd, int operation) -> int;
 
 	[[nodiscard]] auto Close(int fd) noexcept -> int;
+	[[nodiscard]] auto Setenv(const char *name, const char *value) -> int;
+	[[nodiscard]] auto Unsetenv(const char *name) -> int;
+
+	[[nodiscard]] auto SetNoNewPrivileges() -> int;
+	[[nodiscard]] auto Initgroups(const char *name, gid_t group) -> int;
+	[[nodiscard]] auto PipeCloseOnExec(std::array<int, 2> &pipe) -> int;
+	[[nodiscard]] auto Fork() -> pid_t;
+
+	struct SpawnRequest {
+		const char  *program;
+		char *const *argv;
+		char *const *envp;
+	};
+
+	[[nodiscard]] auto PosixSpawn(pid_t &child, const SpawnRequest &request) -> int;
+	[[nodiscard]] auto Waitpid(pid_t child, int &status) -> pid_t;
+
+	[[nodiscard]] auto ShouldAttemptWarning() noexcept -> bool;
 
 }  // namespace howdy::native::syscalls

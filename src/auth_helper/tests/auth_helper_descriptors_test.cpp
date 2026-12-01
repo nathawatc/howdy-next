@@ -1,11 +1,14 @@
 #include "auth_helper_test/auth_helper_test_groups.hpp"
+#include "base/absolute_path.hpp"
 #include "base/bit_flags.hpp"
+#include "base/user_names.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_file_testing/open_hooks.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime_descriptors/runtime_descriptors.hpp"
 #include "storage_readiness/user_model_location.hpp"
 #include "test_support.hpp"
+#include "validated_test_values.hpp"
 
 #include <array>
 #include <cstdio>
@@ -107,7 +110,7 @@ namespace {
 			    .replacement_insecure   = test_case.replacement_insecure,
 			};
 			auto retry_sources   = sources;
-			retry_sources.config = retry_config;
+			retry_sources.config = howdy::test::RequireAbsoluteTestPath(retry_config.native());
 			const howdy::native::config_file_testing::ScopedHooks hooks([&hook_state] -> void {
 				++hook_state.attempts;
 				if (hook_state.remaining_replacements <= 0) {
@@ -122,16 +125,19 @@ namespace {
 				        0;
 			});
 
-			const auto opened = OpenRuntimeDescriptors("alice", retry_sources);
+			const auto opened =
+			    OpenRuntimeDescriptors(howdy::native::ModelUserName::Parse("alice"), retry_sources);
 			ok &= Expect(hook_state.hook_ok,
 			             std::string("replacement hook succeeded for ") + test_case.label);
 			ok &= Expect(hook_state.attempts == test_case.expected_attempts,
 			             std::string("attempt count matches for ") + test_case.label);
 			if (test_case.expect_ok) {
-				ok &= Expect(opened.ok && NamesFile(opened.config.Get(), retry_config),
+				ok &= Expect(opened.ok && opened.config &&
+				                 NamesFile(opened.config->Descriptor().Get(), retry_config),
 				             std::string("opener ") + test_case.label);
 			} else {
-				ok &= Expect(!opened.ok && !opened.config.Valid() && !opened.error_message.empty(),
+				ok &= Expect(!opened.ok && !opened.config.has_value() &&
+				                 !opened.error_message.empty(),
 				             std::string("opener ") + test_case.label);
 			}
 		}
@@ -158,9 +164,9 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 	             "write descriptor opener model");
 
 	const RuntimeDescriptorSources sources{
-	    .config                 = config,
-	    .user_models            = howdy::native::LegacyUserModelLocation({
-	        .models_dir      = root / "models",
+	    .config                 = howdy::native::AbsolutePath::Parse(config.native()),
+	    .user_models            = howdy::native::UserModelLocation({
+	        .models_dir      = howdy::test::RequireAbsoluteTestPath((root / "models").native()),
 	        .owner_uid       = geteuid(),
 	        .validation_root = {.path = root},
 	    }),
@@ -168,7 +174,7 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 	    .config_validation_root = {.path = root},
 	};
 	const auto open_for = [&](const std::string &user) -> OpenedRuntimeDescriptors {
-		return OpenRuntimeDescriptors(user, sources);
+		return OpenRuntimeDescriptors(howdy::native::ModelUserName::Parse(user), sources);
 	};
 
 	{
@@ -176,20 +182,23 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 		ok &= Expect(opened.ok && opened.model_state == ModelState::kReady &&
 		                 opened.model_message.empty(),
 		             "opener reports a ready model");
-		ok &= Expect(NamesFile(opened.config.Get(), config) && NamesFile(opened.model.Get(), model),
+		ok &= Expect(opened.config && opened.model &&
+		                 NamesFile(opened.config->Descriptor().Get(), config) &&
+		                 NamesFile(opened.model->Descriptor().Get(), model),
 		             "opener descriptors are read-only, close-on-exec and name the files");
 	}
 	{
 		const auto opened = open_for("bob");
-		ok &= Expect(opened.ok && opened.model_state == ModelState::kMissing &&
-		                 !opened.model.Valid() && opened.model_message.empty() &&
-		                 NamesFile(opened.config.Get(), config),
-		             "opener reports a missing model and still opens the config");
+		ok &=
+		    Expect(opened.ok && opened.model_state == ModelState::kMissing &&
+			           !opened.model.has_value() && opened.config && opened.model_message.empty() &&
+			           NamesFile(opened.config->Descriptor().Get(), config),
+			       "opener reports a missing model and still opens the config");
 	}
 	{
 		const auto opened = open_for("../alice");
 		ok &= Expect(opened.ok && opened.model_state == ModelState::kInvalidUser &&
-		                 !opened.model.Valid() && !opened.model_message.empty(),
+		                 !opened.model.has_value() && !opened.model_message.empty(),
 		             "opener reports an invalid user name");
 	}
 
@@ -197,7 +206,7 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 	{
 		const auto opened = open_for("alice");
 		ok &= Expect(opened.ok && opened.model_state == ModelState::kInvalidStorage &&
-		                 !opened.model.Valid() && !opened.model_message.empty(),
+		                 !opened.model.has_value() && !opened.model_message.empty(),
 		             "opener rejects a writable model");
 	}
 	ok &= Expect(chmod(model.c_str(), 0600) == 0, "restore opener model mode");
@@ -207,7 +216,7 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 	{
 		const auto opened = open_for("alice");
 		ok &= Expect(opened.ok && opened.model_state == ModelState::kInvalidStorage &&
-		                 !opened.model.Valid(),
+		                 !opened.model.has_value(),
 		             "opener rejects a hard-linked model");
 	}
 	ok &= Expect(unlink(link_path.c_str()) == 0, "remove opener model hard link");
@@ -219,21 +228,22 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 	{
 		const auto opened = open_for("carol");
 		ok &= Expect(opened.ok && opened.model_state == ModelState::kInvalidStorage &&
-		                 !opened.model.Valid() && opened.model_message.contains("empty") &&
+		                 !opened.model.has_value() && opened.model_message.contains("empty") &&
 		                 opened.model_message.contains(stranded.string()),
 		             "opener reports an empty model as invalid storage, by name");
 	}
 
 	{
 		auto other_model_owner        = sources;
-		other_model_owner.user_models = howdy::native::LegacyUserModelLocation({
-		    .models_dir      = root / "models",
+		other_model_owner.user_models = howdy::native::UserModelLocation({
+		    .models_dir      = howdy::test::RequireAbsoluteTestPath((root / "models").native()),
 		    .owner_uid       = static_cast<uid_t>(geteuid() + 1),
 		    .validation_root = {.path = root},
 		});
-		const auto opened             = OpenRuntimeDescriptors("alice", other_model_owner);
+		const auto opened =
+		    OpenRuntimeDescriptors(howdy::native::ModelUserName::Parse("alice"), other_model_owner);
 		ok &= Expect(opened.ok && opened.model_state == ModelState::kInvalidStorage &&
-		                 !opened.model.Valid() && opened.model_message.contains("owned by UID"),
+		                 !opened.model.has_value() && opened.model_message.contains("owned by UID"),
 		             "opener rejects a model with another owner");
 	}
 
@@ -247,15 +257,16 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 	{
 		auto other_owner             = sources;
 		other_owner.config_owner_uid = geteuid() + 1;
-		const auto opened            = OpenRuntimeDescriptors("alice", other_owner);
-		ok &= Expect(!opened.ok && !opened.config.Valid() &&
+		const auto opened =
+		    OpenRuntimeDescriptors(howdy::native::ModelUserName::Parse("alice"), other_owner);
+		ok &= Expect(!opened.ok && !opened.config.has_value() &&
 		                 opened.error_message.contains("owned by UID"),
 		             "opener rejects a config with another owner");
 	}
 	ok &= Expect(chmod(config.c_str(), 0666) == 0, "make opener config world-writable");
 	{
 		const auto opened = open_for("alice");
-		ok &= Expect(!opened.ok && !opened.config.Valid() && !opened.error_message.empty(),
+		ok &= Expect(!opened.ok && !opened.config.has_value() && !opened.error_message.empty(),
 		             "opener rejects a writable config");
 	}
 	ok &= Expect(chmod(config.c_str(), 0644) == 0, "restore opener config mode");
@@ -263,16 +274,18 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 	const auto linked_config = root / "linked.ini";
 	ok &= Expect(symlink(config.c_str(), linked_config.c_str()) == 0, "symlink opener config");
 	{
-		auto symlinked    = sources;
-		symlinked.config  = linked_config;
-		const auto opened = OpenRuntimeDescriptors("alice", symlinked);
+		auto symlinked   = sources;
+		symlinked.config = howdy::native::AbsolutePath::Parse(linked_config.native());
+		const auto opened =
+		    OpenRuntimeDescriptors(howdy::native::ModelUserName::Parse("alice"), symlinked);
 		ok &= Expect(!opened.ok && opened.error_message.contains(linked_config.string()),
 		             "opener refuses to follow a symlinked config");
 	}
 	{
-		auto missing      = sources;
-		missing.config    = root / "missing.ini";
-		const auto opened = OpenRuntimeDescriptors("alice", missing);
+		auto missing   = sources;
+		missing.config = howdy::native::AbsolutePath::Parse((root / "missing.ini").native());
+		const auto opened =
+		    OpenRuntimeDescriptors(howdy::native::ModelUserName::Parse("alice"), missing);
 		ok &= Expect(!opened.ok && opened.error_message.contains("missing.ini"),
 		             "opener reports a missing config");
 	}
@@ -280,9 +293,10 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 		const auto fifo_config = root / "config.fifo";
 		ok &= Expect(mkfifo(fifo_config.c_str(), 0644) == 0, "create FIFO config fixture");
 		auto fifo_sources   = sources;
-		fifo_sources.config = fifo_config;
-		const auto opened   = OpenRuntimeDescriptors("alice", fifo_sources);
-		ok &= Expect(!opened.ok && !opened.config.Valid() && !opened.error_message.empty(),
+		fifo_sources.config = howdy::native::AbsolutePath::Parse(fifo_config.native());
+		const auto opened =
+		    OpenRuntimeDescriptors(howdy::native::ModelUserName::Parse("alice"), fifo_sources);
+		ok &= Expect(!opened.ok && !opened.config.has_value() && !opened.error_message.empty(),
 		             "opener rejects a FIFO config without blocking");
 	}
 	ok &= ExpectConfigReopenRetryLoop(root, sources);

@@ -22,15 +22,14 @@
 #include <opencv2/core/mat.hpp>
 #include <opencv2/imgproc.hpp>
 
-#include <sys/stat.h>
 #include <sys/types.h>
 
 namespace {
 
 	constexpr int    kSnapshotExitOk        = 0;
 	constexpr int    kSnapshotExitAbort     = 1;
-	constexpr mode_t kSnapshotDirectoryMode = S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IXGRP;
-	constexpr mode_t kSnapshotFileMode      = S_IRUSR | S_IWUSR;
+	constexpr mode_t kSnapshotDirectoryMode = 0750;
+	constexpr mode_t kSnapshotFileMode      = 0600;
 
 	[[nodiscard]] auto HasValidSnapshotFrames(const std::vector<cv::Mat> &frames) -> bool {
 		if (frames.empty()) {

@@ -8,7 +8,9 @@
 #include "runtime_descriptors/runtime_descriptors.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "storage_readiness/user_model_location.hpp"
+#include "support/credentials.hpp"
 #include "support/passwd_lookup.hpp"
+#include "support/system_log.hpp"
 
 #include <algorithm>
 #include <array>
@@ -18,17 +20,12 @@
 #include <expected>
 #include <functional>
 #include <iostream>
-#include <limits>
-#include <ranges>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
-
-#include <unistd.h>
-
-#include <sys/syslog.h>
 
 namespace howdy::native::auth_helper::command {
 	namespace {
@@ -111,18 +108,7 @@ namespace howdy::native::auth_helper::command {
 	}  // namespace
 
 	void SyslogDiagnosticLines(std::string_view text) {
-		if (text.empty()) {
-			return;
-		}
-		openlog("howdy-auth-helper", LOG_PID, LOG_AUTHPRIV);
-		for (const auto line : std::views::split(text, '\n')) {
-			if (!line.empty()) {
-				const auto line_len = static_cast<int>(std::min(
-				    line.size(), static_cast<std::size_t>(std::numeric_limits<int>::max())));
-				syslog(LOG_WARNING, "%.*s", line_len, line.data());
-			}
-		}
-		closelog();
+		system_log::WriteAuthWarnings("howdy-auth-helper", text);
 	}
 
 	auto RunWithQuietDiagnostics(const std::function<bool()>                 &operation,
@@ -168,14 +154,14 @@ namespace howdy::native::auth_helper::command {
 
 		auto AuthorizeRequest(std::string_view user)
 		    -> std::expected<AuthorizedRequest, std::string_view> {
-			if (geteuid() != 0) {
+			if (credentials::EffectiveUid() != 0) {
 				return std::unexpected("howdy-auth-helper must be installed setuid root");
 			}
 			auto name = ModelUserName::Parse(user);
 			if (!name) {
 				return std::unexpected(kInvalidUserNameMessage);
 			}
-			const auto entry = LookupPasswdByUid(getuid());
+			const auto entry = LookupPasswdByUid(credentials::RealUid());
 			if (!entry.has_value()) {
 				return std::unexpected("Failed to resolve calling user");
 			}
@@ -196,15 +182,19 @@ namespace howdy::native::auth_helper::command {
 		    -> runtime_descriptors::OpenedRuntimeDescriptors {
 			// The setuid helper ignores HOWDY_CONFIG and HOWDY_USER_MODELS_DIR for an
 			// unprivileged caller (INV-PATHS-002).
+			auto                             path = ResolveUserModelsDir();
+			std::optional<UserModelLocation> location;
+			if (path) {
+				location = UserModelLocation{.models_dir = std::move(*path), .owner_uid = 0};
+			}
+			auto config = ResolveConfigPath();
 			return runtime_descriptors::OpenRuntimeDescriptors(
-			    request.User().Get(), {
-			                              .config           = ResolveConfigPath(),
-			                              .user_models      = LegacyUserModelLocation({
-			                                  .models_dir = ResolveUserModelsDir(),
-			                                  .owner_uid  = 0,
-			                              }),
-			                              .config_owner_uid = 0,
-			                          });
+			    request.User(),
+			    {
+			        .config           = config ? std::optional(std::move(*config)) : std::nullopt,
+			        .user_models      = std::move(location),
+			        .config_owner_uid = 0,
+			    });
 		}
 
 		auto OpenForUser(std::string_view user) -> int {
@@ -222,11 +212,13 @@ namespace howdy::native::auth_helper::command {
 				if (!opened.model_message.empty()) {
 					std::cerr << opened.model_message << "\n";
 				}
-				if (!message::SendMessage(request->Channel(), {
-				                                                  .model_state = opened.model_state,
-				                                                  .config_fd = opened.config.Get(),
-				                                                  .model_fd  = opened.model.Get(),
-				                                              })) {
+				if (!message::SendMessage(
+				        request->Channel(),
+				        {
+				            .model_state = opened.model_state,
+				            .config_fd   = opened.config->Descriptor().Get(),
+				            .model_fd    = opened.model ? opened.model->Descriptor().Get() : -1,
+				        })) {
 					std::cerr << "Failed to send the runtime descriptors\n";
 					return false;
 				}

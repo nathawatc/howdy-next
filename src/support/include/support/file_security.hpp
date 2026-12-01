@@ -8,7 +8,6 @@
 #include <string>
 #include <string_view>
 
-#include <sys/stat.h>
 #include <sys/types.h>
 
 namespace howdy::native {
@@ -28,14 +27,6 @@ namespace howdy::native {
 	[[nodiscard]] auto DefaultSecureOwnerUid() -> std::optional<uid_t>;
 
 	[[nodiscard]] auto SecurePathKindName(SecurePathKind kind) -> const char *;
-
-	// The type, owner, no group/world write, and (for files) single-link rules every secure path
-	// check applies to one stat.
-	[[nodiscard]] auto CheckSecurePathStat(const struct stat &stat, SecurePathKind kind,
-	                                       const std::filesystem::path &path,
-	                                       std::string_view             label,
-	                                       std::optional<uid_t> owner_uid = DefaultSecureOwnerUid())
-	    -> SecurePathCheckResult;
 
 	[[nodiscard]] auto CheckSecureFd(int fd, SecurePathKind kind, const std::filesystem::path &path,
 	                                 std::string_view     label,

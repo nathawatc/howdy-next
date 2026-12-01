@@ -186,14 +186,6 @@ namespace {
 		return ok;
 	}
 
-	auto SystemOperationsAreComplete() -> bool {
-		const auto operations = howdy::native::cli_internal::SystemPrivilegeDropOperations();
-		return Expect(operations.initgroups != nullptr && operations.setgid != nullptr &&
-		                  operations.setuid != nullptr && operations.get_user_ids != nullptr &&
-		                  operations.get_group_ids != nullptr,
-		              "system operations are complete");
-	}
-
 }  // namespace
 
 auto main() -> int {
@@ -203,6 +195,5 @@ auto main() -> int {
 	ok &= UnverifiedIdsFailTheDrop();
 	ok &= NonRootCannotDrop();
 	ok &= MissingOperationsFailClosed();
-	ok &= SystemOperationsAreComplete();
 	return ok ? 0 : 1;
 }

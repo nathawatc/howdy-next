@@ -1,10 +1,12 @@
 #include "base/face_metric.hpp"
+#include "base/user_names.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
 #include "storage_test/user_models_test_support.hpp"
 #include "support/scoped_fd.hpp"
 #include "test_support.hpp"
+#include "validated_test_values.hpp"
 
 #include <algorithm>
 #include <array>
@@ -43,17 +45,18 @@ namespace howdy::test::user_models {
 		const auto store      = MakeTestStore(models_dir, temp_root);
 		ok &= ExpectReadinessChecks(temp_root);
 		{
-			const auto result = store.ListEntries("alice", {});
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), {});
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kNoModelDirectory,
 			             "missing model directory returns kNoModelDirectory");
 		}
 		{
-			const auto result = store.LoadModels("alice", "opencv_dnn_sface");
+			const auto result =
+			    store.LoadModels(howdy::test::RequireModelUser("alice"), "opencv_dnn_sface");
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kNoModel,
 			             "load remaps missing model directory to kNoModel");
 		}
 		{
-			const auto result = store.InspectFile("alice");
+			const auto result = store.InspectFile(howdy::test::RequireModelUser("alice"));
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kNoModelDirectory,
 			             "inspect returns kNoModelDirectory");
 		}
@@ -61,19 +64,16 @@ namespace howdy::test::user_models {
 		ok &= Expect(!ec, "create models dir");
 
 		const std::string backend = "opencv_dnn_sface";
-		{
-			const auto result = store.LoadModels("../alice", backend);
-			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidUser,
-			             "invalid username returns kInvalidUser");
-		}
+		ok &= Expect(!howdy::native::ModelUserName::Parse("../alice"),
+		             "an unsafe username cannot construct a store argument");
 
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kNoModel,
 			             "missing file returns kNoModel");
 		}
 		{
-			const auto result = store.InspectFile("alice");
+			const auto result = store.InspectFile(howdy::test::RequireModelUser("alice"));
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kNoModel,
 			             "inspect returns kNoModel");
 		}
@@ -83,7 +83,8 @@ namespace howdy::test::user_models {
 		    mkfifo(model_path.c_str(), 0600) == 0,
 		    [&] -> void {
 			    const auto started = std::chrono::steady_clock::now();
-			    const auto result  = store.LoadModels("alice", backend);
+			    const auto result =
+			        store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			    const auto elapsed = std::chrono::steady_clock::now() - started;
 			    ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
 				             "FIFO model target is rejected");
@@ -95,19 +96,19 @@ namespace howdy::test::user_models {
 		    "FIFO model target creation failed");
 		ok &= Expect(WriteFile(model_path, "not-json"), "write malformed model file");
 		{
-			const auto result = store.InspectFile("alice");
+			const auto result = store.InspectFile(howdy::test::RequireModelUser("alice"));
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kOk,
 			             "inspect accepts malformed JSON without parsing");
 		}
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kParseError,
 			             "malformed json returns kParseError");
 		}
 
 		ok &= Expect(WriteFile(model_path, "[]"), "write empty model list");
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kNoModel,
 			             "empty model list returns kNoModel");
 		}
@@ -175,7 +176,8 @@ namespace howdy::test::user_models {
 				ok &= Expect(WriteFile(model_path, test_case.json),
 				             std::string("write ") + test_case.label);
 				const auto result =
-				    store.LoadModels("alice", test_case.expected_backend, test_case.expected_model);
+				    store.LoadModels(howdy::test::RequireModelUser("alice"),
+					                 test_case.expected_backend, test_case.expected_model);
 				ok &= Expect(result.status == test_case.expected_status,
 				             std::string("LoadModels compatibility: ") + test_case.label);
 			}
@@ -188,7 +190,7 @@ namespace howdy::test::user_models {
 ])"),
 		             "write valid models");
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kOk,
 			             "valid models return kOk");
 			ok &= Expect(result.stored.encodings.size() == 3, "three valid encodings loaded");
@@ -204,18 +206,21 @@ namespace howdy::test::user_models {
 		{
 			const auto wrong_owner_store =
 			    MakeTestStore(models_dir, temp_root, static_cast<uid_t>(geteuid() + 1));
-			ok &= Expect(store.LoadModels("alice", backend).status ==
+			ok &= Expect(store.LoadModels(howdy::test::RequireModelUser("alice"), backend).status ==
 			                 howdy::native::UserModelStatus::kOk,
 			             "explicit matching owner accepts model");
-			ok &= Expect(wrong_owner_store.LoadModels("alice", backend).status ==
-			                 howdy::native::UserModelStatus::kInsecurePath,
-			             "explicit mismatched owner rejects load");
-			ok &= Expect(wrong_owner_store.ListEntries("alice", backend).status ==
-			                 howdy::native::UserModelStatus::kInsecurePath,
-			             "explicit mismatched owner rejects list");
-			ok &= Expect(wrong_owner_store.InspectFile("alice").status ==
-			                 howdy::native::UserModelStatus::kInsecurePath,
-			             "explicit mismatched owner rejects inspect");
+			ok &=
+			    Expect(wrong_owner_store.LoadModels(howdy::test::RequireModelUser("alice"), backend)
+				               .status == howdy::native::UserModelStatus::kInsecurePath,
+				       "explicit mismatched owner rejects load");
+			ok &= Expect(
+			    wrong_owner_store.ListEntries(howdy::test::RequireModelUser("alice"), backend)
+			            .status == howdy::native::UserModelStatus::kInsecurePath,
+			    "explicit mismatched owner rejects list");
+			ok &= Expect(
+			    wrong_owner_store.InspectFile(howdy::test::RequireModelUser("alice")).status ==
+			        howdy::native::UserModelStatus::kInsecurePath,
+			    "explicit mismatched owner rejects inspect");
 		}
 
 		ok &= Expect(
@@ -224,7 +229,7 @@ namespace howdy::test::user_models {
 		        R"([{"id":9,"label":"bad/name","backend":"opencv_dnn_sface","data":[[0.1,0.2]]}])"),
 		    "write unsafe label model");
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kParseError,
 			             "model label containing path separator is rejected");
 		}
@@ -235,7 +240,7 @@ namespace howdy::test::user_models {
 		        R"([{"id":9,"label":"bad\nname","backend":"opencv_dnn_sface","data":[[0.1,0.2]]}])"),
 		    "write control-character label model");
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kParseError,
 			             "model label containing newline is rejected");
 		}
@@ -257,10 +262,12 @@ namespace howdy::test::user_models {
 		WhenSupported(
 		    symlink(symlink_target.c_str(), model_path.c_str()) == 0,
 		    [&] -> void {
-			    const auto result = store.LoadModels("alice", backend);
+			    const auto result =
+			        store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			    ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
 				             "symlinked model file is rejected");
-			    const auto inspect_result = store.InspectFile("alice");
+			    const auto inspect_result =
+			        store.InspectFile(howdy::test::RequireModelUser("alice"));
 			    ok &= Expect(inspect_result.status == howdy::native::UserModelStatus::kInsecurePath,
 				             "inspect rejects symlinked model file");
 			    ok &= Expect(fs::remove(model_path, ec), "remove symlinked model path");
@@ -278,7 +285,8 @@ namespace howdy::test::user_models {
 		WhenSupported(
 		    symlink(model_path.c_str(), model_path.c_str()) == 0,
 		    [&] -> void {
-			    const auto result = store.ListEntries("alice", backend);
+			    const auto result =
+			        store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			    ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
 				             "self-referential model symlink is rejected");
 			    ok &= Expect(unlink(model_path.c_str()) == 0,
@@ -294,7 +302,7 @@ namespace howdy::test::user_models {
 
 		ok &= Expect(chmod(model_path.c_str(), 0664) == 0, "make model file group-writable");
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
 			             "group-writable model file is rejected");
 		}
@@ -302,7 +310,7 @@ namespace howdy::test::user_models {
 
 		ok &= Expect(chmod(model_path.c_str(), 0666) == 0, "make model file world-writable");
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
 			             "world-writable model file is rejected");
 		}
@@ -314,7 +322,7 @@ namespace howdy::test::user_models {
 		ok &= Expect(link(model_path.c_str(), hardlink_path.c_str()) == 0,
 		             "create hard-linked model file");
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
 			             "hard-linked model file is rejected");
 		}
@@ -325,7 +333,8 @@ namespace howdy::test::user_models {
 		    geteuid() != 0,
 		    [&] -> void {
 			    ok &= Expect(chmod(model_path.c_str(), 0000) == 0, "make model file unreadable");
-			    const auto result = store.LoadModels("alice", backend);
+			    const auto result =
+			        store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			    ok &= Expect(result.status != howdy::native::UserModelStatus::kOk,
 				             "unreadable model file fails safely");
 			    ok &= Expect(chmod(model_path.c_str(), 0644) == 0, "restore unreadable model file");
@@ -334,7 +343,7 @@ namespace howdy::test::user_models {
 
 		ok &= Expect(chmod(models_dir.c_str(), 0775) == 0, "make models dir group-writable");
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
 			             "group-writable model dir is rejected");
 		}
@@ -342,7 +351,7 @@ namespace howdy::test::user_models {
 
 		ok &= Expect(chmod(models_dir.c_str(), 0777) == 0, "make models dir world-writable");
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
 			             "world-writable model dir is rejected");
 		}
@@ -356,19 +365,19 @@ namespace howdy::test::user_models {
 		oversized_encoding += "]]}]";
 		ok &= Expect(WriteFile(model_path, oversized_encoding), "write oversized encoding");
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kParseError,
 			             "oversized encoding is rejected");
 		}
 
 		ok &= Expect(WriteFile(model_path, R"({"id":1})"), "write wrong top-level JSON shape");
 		{
-			const auto result = store.ListEntries("alice", backend);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "lifecycle listing rejects wrong top-level JSON shape");
 		}
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kParseError,
 			             "load remaps invalid-shape model JSON to kParseError");
 		}
@@ -379,7 +388,7 @@ namespace howdy::test::user_models {
 		        R"([{"id":-1,"time":1,"label":"bad","backend":"opencv_dnn_sface","data":[[0.1]]}])"),
 		    "write negative ID model");
 		{
-			const auto result = store.ListEntries("alice", backend);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "lifecycle listing rejects negative model IDs");
 		}
@@ -390,7 +399,7 @@ namespace howdy::test::user_models {
 		        R"([{"id":1,"time":1,"label":"first","backend":"opencv_dnn_sface","data":[[0.1]]},{"id":1,"time":2,"label":"second","backend":"opencv_dnn_sface","data":[[0.2]]}])"),
 		    "write duplicate ID models");
 		{
-			const auto result = store.ListEntries("alice", backend);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "lifecycle listing rejects duplicate model IDs");
 		}
@@ -401,7 +410,7 @@ namespace howdy::test::user_models {
 		        R"([{"id":"1","time":1,"label":"bad","backend":"opencv_dnn_sface","data":[[0.1]]}])"),
 		    "write non-integer ID model");
 		{
-			const auto result = store.ListEntries("alice", backend);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "lifecycle listing rejects non-integer model IDs");
 		}
@@ -412,7 +421,7 @@ namespace howdy::test::user_models {
 		        R"([{"id":2147483647,"time":1,"label":"bad","backend":"opencv_dnn_sface","data":[[0.1]]}])"),
 		    "write max-int ID model");
 		{
-			const auto result = store.ListEntries("alice", backend);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "lifecycle listing rejects max-int model IDs");
 		}
@@ -423,7 +432,7 @@ namespace howdy::test::user_models {
 		        R"([{"id":1,"time":"now","label":"bad","backend":"opencv_dnn_sface","data":[[0.1]]}])"),
 		    "write non-integer timestamp model");
 		{
-			const auto result = store.ListEntries("alice", backend);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "lifecycle listing rejects non-integer timestamps");
 		}
@@ -434,7 +443,7 @@ namespace howdy::test::user_models {
 		        R"([{"id":1,"time":1,"label":7,"backend":"opencv_dnn_sface","data":[[0.1]]}])"),
 		    "write non-string label model");
 		{
-			const auto result = store.ListEntries("alice", backend);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "lifecycle listing rejects non-string labels");
 		}
@@ -445,7 +454,7 @@ namespace howdy::test::user_models {
 		        R"([{"id":1,"time":1,"label":"bad","backend":"opencv_dnn_sface","data":[[0.1,"bad"]]}])"),
 		    "write non-numeric encoding value model");
 		{
-			const auto result = store.ListEntries("alice", backend);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "lifecycle listing rejects non-numeric encoding values");
 		}
@@ -456,7 +465,7 @@ namespace howdy::test::user_models {
 		        R"([{"id":1,"time":1,"label":"bad","backend":"opencv_dnn_sface","data":[[0.1,[0.2]]]}])"),
 		    "write nested encoding array model");
 		{
-			const auto result = store.ListEntries("alice", backend);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "lifecycle listing rejects nested encoding arrays");
 		}
@@ -467,7 +476,7 @@ namespace howdy::test::user_models {
 		        R"([{"id":1,"time":1,"label":"bad","backend":"opencv_dnn_sface","data":[[0.1,{}]]}])"),
 		    "write nested encoding object model");
 		{
-			const auto result = store.ListEntries("alice", backend);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "lifecycle listing rejects nested encoding objects");
 		}
@@ -478,7 +487,7 @@ namespace howdy::test::user_models {
 		        R"([{"id":1,"time":1,"label":"bad","backend":"opencv_dnn_sface","data":[[1e999]]}])"),
 		    "write non-finite encoding value model");
 		{
-			const auto result = store.ListEntries("alice", backend);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status != howdy::native::UserModelStatus::kOk,
 			             "lifecycle listing rejects non-finite encoding values when representable");
 		}
@@ -489,7 +498,8 @@ namespace howdy::test::user_models {
 		        R"([{"id":1,"label":"bad","backend":"opencv_dnn_sface","metric":"l2","model":"sface.onnx","data":[[0.1]]}])"),
 		    "write model stored under a different metric");
 		{
-			const auto result = store.ListEntries("alice", backend, "other.onnx");
+			const auto result =
+			    store.ListEntries(howdy::test::RequireModelUser("alice"), backend, "other.onnx");
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kIncompatibleModel,
 			             "lifecycle listing rejects incompatible model metadata");
 		}
@@ -500,12 +510,12 @@ namespace howdy::test::user_models {
 		oversized_json += "\"}]";
 		ok &= Expect(WriteFile(model_path, oversized_json), "write oversized model JSON");
 		{
-			const auto result = store.ListEntries("alice", backend);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kOversized,
 			             "lifecycle listing rejects oversized model JSON");
 		}
 		{
-			const auto result = store.LoadModels("alice", backend);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kParseError,
 			             "load remaps oversized model JSON to kParseError");
 		}
@@ -522,7 +532,8 @@ namespace howdy::test::user_models {
 			    .ctime_seconds  = 6,
 			    .ctime_nanosecs = 7,
 			};
-			const auto result = store.ClearEntriesIfUnchanged("alice", stale_snapshot);
+			const auto result = store.ClearEntriesIfUnchanged(
+			    howdy::test::RequireModelUser("alice"), stale_snapshot);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kModelChanged,
 			             "verified clear reports model changed when model file is missing");
 		}
@@ -530,12 +541,13 @@ namespace howdy::test::user_models {
 		ok &= Expect(WriteFile(model_path, "not-json"),
 		             "write malformed model before verified clear");
 		{
-			const auto inspection = store.InspectFile("alice");
+			const auto inspection = store.InspectFile(howdy::test::RequireModelUser("alice"));
 			ok &= Expect(inspection.status == howdy::native::UserModelStatus::kOk &&
 			                 inspection.snapshot.has_value(),
 			             "verified clear inspects malformed JSON without parsing");
 			WithPresent(inspection.snapshot, [&] -> void {
-				const auto result = store.ClearEntriesIfUnchanged("alice", *inspection.snapshot);
+				const auto result = store.ClearEntriesIfUnchanged(
+				    howdy::test::RequireModelUser("alice"), *inspection.snapshot);
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kOk,
 				             "verified clear removes unchanged malformed JSON");
 			});
@@ -546,12 +558,13 @@ namespace howdy::test::user_models {
 		ok &= Expect(WriteFile(model_path, oversized_json),
 		             "write oversized model before verified clear");
 		{
-			const auto inspection = store.InspectFile("alice");
+			const auto inspection = store.InspectFile(howdy::test::RequireModelUser("alice"));
 			ok &= Expect(inspection.status == howdy::native::UserModelStatus::kOk &&
 			                 inspection.snapshot.has_value(),
 			             "verified clear inspects oversized JSON without parsing");
 			WithPresent(inspection.snapshot, [&] -> void {
-				const auto result = store.ClearEntriesIfUnchanged("alice", *inspection.snapshot);
+				const auto result = store.ClearEntriesIfUnchanged(
+				    howdy::test::RequireModelUser("alice"), *inspection.snapshot);
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kOk,
 				             "verified clear removes unchanged oversized JSON");
 			});
@@ -562,12 +575,13 @@ namespace howdy::test::user_models {
 		ok &= Expect(WriteFile(model_path, R"({"id":1})"),
 		             "write wrong-shape model before verified clear");
 		{
-			const auto inspection = store.InspectFile("alice");
+			const auto inspection = store.InspectFile(howdy::test::RequireModelUser("alice"));
 			ok &= Expect(inspection.status == howdy::native::UserModelStatus::kOk &&
 			                 inspection.snapshot.has_value(),
 			             "verified clear inspects wrong-shape JSON without parsing");
 			WithPresent(inspection.snapshot, [&] -> void {
-				const auto result = store.ClearEntriesIfUnchanged("alice", *inspection.snapshot);
+				const auto result = store.ClearEntriesIfUnchanged(
+				    howdy::test::RequireModelUser("alice"), *inspection.snapshot);
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kOk,
 				             "verified clear removes unchanged wrong-shape JSON");
 			});
@@ -577,14 +591,15 @@ namespace howdy::test::user_models {
 
 		ok &= Expect(WriteFile(model_path, "not-json"), "write model before stale verified clear");
 		{
-			const auto inspection = store.InspectFile("alice");
+			const auto inspection = store.InspectFile(howdy::test::RequireModelUser("alice"));
 			ok &= Expect(inspection.status == howdy::native::UserModelStatus::kOk &&
 			                 inspection.snapshot.has_value(),
 			             "verified clear captures file snapshot");
 			ok &= Expect(WriteFile(model_path, "changed-json"),
 			             "rewrite model after clear inspection");
 			WithPresent(inspection.snapshot, [&] -> void {
-				const auto result = store.ClearEntriesIfUnchanged("alice", *inspection.snapshot);
+				const auto result = store.ClearEntriesIfUnchanged(
+				    howdy::test::RequireModelUser("alice"), *inspection.snapshot);
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kModelChanged,
 				             "verified clear aborts when model file changes after inspection");
 			});
@@ -594,7 +609,7 @@ namespace howdy::test::user_models {
 		ok &= Expect(WriteFile(model_path, R"([{"id":0,"time":1,"label":"one","data":[[1.0]]}])"),
 		             "write same-size model before stale clear");
 		{
-			const auto inspection = store.InspectFile("alice");
+			const auto inspection = store.InspectFile(howdy::test::RequireModelUser("alice"));
 			ok &= Expect(inspection.status == howdy::native::UserModelStatus::kOk &&
 			                 inspection.snapshot.has_value(),
 			             "verified clear captures snapshot before same-size rewrite");
@@ -615,7 +630,8 @@ namespace howdy::test::user_models {
 				};
 				ok &= Expect(utimensat(AT_FDCWD, model_path.c_str(), times.data(), 0) == 0,
 				             "restore old model mtime after same-size rewrite");
-				const auto result = store.ClearEntriesIfUnchanged("alice", *inspection.snapshot);
+				const auto result = store.ClearEntriesIfUnchanged(
+				    howdy::test::RequireModelUser("alice"), *inspection.snapshot);
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kModelChanged,
 				             "verified clear detects same-size rewrite with restored mtime");
 			});
@@ -636,13 +652,15 @@ namespace howdy::test::user_models {
 			    .model     = "sface.onnx",
 			    .encodings = {{0.3F, 0.4F}},
 			};
-			const auto result = store.AppendEntry("alice", default_label_entry);
+			const auto result =
+			    store.AppendEntry(howdy::test::RequireModelUser("alice"), default_label_entry);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kOk,
 			             "append assigns actual ID from locked storage state");
 			ok &= Expect(result.entry.id == 11, "append returns actual created model ID");
 			ok &= Expect(result.entry.label == "Model #11",
 			             "append default label matches actual created model ID");
-			const auto listing = store.ListEntries("alice", backend, "sface.onnx");
+			const auto listing =
+			    store.ListEntries(howdy::test::RequireModelUser("alice"), backend, "sface.onnx");
 			ok &= Expect(listing.status == howdy::native::UserModelStatus::kOk &&
 			                 listing.entries.size() == 2 && listing.entries.at(1).id == 11 &&
 			                 listing.entries.at(1).label == "Model #11",
@@ -665,7 +683,8 @@ namespace howdy::test::user_models {
 			    [](const fs::path &models_dir) -> howdy::native::UserModelListResult {
 				const howdy::test::ScopedEnvironmentVariable models_env("HOWDY_USER_MODELS_DIR",
 				                                                        models_dir.native());
-				return howdy::native::UserModelStore::Production().ListEntries("alice", {});
+				return howdy::native::UserModelStore::Production().ListEntries(
+				    howdy::test::RequireModelUser("alice"), {});
 			};
 
 			const auto missing = fs::path("/howdy-production-store-test-missing-models");
@@ -814,17 +833,19 @@ namespace howdy::test::user_models {
 			                                   UserModelStatus expected_status) -> void {
 				const auto hooked = WithTestHooks(base_config, {.before_read_open = swap});
 				ok &= Expect(reset_regular(), std::string(label) + ": restore regular model");
-				const auto loaded = hooked.LoadModels("alice", backend);
+				const auto loaded =
+				    hooked.LoadModels(howdy::test::RequireModelUser("alice"), backend);
 				ok &= Expect(loaded.status == expected_status,
 				             std::string(label) + ": LoadModels status");
 
 				ok &= Expect(reset_regular(), std::string(label) + ": restore regular model");
-				const auto listed = hooked.ListEntries("alice", backend);
+				const auto listed =
+				    hooked.ListEntries(howdy::test::RequireModelUser("alice"), backend);
 				ok &= Expect(listed.status == expected_status,
 				             std::string(label) + ": ListEntries status");
 
 				ok &= Expect(reset_regular(), std::string(label) + ": restore regular model");
-				const auto inspected = hooked.InspectFile("alice");
+				const auto inspected = hooked.InspectFile(howdy::test::RequireModelUser("alice"));
 				ok &= Expect(inspected.status == expected_status,
 				             std::string(label) + ": InspectFile status");
 			};

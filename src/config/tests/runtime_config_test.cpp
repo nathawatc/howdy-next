@@ -1,5 +1,6 @@
 #include "base/face_metric.hpp"
 #include "config/runtime_config_loader.hpp"
+#include "config_path_test_support.hpp"
 #include "config_schema/config_schema.hpp"
 #include "config_schema/runtime_config.hpp"
 #include "test_support.hpp"
@@ -45,7 +46,7 @@ namespace {
 			};
 		}
 
-		return howdy::native::LoadRuntimeConfig(path, std::nullopt, {root});
+		return howdy::test::config_input::LoadRuntimeConfig(path, std::nullopt, {root});
 	}
 
 }  // namespace

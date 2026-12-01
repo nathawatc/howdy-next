@@ -1,5 +1,6 @@
 #include "cli_test/download_models_test_support.hpp"
 #include "download_models/internal.hpp"
+#include "support/file_metadata.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>
@@ -300,7 +301,7 @@ namespace howdy::test::download_models {
 				                null_sha
 							        ? nullptr
 							        : howdy::native::download_models_internal::Sha256FileDescriptor,
-				            .fstat_file = null_sha ? ::fstat : nullptr,
+				            .inspect_file = null_sha ? howdy::native::InspectOpenFile : nullptr,
 				        }),
 				    "capture null integrity callback output");
 			}

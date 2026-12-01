@@ -1,8 +1,11 @@
+#include "base/absolute_path.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/config_utils.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 #include "set/internal.hpp"
 #include "support/file_lock.hpp"
 #include "test_support.hpp"
+#include "validated_test_values.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -36,17 +39,17 @@ namespace {
 		std::string output;
 	};
 
-	auto ResolveConfigPath(void *context) -> std::filesystem::path {
+	auto ResolveConfigPath(void *context) -> howdy::native::RuntimePathResult {
 		auto &test_context = *static_cast<TestContext *>(context);
 		++test_context.resolve_calls;
-		return test_context.config_path;
+		return howdy::test::RequireAbsoluteTestPath(test_context.config_path.native());
 	}
 
-	auto UpdateConfigValue(void *context, const std::filesystem::path &config_path,
+	auto UpdateConfigValue(void *context, const howdy::native::AbsolutePath &config_path,
 	                       const howdy::native::ConfigValueUpdate &update) -> ConfigWriteResult {
 		auto &test_context = *static_cast<TestContext *>(context);
 		++test_context.update_calls;
-		test_context.received_path  = config_path;
+		test_context.received_path  = config_path.Path();
 		test_context.received_key   = update.key;
 		test_context.received_value = update.value;
 		return test_context.update_result;

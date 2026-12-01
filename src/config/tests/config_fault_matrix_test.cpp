@@ -1,5 +1,6 @@
 #include "base/state_table.hpp"
 #include "config/config_utils.hpp"
+#include "config_path_test_support.hpp"
 #include "config_test/config_utils_test_support.hpp"
 #include "config_testing/config_write_trace.hpp"
 #include "config_utils/config_write_states.hpp"
@@ -87,8 +88,9 @@ namespace {
 	}
 
 	auto ValidRow(const MatrixRow &row) -> bool {
-		constexpr std::array<std::string_view, 7> scenarios{
-		    "blank", "lock-symlink", "stale", "expected", "replace", "update", "write-cleanup",
+		constexpr std::array<std::string_view, 8> scenarios{
+		    "blank",    "lock",    "lock-symlink", "stale",
+		    "expected", "replace", "update",       "write-cleanup",
 		};
 		return std::ranges::find(scenarios, row.scenario) != scenarios.end() &&
 		       (row.destination == "old" || row.destination == "new") &&
@@ -107,7 +109,11 @@ namespace {
 		if (!Expect(howdy::test::WriteConfigTestFile(path, kOld), "create config")) {
 			return false;
 		}
-		auto              config   = ConfigReplaceOptions{.validation_root = {.path = root}};
+		auto config = ConfigReplaceOptions{
+		    .lock            = row.scenario == "lock" || row.scenario == "lock-symlink" ||
+			                   row.scenario == "expected" || row.scenario == "stale",
+		    .validation_root = {.path = root},
+		};
 		const std::string expected = row.scenario == "stale" ? kNew : kOld;
 		if (row.scenario == "stale" || row.scenario == "expected") {
 			config.expected_current_content = &expected;
@@ -131,10 +137,11 @@ namespace {
 		const ScopedSyscallFaults faults(std::move(injected));
 		const auto                result = [&] -> ConfigWriteResult {
 			if (row.scenario == "update") {
-				return howdy::native::UpdateConfigValue(path, {.key = "disabled", .value = "true"},
-				                                        {.validation_root = {.path = root}});
+				return howdy::test::config_input::UpdateConfigValue(
+				    path, {.key = "disabled", .value = "true"},
+				    {.validation_root = {.path = root}});
 			}
-			return howdy::native::ReplaceConfigContentAtomically(
+			return howdy::test::config_input::ReplaceConfigContentAtomically(
 			    path, row.scenario == "blank" ? "" : kNew, config);
 		}();
 

@@ -2,7 +2,10 @@
 #include "storage_readiness/user_model_limits.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
+#include "storage_readiness/verified_model_fd.hpp"
 #include "storage_test/user_models_test_support.hpp"
+#include "support/scoped_fd.hpp"
+#include "support/secure_open.hpp"
 #include "test_support.hpp"
 
 #include <array>
@@ -36,6 +39,24 @@ namespace howdy::test::user_models {
 			return howdy::test::ScopedFd(open(path.c_str(), O_RDONLY | O_CLOEXEC));
 		}
 
+		auto LoadTransportModel(int descriptor, const std::filesystem::path &display_path,
+		                        const std::string &backend, const std::string &model, uid_t owner)
+		    -> howdy::native::UserModelLoadResult {
+			namespace native = howdy::native;
+			const auto proof = native::VerifyInheritedModelFd(
+			    native::ScopedFd(fcntl(descriptor, F_DUPFD_CLOEXEC, 3)), owner);
+			if (!proof) {
+				return {
+				    .status        = proof.error().kind == native::SecureOpenErrorKind::kEmptyFile
+					                     ? native::UserModelStatus::kParseError
+					                     : native::UserModelStatus::kInsecurePath,
+				    .error_message = native::DescribeSecureOpenError(
+				        proof.error(), "User model file", display_path, owner),
+				};
+			}
+			return native::LoadUserModelsFromFd(*proof, display_path, backend, model);
+		}
+
 		auto ExpectStatus(const howdy::native::UserModelLoadResult &result,
 		                  howdy::native::UserModelStatus status, const std::string &message)
 		    -> bool {
@@ -56,7 +77,6 @@ namespace howdy::test::user_models {
 	// the descriptor itself decides, and the shared file offset must not move.
 	auto TestUserModelDescriptorLoading() -> bool {
 		namespace fs = std::filesystem;
-		using howdy::native::LoadUserModelsFromFd;
 		using howdy::native::UserModelStatus;
 
 		bool            ok        = true;
@@ -76,7 +96,7 @@ namespace howdy::test::user_models {
 			ok &= Expect(model_fd.Valid() && lseek(model_fd.Get(), 7, SEEK_SET) == 7,
 			             "open descriptor model away from offset 0");
 			const auto result =
-			    LoadUserModelsFromFd(model_fd.Get(), display_path, kBackend, kModel, owner);
+			    LoadTransportModel(model_fd.Get(), display_path, kBackend, kModel, owner);
 			ok &= ExpectStatus(result, UserModelStatus::kOk, "descriptor model loads");
 			ok &= Expect(result.stored.encodings.size() == 3 && result.stored.models.size() == 3 &&
 			                 result.stored.models.at(0).id == 1 &&
@@ -85,8 +105,8 @@ namespace howdy::test::user_models {
 			ok &= Expect(lseek(model_fd.Get(), 0, SEEK_CUR) == 7,
 			             "descriptor model load leaves the shared offset alone");
 
-			const auto wrong_owner = LoadUserModelsFromFd(model_fd.Get(), display_path, kBackend,
-			                                              kModel, static_cast<uid_t>(owner + 1));
+			const auto wrong_owner = LoadTransportModel(model_fd.Get(), display_path, kBackend,
+			                                            kModel, static_cast<uid_t>(owner + 1));
 			ok &= ExpectStatus(wrong_owner, UserModelStatus::kInsecurePath,
 			                   "descriptor model with another owner");
 			ok &= Expect(wrong_owner.error_message.contains(display_path.string()),
@@ -94,11 +114,11 @@ namespace howdy::test::user_models {
 
 			ok &= Expect(fchmod(model_fd.Get(), 0620) == 0, "make descriptor model group-writable");
 			ok &= ExpectStatus(
-			    LoadUserModelsFromFd(model_fd.Get(), display_path, kBackend, kModel, owner),
+			    LoadTransportModel(model_fd.Get(), display_path, kBackend, kModel, owner),
 			    UserModelStatus::kInsecurePath, "group-writable descriptor model");
 			ok &= Expect(fchmod(model_fd.Get(), 0602) == 0, "make descriptor model world-writable");
 			ok &= ExpectStatus(
-			    LoadUserModelsFromFd(model_fd.Get(), display_path, kBackend, kModel, owner),
+			    LoadTransportModel(model_fd.Get(), display_path, kBackend, kModel, owner),
 			    UserModelStatus::kInsecurePath, "world-writable descriptor model");
 			ok &= Expect(fchmod(model_fd.Get(), 0600) == 0, "restore descriptor model mode");
 		}
@@ -109,9 +129,9 @@ namespace howdy::test::user_models {
 			ok &= Expect(link(model_path.c_str(), linked_path.c_str()) == 0,
 			             "hard-link descriptor model");
 			const auto model_fd = OpenReadOnly(model_path);
-			ok &= ExpectStatus(LoadUserModelsFromFd(model_fd.Get(),
-			                                        "/run/howdy/pam-1000-gen000/models/alice.dat",
-			                                        kBackend, kModel, owner),
+			ok &= ExpectStatus(LoadTransportModel(model_fd.Get(),
+			                                      "/run/howdy/pam-1000-gen000/models/alice.dat",
+			                                      kBackend, kModel, owner),
 			                   UserModelStatus::kInsecurePath, "hard-linked descriptor model");
 			ok &= Expect(unlink(linked_path.c_str()) == 0, "remove descriptor model hard link");
 		}
@@ -119,32 +139,32 @@ namespace howdy::test::user_models {
 		{
 			const howdy::test::ScopedFd read_write(open(model_path.c_str(), O_RDWR | O_CLOEXEC));
 			const auto                  result =
-			    LoadUserModelsFromFd(read_write.Get(), display_path, kBackend, kModel, owner);
+			    LoadTransportModel(read_write.Get(), display_path, kBackend, kModel, owner);
 			ok &= ExpectStatus(result, UserModelStatus::kInsecurePath, "writable descriptor model");
 			ok &= Expect(result.error_message.contains("must be open read-only"),
 			             "writable descriptor model reports its open mode");
 
 			const howdy::test::ScopedFd path_only(open(model_path.c_str(), O_PATH | O_CLOEXEC));
 			ok &= ExpectStatus(
-			    LoadUserModelsFromFd(path_only.Get(), display_path, kBackend, kModel, owner),
+			    LoadTransportModel(path_only.Get(), display_path, kBackend, kModel, owner),
 			    UserModelStatus::kInsecurePath, "O_PATH descriptor model");
 
-			ok &= ExpectStatus(LoadUserModelsFromFd(-1, display_path, kBackend, kModel, owner),
+			ok &= ExpectStatus(LoadTransportModel(-1, display_path, kBackend, kModel, owner),
 			                   UserModelStatus::kInsecurePath, "negative descriptor model");
 
 			const howdy::test::ScopedFd directory(
 			    open(temp_root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
 			ok &= ExpectStatus(
-			    LoadUserModelsFromFd(directory.Get(), display_path, kBackend, kModel, owner),
+			    LoadTransportModel(directory.Get(), display_path, kBackend, kModel, owner),
 			    UserModelStatus::kInsecurePath, "directory descriptor model");
 
 			const auto fifo_path = temp_root / "alice.fifo";
 			ok &= Expect(mkfifo(fifo_path.c_str(), 0600) == 0, "create descriptor model FIFO");
 			const howdy::test::ScopedFd fifo(
 			    open(fifo_path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
-			ok &= ExpectStatus(
-			    LoadUserModelsFromFd(fifo.Get(), display_path, kBackend, kModel, owner),
-			    UserModelStatus::kInsecurePath, "FIFO descriptor model");
+			ok &=
+			    ExpectStatus(LoadTransportModel(fifo.Get(), display_path, kBackend, kModel, owner),
+				             UserModelStatus::kInsecurePath, "FIFO descriptor model");
 		}
 
 		const auto load_content =
@@ -153,7 +173,7 @@ namespace howdy::test::user_models {
 			const auto path = temp_root / (label + ".dat");
 			ok &= Expect(WriteSecureModel(path, content), "write " + label + " descriptor model");
 			const auto model_fd = OpenReadOnly(path);
-			return LoadUserModelsFromFd(model_fd.Get(), display_path, kBackend, kModel, owner);
+			return LoadTransportModel(model_fd.Get(), display_path, kBackend, kModel, owner);
 		};
 
 		ok &= ExpectStatus(
@@ -231,9 +251,9 @@ namespace howdy::test::user_models {
 			ok &= Expect(WriteSecureModel(path, test_case.json),
 			             std::string("write ") + test_case.label + " descriptor model");
 			const auto model_fd = OpenReadOnly(path);
-			ok &= ExpectStatus(LoadUserModelsFromFd(model_fd.Get(), display_path,
-			                                        test_case.expected_backend,
-			                                        test_case.expected_model, owner),
+			ok &= ExpectStatus(LoadTransportModel(model_fd.Get(), display_path,
+			                                      test_case.expected_backend,
+			                                      test_case.expected_model, owner),
 			                   test_case.expected_status,
 			                   std::string("descriptor model compatibility: ") + test_case.label);
 		}
@@ -244,7 +264,7 @@ namespace howdy::test::user_models {
 			const auto model_fd = OpenReadOnly(model_path);
 			ok &= Expect(unlink(model_path.c_str()) == 0, "unlink descriptor model");
 			ok &= ExpectStatus(
-			    LoadUserModelsFromFd(model_fd.Get(), display_path, kBackend, kModel, owner),
+			    LoadTransportModel(model_fd.Get(), display_path, kBackend, kModel, owner),
 			    UserModelStatus::kInsecurePath, "unlinked descriptor model");
 		}
 

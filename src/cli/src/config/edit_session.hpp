@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
 #include "support/file_security/validation_root.hpp"
 #include "support/invoking_user.hpp"
 
@@ -17,8 +18,8 @@ namespace howdy::native::config_internal {
 	inline constexpr std::array<const char *, 3> kFallbackEditors = {"micro", "nano", "vi"};
 
 	struct TempConfigCopy {
-		std::filesystem::path path;
-		std::string           original_content;
+		AbsolutePath path;
+		std::string  original_content;
 	};
 
 	enum class ConfigEditStatus : std::uint8_t {
@@ -70,9 +71,9 @@ namespace howdy::native::config_internal {
 
 	using ResolveInvokingIdentityFn = howdy::native::InvokingIdentityResult (*)(void *context);
 	using SelectEditorPreferenceFn  = std::string (*)(void *context);
-	using RunEditorFn               = EditorRunResult (*)(
-	    void *context, const std::string &editor, const std::filesystem::path &temp_path,
-	    const std::optional<howdy::native::InvokingUser> &invoking_user);
+	using RunEditorFn =
+	    EditorRunResult (*)(void *context, const std::string &editor, const AbsolutePath &temp_path,
+		                    const std::optional<howdy::native::InvokingUser> &invoking_user);
 
 	struct ConfigEditDependencies {
 		void                                  *context                   = nullptr;
@@ -99,7 +100,7 @@ namespace howdy::native::config_internal {
 	[[nodiscard]] auto SelectEditorPreference() -> std::string;
 
 	[[nodiscard]] auto
-	CreateTempConfigCopy(const std::filesystem::path                      &source_path,
+	CreateTempConfigCopy(const AbsolutePath                               &source_path,
 	                     const std::optional<howdy::native::InvokingUser> &invoking_user,
 	                     const file_security_internal::ValidationRoot     &validation_root = {})
 	    -> std::optional<TempConfigCopy>;
@@ -110,9 +111,8 @@ namespace howdy::native::config_internal {
 		kUnreadable,  // may be the user's own file, but too large or failing to open or read
 	};
 
-	[[nodiscard]] auto ReadTempConfigSnapshot(const std::filesystem::path &temp_path,
-	                                          uid_t expected_owner, std::string *content)
-	    -> TempConfigReadStatus;
+	[[nodiscard]] auto ReadTempConfigSnapshot(const AbsolutePath &temp_path, uid_t expected_owner,
+	                                          std::string *content) -> TempConfigReadStatus;
 
 	struct CurrentConfigError {
 		bool        insecure = false;  // or not opened or read
@@ -121,7 +121,7 @@ namespace howdy::native::config_internal {
 
 	// Or why the config cannot be opened, trusted or read.
 	[[nodiscard]] auto
-	ReadCurrentConfig(const std::filesystem::path                  &path,
+	ReadCurrentConfig(const AbsolutePath                           &path,
 	                  const file_security_internal::ValidationRoot &validation_root = {})
 	    -> std::expected<std::string, CurrentConfigError>;
 

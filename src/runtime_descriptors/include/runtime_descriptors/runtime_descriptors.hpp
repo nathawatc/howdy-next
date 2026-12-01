@@ -1,11 +1,14 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
+#include "base/user_names.hpp"
+#include "config_file/verified_config_fd.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "storage_readiness/user_model_location.hpp"
+#include "storage_readiness/verified_model_fd.hpp"
 #include "support/file_security/validation_root.hpp"
-#include "support/scoped_fd.hpp"
 
-#include <filesystem>
+#include <optional>
 #include <string>
 
 #include <sys/types.h>
@@ -13,8 +16,8 @@
 namespace howdy::native::runtime_descriptors {
 
 	struct RuntimeDescriptorSources {
-		std::filesystem::path                  config;
-		LegacyUserModelLocation                user_models;
+		std::optional<AbsolutePath>            config;
+		std::optional<UserModelLocation>       user_models;
 		uid_t                                  config_owner_uid = 0;
 		file_security_internal::ValidationRoot config_validation_root;
 	};
@@ -24,11 +27,11 @@ namespace howdy::native::runtime_descriptors {
 		bool        ok = false;
 		std::string error_message;
 
-		howdy::native::ScopedFd                config;
+		std::optional<VerifiedConfigFd>        config;
 		runtime_descriptor_message::ModelState model_state =
 		    runtime_descriptor_message::ModelState::kInvalidStorage;
 		// Open exactly when model_state is kReady.
-		howdy::native::ScopedFd model;
+		std::optional<VerifiedModelFd> model;
 		// Why the model is not ready, for the log; empty when it is ready or simply missing.
 		std::string model_message;
 	};
@@ -37,7 +40,8 @@ namespace howdy::native::runtime_descriptors {
 	// checks the path loaders use: the config by path with O_NOFOLLOW and then its ancestors,
 	// the model through the user-model store's readiness walk and descriptor validator. Shared by
 	// the setuid helper's `open` and by a root PAM module, so both hand compare the same thing.
-	auto OpenRuntimeDescriptors(const std::string &user, const RuntimeDescriptorSources &sources)
+	auto OpenRuntimeDescriptors(const std::optional<ModelUserName> &user,
+	                            const RuntimeDescriptorSources     &sources)
 	    -> OpenedRuntimeDescriptors;
 
 }  // namespace howdy::native::runtime_descriptors

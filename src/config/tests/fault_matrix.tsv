@@ -1,6 +1,11 @@
 # scenario syscall occurrence fault expected destination
 blank	none	0	none	invalid	old
 lock-symlink	none	0	none	lock-failed	old
+lock	openat	1	EACCES	lock-failed	old
+lock	openat	2	EACCES	lock-failed	old
+lock	fcntl	1	EIO	lock-failed	old
+lock	flock	1	EIO	lock-failed	old
+lock	flock	1	EINTR	ok	new
 stale	none	0	none	stale	old
 expected	pread	1	EIO	read-failed	old
 replace	openat	1	EACCES	stage-failed	old

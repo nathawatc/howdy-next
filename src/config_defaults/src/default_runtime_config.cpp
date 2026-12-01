@@ -7,7 +7,14 @@
 namespace howdy::native {
 
 	auto LoadRuntimeConfig() -> RuntimeConfigLoadResult {
-		return LoadRuntimeConfig(ResolveConfigPath(), DefaultSecureOwnerUid());
+		const auto path = ResolveConfigPath();
+		if (!path) {
+			return {
+			    .path          = path.error(),
+			    .error_message = "Invalid config path: " + path.error().string(),
+			};
+		}
+		return LoadRuntimeConfig(*path, DefaultSecureOwnerUid());
 	}
 
 }  // namespace howdy::native

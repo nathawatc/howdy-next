@@ -2,11 +2,11 @@
 
 #include "config_schema/runtime_config.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
+#include "model_assets/verified_model_asset.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_encoding.hpp"
 #include "vision/face_inference.hpp"
 
-#include <filesystem>
 #include <memory>
 #include <string>
 
@@ -18,6 +18,7 @@ namespace howdy::native {
 	// parallel model and camera initialization.
 	[[nodiscard]] auto ConfigureFaceModelEnvironment() -> bool;
 
+	inline constexpr auto kFaceModelNotReadyMessage       = "Face model is not ready";
 	inline constexpr auto kFaceModelNotInitializedMessage = "Face model was not initialized";
 	inline constexpr auto kOpenCvDnnEngineConfigErrorMessage =
 	    "OpenCV New DNN graph engine could not be configured";
@@ -28,7 +29,8 @@ namespace howdy::native {
 		static constexpr const char *kYunetModel  = kYunetModelDescriptor.filename.data();
 		static constexpr const char *kSfaceModel  = kSfaceModelDescriptor.filename.data();
 
-		FaceModel(const FaceConfig &config, const std::filesystem::path &models_dir);
+		[[nodiscard]] static auto Create(const FaceConfig &config, VerifiedModelAssetSet &&assets)
+		    -> FaceModel;
 		~FaceModel();
 
 		FaceModel(const FaceModel &)                     = delete;
@@ -49,12 +51,12 @@ namespace howdy::native {
 
 	private:
 		struct Backend;
+		struct NetworkFactories;
 
 		friend class FaceModelTestAccess;
 
-		FaceModel(const FaceConfig &config, const std::filesystem::path &models_dir,
-		          Backend backend);
-		void Initialize(const FaceConfig &config, const std::filesystem::path &models_dir);
+		explicit FaceModel(const FaceConfig &config, Backend backend);
+		void InitializeNetworks(const NetworkFactories &factories);
 		void SetInputSizeFromFrame(const cv::Mat &frame);
 		void SetError(std::string message);
 

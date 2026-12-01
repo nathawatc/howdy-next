@@ -8,6 +8,7 @@
 #include "storage_test/user_models_test_support.hpp"
 #include "storage_testing/user_model_store_faults.hpp"
 #include "test_support.hpp"
+#include "validated_test_values.hpp"
 
 #include <array>
 #include <cerrno>
@@ -113,12 +114,13 @@ namespace howdy::test::user_models {
 
 			for (const auto &test_case : cases) {
 				const UserModelStore store(MakeTestStoreConfig(test_case.models_dir, temp_root));
-				const auto           append = store.AppendEntry("alice", first_entry);
+				const auto           append =
+				    store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
 				ok &= Expect(append.status == UserModelStatus::kInsecurePath,
 				             std::string("AppendEntry classifies ") + test_case.label +
 				                 " as kInsecurePath");
-				const auto listed =
-				    store.ListEntries("alice", first_entry.backend, first_entry.model);
+				const auto listed = store.ListEntries(howdy::test::RequireModelUser("alice"),
+				                                      first_entry.backend, first_entry.model);
 				ok &= Expect(listed.status == UserModelStatus::kInsecurePath,
 				             std::string("ListEntries classifies ") + test_case.label +
 				                 " as kInsecurePath");
@@ -128,7 +130,8 @@ namespace howdy::test::user_models {
 
 			const auto           missing_models_dir = base / "fresh-parent" / "models";
 			const UserModelStore fresh_store(MakeTestStoreConfig(missing_models_dir, temp_root));
-			const auto           created_append = fresh_store.AppendEntry("alice", first_entry);
+			const auto           created_append =
+			    fresh_store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
 			ok &= Expect(created_append.status == UserModelStatus::kOk &&
 			                 fs::is_directory(missing_models_dir, ec) && !ec,
 			             "AppendEntry still creates missing secure models directory tree");
@@ -158,7 +161,8 @@ namespace howdy::test::user_models {
 
 			bool ok = true;
 			for (const auto &changed : changed_snapshots) {
-				const auto result = store.ClearEntriesIfUnchanged("alice", changed);
+				const auto result =
+				    store.ClearEntriesIfUnchanged(howdy::test::RequireModelUser("alice"), changed);
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kModelChanged,
 				             "verified clear rejects each changed snapshot component");
 				ok &= Expect(std::filesystem::exists(model_path),
@@ -167,9 +171,9 @@ namespace howdy::test::user_models {
 			return ok;
 		}
 
-		auto ExpectClearMutationFailures(const howdy::native::LegacyUserModelLocation &store_config,
-		                                 const std::filesystem::path                  &model_path,
-		                                 const std::string &backend) -> bool {
+		auto ExpectClearMutationFailures(const howdy::native::UserModelLocation &store_config,
+		                                 const std::filesystem::path            &model_path,
+		                                 const std::string                      &backend) -> bool {
 			const howdy::native::UserModelStore store(store_config);
 			bool                                ok = true;
 			{
@@ -190,13 +194,16 @@ namespace howdy::test::user_models {
 				    });
 				howdy::native::UserModelMutationResult clear_result;
 				std::thread                            clearer([&] -> void {
-					clear_result = hooked_store.ClearEntriesIfUnchanged("alice", *snapshot);
+					clear_result = hooked_store.ClearEntriesIfUnchanged(
+					    howdy::test::RequireModelUser("alice"), *snapshot);
 				});
 				clear_paused.wait();
-				const auto during_clear = store.ListEntries("alice", backend, "sface.onnx");
+				const auto during_clear = store.ListEntries(howdy::test::RequireModelUser("alice"),
+				                                            backend, "sface.onnx");
 				allow_clear.count_down();
 				clearer.join();
-				const auto after_clear = store.ListEntries("alice", backend, "sface.onnx");
+				const auto after_clear = store.ListEntries(howdy::test::RequireModelUser("alice"),
+				                                           backend, "sface.onnx");
 				ok &= Expect(during_clear.status == howdy::native::UserModelStatus::kOk &&
 				                 !during_clear.entries.empty(),
 				             "reader during clear observes original model document");
@@ -214,7 +221,8 @@ namespace howdy::test::user_models {
 					return Expect(false, "inspect model file before unlink failure test");
 				}
 				const auto hooked_store = WithTestHooks(store_config, {.fail_delete_unlink = true});
-				const auto result       = hooked_store.ClearEntriesIfUnchanged("alice", *snapshot);
+				const auto result       = hooked_store.ClearEntriesIfUnchanged(
+				    howdy::test::RequireModelUser("alice"), *snapshot);
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kDeleteFailed,
 				             "clear reports injected unlink failure");
 				ok &= Expect(
@@ -233,7 +241,8 @@ namespace howdy::test::user_models {
 				                                    .fail_parent_sync   = true,
 				                                    .fail_delete_unlink = true,
 				                                });
-				const auto result = hooked_store.ClearEntriesIfUnchanged("alice", *snapshot);
+				const auto result = hooked_store.ClearEntriesIfUnchanged(
+				    howdy::test::RequireModelUser("alice"), *snapshot);
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kCommitStateUncertain,
 				             "clear reports an unsynced move back as uncertain");
 				ok &= Expect(ReadFile(model_path) == original_content,
@@ -246,7 +255,8 @@ namespace howdy::test::user_models {
 					return Expect(false, "inspect model file before parent sync failure test");
 				}
 				const auto hooked_store = WithTestHooks(store_config, {.fail_parent_sync = true});
-				const auto result       = hooked_store.ClearEntriesIfUnchanged("alice", *snapshot);
+				const auto result       = hooked_store.ClearEntriesIfUnchanged(
+				    howdy::test::RequireModelUser("alice"), *snapshot);
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kDurabilityUncertain,
 				             "clear distinguishes committed parent-sync failure");
 				ok &= Expect(result.removed_last,
@@ -274,14 +284,16 @@ namespace howdy::test::user_models {
 					             "inspect model file before unwritable directory checks");
 				    ok &= Expect(chmod(models_dir.c_str(), 0555) == 0,
 					             "make models directory unwritable for failed-write checks");
-				    const auto append_result = store.AppendEntry("alice", second_entry);
+				    const auto append_result =
+				        store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
 				    ok &=
 				        Expect(append_result.status == howdy::native::UserModelStatus::kWriteFailed,
 						       "append reports atomic write failure");
 				    ok &= Expect(ReadFile(model_path) == before_failed_writes,
 					             "failed append write leaves model file unchanged");
 				    if (snapshot.has_value()) {
-					    const auto clear_result = store.ClearEntriesIfUnchanged("alice", *snapshot);
+					    const auto clear_result = store.ClearEntriesIfUnchanged(
+					        howdy::test::RequireModelUser("alice"), *snapshot);
 					    ok &= Expect(clear_result.status ==
 						                 howdy::native::UserModelStatus::kDeleteFailed,
 						             "clear reports failure when parent directory is unwritable");
@@ -297,10 +309,9 @@ namespace howdy::test::user_models {
 
 		// A first enrollment creates nothing at the model path before it commits, so whichever
 		// step fails or returns early, the path is left absent.
-		auto
-		ExpectFirstEnrollmentFailures(const howdy::native::LegacyUserModelLocation &store_config,
-		                              const std::filesystem::path                  &models_dir,
-		                              const howdy::native::NewUserModelEntry       &entry) -> bool {
+		auto ExpectFirstEnrollmentFailures(const howdy::native::UserModelLocation &store_config,
+		                                   const std::filesystem::path            &models_dir,
+		                                   const howdy::native::NewUserModelEntry &entry) -> bool {
 			namespace fs = std::filesystem;
 			using howdy::native::UserModelStatus;
 			using howdy::native::user_model_store_testing::Hooks;
@@ -311,7 +322,7 @@ namespace howdy::test::user_models {
 			const auto                          model_path = models_dir / "first-user.dat";
 			const auto append = [&](const howdy::native::UserModelStore &target_store)
 			    -> howdy::native::UserModelMutationResult {
-				return target_store.AppendEntry("first-user", entry);
+				return target_store.AppendEntry(howdy::test::RequireModelUser("first-user"), entry);
 			};
 			const auto expect_nothing_left = [&](const std::string &description) -> void {
 				struct stat path_stat{};
@@ -387,7 +398,8 @@ namespace howdy::test::user_models {
 			{
 				const auto hooked_store = WithTestHooks(store_config, {.fail_parent_sync = true});
 				const auto result       = append(hooked_store);
-				const auto listed = store.ListEntries("first-user", entry.backend, entry.model);
+				const auto listed = store.ListEntries(howdy::test::RequireModelUser("first-user"),
+				                                      entry.backend, entry.model);
 				ok &=
 				    Expect(result.status == UserModelStatus::kDurabilityUncertain,
 					       "first enrollment reports a parent sync failure as possibly committed");
@@ -421,22 +433,26 @@ namespace howdy::test::user_models {
 				                 appended.error_message.contains("empty") &&
 				                 appended.error_message.contains(model_path.string()),
 				             "append rejects a stranded empty model file, by name");
-				ok &= Expect(store.ListEntries("first-user", entry.backend, entry.model).status ==
-				                 UserModelStatus::kParseError,
+				ok &= Expect(store.ListEntries(howdy::test::RequireModelUser("first-user"),
+				                               entry.backend, entry.model)
+				                     .status == UserModelStatus::kParseError,
 				             "list rejects a stranded empty model file");
 				ok &= Expect(fs::exists(model_path) && fs::file_size(model_path, ec) == 0,
 				             "a rejected append leaves the empty model file unchanged");
-				ok &= Expect(store.OpenRuntimeDescriptor("first-user").status ==
-				                 howdy::native::UserModelDescriptorStatus::kInvalidStorage,
-				             "a runtime open rejects a stranded empty model file");
-				const auto inspected = store.InspectFile("first-user");
+				ok &= Expect(
+				    store.OpenRuntimeDescriptor(howdy::test::RequireModelUser("first-user"))
+				            .status == howdy::native::UserModelDescriptorStatus::kInvalidStorage,
+				    "a runtime open rejects a stranded empty model file");
+				const auto inspected =
+				    store.InspectFile(howdy::test::RequireModelUser("first-user"));
 				ok &= Expect(inspected.status == UserModelStatus::kOk &&
 				                 inspected.snapshot.has_value() && inspected.snapshot->size == 0,
 				             "inspection accepts a stranded empty model file");
 				ok &= Expect(
 				    inspected.snapshot.has_value() &&
-				        store.ClearEntriesIfUnchanged("first-user", *inspected.snapshot).status ==
-				            UserModelStatus::kOk,
+				        store.ClearEntriesIfUnchanged(howdy::test::RequireModelUser("first-user"),
+						                              *inspected.snapshot)
+				                .status == UserModelStatus::kOk,
 				    "clear removes a stranded empty model file");
 				ok &= Expect(!fs::exists(model_path), "a cleared empty model file is gone");
 				fs::remove(model_path, ec);
@@ -446,10 +462,9 @@ namespace howdy::test::user_models {
 
 		// A model removed or replaced after a writer's last identity check is a changed model:
 		// before an update's exchange, and before a clear's unlink.
-		auto
-		ExpectModelRemovedDuringCommit(const howdy::native::LegacyUserModelLocation &store_config,
-		                               const std::filesystem::path                  &model_path,
-		                               const howdy::native::NewUserModelEntry &entry) -> bool {
+		auto ExpectModelRemovedDuringCommit(const howdy::native::UserModelLocation &store_config,
+		                                    const std::filesystem::path            &model_path,
+		                                    const howdy::native::NewUserModelEntry &entry) -> bool {
 			namespace fs = std::filesystem;
 			using howdy::native::UserModelStatus;
 
@@ -464,7 +479,8 @@ namespace howdy::test::user_models {
 			{
 				const auto hooked_store =
 				    WithTestHooks(store_config, {.after_write_identity_check = remove_model});
-				const auto result = hooked_store.AppendEntry("alice", entry);
+				const auto result =
+				    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), entry);
 				ok &= Expect(result.status == UserModelStatus::kModelChanged,
 				             "append reports a model removed before the exchange as changed");
 				ok &= Expect(!fs::exists(model_path) &&
@@ -478,8 +494,10 @@ namespace howdy::test::user_models {
 			if (snapshot.has_value()) {
 				const auto hooked_store =
 				    WithTestHooks(store_config, {.before_delete_commit = remove_model});
-				ok &= Expect(hooked_store.ClearEntriesIfUnchanged("alice", *snapshot).status ==
-				                 UserModelStatus::kModelChanged,
+				ok &= Expect(hooked_store
+				                     .ClearEntriesIfUnchanged(
+				                         howdy::test::RequireModelUser("alice"), *snapshot)
+				                     .status == UserModelStatus::kModelChanged,
 				             "clear reports a model removed before its unlink as changed");
 			}
 			ok &= Expect(WriteFile(model_path, original_content),
@@ -498,10 +516,11 @@ namespace howdy::test::user_models {
 							             "replace model during clear");
 				        },
 				    });
-				ok &=
-				    Expect(hooked_store.ClearEntriesIfUnchanged("alice", *replaced_before).status ==
-					           UserModelStatus::kModelChanged,
-					       "clear reports a model replaced before its unlink as changed");
+				ok &= Expect(hooked_store
+				                     .ClearEntriesIfUnchanged(
+				                         howdy::test::RequireModelUser("alice"), *replaced_before)
+				                     .status == UserModelStatus::kModelChanged,
+				             "clear reports a model replaced before its unlink as changed");
 			}
 			ok &= Expect(ReadFile(model_path) == replacement &&
 			                 (CountFilesWithPrefix(models_dir, ".howdy-user-model-") == 0),
@@ -511,15 +530,17 @@ namespace howdy::test::user_models {
 			             "restore model after replaced-before-unlink test");
 
 			// A removal's aside name must fit even when the model's own name is near NAME_MAX.
-			const auto long_user     = std::string(240, 'l');
-			const auto long_appended = store.AppendEntry(long_user, entry);
+			const auto long_user = std::string(240, 'l');
+			const auto long_appended =
+			    store.AppendEntry(howdy::test::RequireModelUser(long_user), entry);
 			ok &= Expect(long_appended.status == UserModelStatus::kOk,
 			             "append a first model for a long user name");
 			const auto long_snapshot = RequireSnapshot(store, long_user);
 			ok &= Expect(long_snapshot.has_value(), "inspect a long user name's model file");
 			if (long_snapshot.has_value()) {
-				ok &= Expect(store.ClearEntriesIfUnchanged(long_user, *long_snapshot).status ==
-				                 UserModelStatus::kOk,
+				ok &= Expect(store.ClearEntriesIfUnchanged(howdy::test::RequireModelUser(long_user),
+				                                           *long_snapshot)
+				                     .status == UserModelStatus::kOk,
 				             "clear removes a long user name's model");
 			}
 			ok &= Expect(!fs::exists(models_dir / (long_user + ".dat")) &&
@@ -576,7 +597,7 @@ namespace howdy::test::user_models {
 		                                       howdy::native::UserModelStatus          status,
 		                                       std::string_view description) -> void {
 			const auto before = ReadFile(model_path);
-			const auto result = store.AppendEntry("alice", entry);
+			const auto result = store.AppendEntry(howdy::test::RequireModelUser("alice"), entry);
 			ok &= Expect(result.status == status, std::string(description) + ": status");
 			ok &= Expect(ReadFile(model_path) == before,
 			             std::string(description) + ": model bytes unchanged");
@@ -623,7 +644,8 @@ namespace howdy::test::user_models {
 			const auto original_content = ReadFile(model_path);
 			auto       other_metric     = second_entry;
 			other_metric.metric         = howdy::native::FaceMetric::kL2;
-			const auto result           = store.AppendEntry("alice", other_metric);
+			const auto result =
+			    store.AppendEntry(howdy::test::RequireModelUser("alice"), other_metric);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kOk,
 			             "append accepts a different metric");
 			ok &= Expect(WriteFile(model_path, original_content),
@@ -633,7 +655,8 @@ namespace howdy::test::user_models {
 			const auto original_content = ReadFile(model_path);
 			ok &= Expect(WriteFile(model_path, MakeMaxModelsDocument()),
 			             "write model list at maximum entry count");
-			const auto max_result = store.AppendEntry("alice", first_entry);
+			const auto max_result =
+			    store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
 			ok &= Expect(max_result.status == howdy::native::UserModelStatus::kOversized,
 			             "append rejects model list at maximum entry count");
 			ok &= Expect(WriteFile(model_path, original_content),
@@ -644,7 +667,8 @@ namespace howdy::test::user_models {
 			ok &= Expect(
 			    WriteFile(model_path, R"([{"id":2147483646,"label":"near-max","data":[[0.1]]}])"),
 			    "write model with next ID at INT_MAX");
-			const auto max_id_result = store.AppendEntry("alice", first_entry);
+			const auto max_id_result =
+			    store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
 			ok &= Expect(max_id_result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "append rejects next model ID at INT_MAX");
 			ok &= Expect(WriteFile(model_path, original_content),
@@ -653,7 +677,8 @@ namespace howdy::test::user_models {
 		{
 			const auto before_failed_remove = ReadFile(model_path);
 			const auto hooked_store         = WithTestHooks(store_config, {.fail_write = true});
-			const auto result = hooked_store.RemoveEntryIfMatches("alice", first_entry_expectation);
+			const auto result               = hooked_store.RemoveEntryIfMatches(
+			    howdy::test::RequireModelUser("alice"), first_entry_expectation);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kWriteFailed,
 			             "remove reports staged write failure");
 			ok &= Expect(ReadFile(model_path) == before_failed_remove,
@@ -662,8 +687,10 @@ namespace howdy::test::user_models {
 		{
 			const auto original_content = ReadFile(model_path);
 			const auto hooked_store     = WithTestHooks(store_config, {.fail_parent_sync = true});
-			const auto result = hooked_store.RemoveEntryIfMatches("alice", first_entry_expectation);
-			const auto remaining = store.ListEntries("alice", backend, "sface.onnx");
+			const auto result           = hooked_store.RemoveEntryIfMatches(
+			    howdy::test::RequireModelUser("alice"), first_entry_expectation);
+			const auto remaining =
+			    store.ListEntries(howdy::test::RequireModelUser("alice"), backend, "sface.onnx");
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kDurabilityUncertain,
 			             "remove distinguishes committed parent-sync failure");
 			ok &= Expect(!result.removed_last &&
@@ -687,7 +714,8 @@ namespace howdy::test::user_models {
 				    .model   = "",
 				};
 				const auto hooked_store = WithTestHooks(store_config, {.fail_parent_sync = true});
-				const auto result       = hooked_store.RemoveEntryIfMatches("alice", only_expected);
+				const auto result       = hooked_store.RemoveEntryIfMatches(
+				    howdy::test::RequireModelUser("alice"), only_expected);
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kDurabilityUncertain,
 				             "last remove distinguishes committed parent-sync failure");
 				ok &= Expect(result.removed_last && !fs::exists(model_path),
@@ -703,7 +731,8 @@ namespace howdy::test::user_models {
 			ec.clear();
 			ok &= Expect(fs::create_directory(stale_directory, ec) && !ec,
 			             "create stale model artifact directory");
-			const auto result = store.AppendEntry("alice", second_entry);
+			const auto result =
+			    store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kWriteFailed,
 			             "unremovable stale model artifact blocks write");
 			ok &= Expect(ReadFile(model_path) == original_content && fs::exists(stale_directory),
@@ -714,7 +743,8 @@ namespace howdy::test::user_models {
 		{
 			const auto before_failed_write = ReadFile(model_path);
 			const auto hooked_store        = WithTestHooks(store_config, {.fail_write = true});
-			const auto result              = hooked_store.AppendEntry("alice", second_entry);
+			const auto result =
+			    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kWriteFailed,
 			             "append reports deterministic staged write failure");
 			ok &= Expect(ReadFile(model_path) == before_failed_write,
@@ -723,7 +753,8 @@ namespace howdy::test::user_models {
 		{
 			const auto before_failed_fsync = ReadFile(model_path);
 			const auto hooked_store        = WithTestHooks(store_config, {.fail_fsync = true});
-			const auto result              = hooked_store.AppendEntry("alice", second_entry);
+			const auto result =
+			    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kWriteFailed,
 			             "append reports deterministic staged fsync failure");
 			ok &= Expect(ReadFile(model_path) == before_failed_fsync,
@@ -735,7 +766,8 @@ namespace howdy::test::user_models {
 				const auto before_unsupported_exchange = ReadFile(model_path);
 				const auto hooked_store =
 				    WithTestHooks(store_config, {.exchange_errno = error_number});
-				const auto result = hooked_store.AppendEntry("alice", second_entry);
+				const auto result =
+				    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
 				ok &= Expect(result.status ==
 				                 howdy::native::UserModelStatus::kAtomicExchangeUnsupported,
 				             "append reports unsupported atomic exchange failure");
@@ -751,7 +783,8 @@ namespace howdy::test::user_models {
 		{
 			const auto before_generic_exchange = ReadFile(model_path);
 			const auto hooked_store = WithTestHooks(store_config, {.exchange_errno = EIO});
-			const auto result       = hooked_store.AppendEntry("alice", second_entry);
+			const auto result =
+			    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kWriteFailed &&
 			                 result.error_message == "Failed to save model file",
 			             "generic exchange failure remains a generic write failure");
@@ -762,10 +795,13 @@ namespace howdy::test::user_models {
 		}
 		{
 			const auto before_parent_sync_failure = ReadFile(model_path);
-			const auto before       = store.ListEntries("alice", backend, "sface.onnx");
+			const auto before =
+			    store.ListEntries(howdy::test::RequireModelUser("alice"), backend, "sface.onnx");
 			const auto hooked_store = WithTestHooks(store_config, {.fail_parent_sync = true});
-			const auto result       = hooked_store.AppendEntry("alice", second_entry);
-			const auto after        = store.ListEntries("alice", backend, "sface.onnx");
+			const auto result =
+			    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
+			const auto after =
+			    store.ListEntries(howdy::test::RequireModelUser("alice"), backend, "sface.onnx");
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kDurabilityUncertain,
 			             "append distinguishes committed parent-sync failure");
 			ok &= Expect(result.error_message.contains("verify state before retrying"),
@@ -779,11 +815,14 @@ namespace howdy::test::user_models {
 		}
 		{
 			const auto original_content = ReadFile(model_path);
-			const auto before           = store.ListEntries("alice", backend, "sface.onnx");
+			const auto before =
+			    store.ListEntries(howdy::test::RequireModelUser("alice"), backend, "sface.onnx");
 			{
 				const auto hooked_store = WithTestHooks(store_config, {.fail_write_cleanup = true});
-				const auto result       = hooked_store.AppendEntry("alice", second_entry);
-				const auto after        = store.ListEntries("alice", backend, "sface.onnx");
+				const auto result =
+				    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
+				const auto after = store.ListEntries(howdy::test::RequireModelUser("alice"),
+				                                     backend, "sface.onnx");
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kOk,
 				             "append reports success after committed write with cleanup failure");
 				ok &= Expect(before.status == howdy::native::UserModelStatus::kOk &&
@@ -793,7 +832,8 @@ namespace howdy::test::user_models {
 			}
 			ok &= Expect((CountFilesWithPrefix(models_dir, ".howdy-user-model-") != 0),
 			             "write cleanup failure leaves injected temporary artifact");
-			const auto cleanup_retry = store.AppendEntry("alice", second_entry);
+			const auto cleanup_retry =
+			    store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
 			ok &= Expect(cleanup_retry.status == howdy::native::UserModelStatus::kOk,
 			             "next append succeeds after stale write cleanup");
 			ok &= Expect((CountFilesWithPrefix(models_dir, ".howdy-user-model-") == 0),
@@ -818,7 +858,8 @@ namespace howdy::test::user_models {
 				        ReplaceWithRegularFileAfterLock(&hook, path);
 			        },
 			    });
-			const auto result = hooked_store.AppendEntry("alice", second_entry);
+			const auto result =
+			    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
 			ok &= Expect(hook.calls == 1 && hook.swapped,
 			             "swap-during-write hook atomically replaces model before commit");
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kModelChanged,
@@ -847,7 +888,8 @@ namespace howdy::test::user_models {
 				                      ReplacePathPreservingOriginal(&hook, path);
 			                      },
 			                  });
-			const auto result = hooked_store.AppendEntry("alice", second_entry);
+			const auto result =
+			    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
 			ok &= Expect(hook.calls == 1 && hook.swapped && !hook.rollback_failed,
 			             "post-check write hook replaces model after final identity check");
 			ok &=
@@ -910,7 +952,8 @@ namespace howdy::test::user_models {
 				                      .fail_parent_sync        = test_case.fail_parent_sync,
 				                      .rollback_exchange_errno = test_case.rollback_exchange_errno,
 				                  });
-				const auto result = hooked_store.AppendEntry("alice", second_entry);
+				const auto result =
+				    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
 				ok &= Expect(hook.calls == 1 && hook.swapped && !hook.rollback_failed,
 				             std::string(test_case.label) +
 				                 ": hook replaces model after final identity check");

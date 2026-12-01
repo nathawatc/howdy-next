@@ -50,9 +50,17 @@ namespace howdy::native {
 		    {.kind = syntax.Kind(), .path = std::move(resolved_path), .present = true});
 	}
 
+	auto ResolveCaptureDevice(std::string_view configured_path)
+	    -> std::expected<VerifiedCaptureDevice, CaptureDeviceError> {
+		const auto syntax = CaptureDevicePathSyntax::Parse(configured_path);
+		if (!syntax) {
+			return std::unexpected(CaptureDeviceError::kInvalidSyntax);
+		}
+		return VerifyCaptureDevice(*syntax);
+	}
+
 	auto IsAllowedCaptureDevicePath(std::string_view device_path) -> bool {
-		const auto syntax = CaptureDevicePathSyntax::Parse(device_path);
-		return syntax && VerifyCaptureDevice(*syntax).has_value();
+		return ResolveCaptureDevice(device_path).has_value();
 	}
 
 }  // namespace howdy::native

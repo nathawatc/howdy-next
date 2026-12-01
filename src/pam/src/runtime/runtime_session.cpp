@@ -1,22 +1,26 @@
 #include "runtime/runtime_session.hpp"
 
-#include "base/bit_flags.hpp"
+#include "base/absolute_path.hpp"
+#include "base/user_names.hpp"
 #include "config/runtime_config_loader.hpp"
+#include "config_file/verified_config_fd.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/auth_helper_process.hpp"
 #include "runtime_descriptors/runtime_descriptors.hpp"
 #include "storage_readiness/user_model_location.hpp"
 #include "storage_readiness/user_model_path.hpp"
-#include "support/file_security.hpp"
+#include "storage_readiness/verified_model_fd.hpp"
+#include "support/scoped_fd.hpp"
+#include "support/secure_open.hpp"
 
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include <fcntl.h>
 #include <unistd.h>
 
 #include <sys/syslog.h>
@@ -29,22 +33,27 @@ namespace {
 	auto OpenInProcessDependency([[maybe_unused]] void *context, std::string_view username,
 	                             const howdy::pam::RuntimeSessionPaths &paths,
 	                             howdy::pam::RuntimeDescriptorSet      *descriptors) -> bool {
+		auto path = howdy::native::AbsolutePath::Parse(paths.user_models_dir);
+		std::optional<howdy::native::UserModelLocation> location;
+		if (path) {
+			location =
+			    howdy::native::UserModelLocation{.models_dir = std::move(*path), .owner_uid = 0};
+		}
 		auto opened = howdy::native::runtime_descriptors::OpenRuntimeDescriptors(
-		    std::string(username), {
-		                               .config           = paths.config_path,
-		                               .user_models      = howdy::native::LegacyUserModelLocation({
-		                                   .models_dir = paths.user_models_dir,
-		                                   .owner_uid  = 0,
-		                               }),
-		                               .config_owner_uid = 0,
-		                           });
-		if (!opened.ok) {
+		    howdy::native::ModelUserName::Parse(username),
+		    {
+		        .config           = howdy::native::AbsolutePath::Parse(paths.config_path),
+		        .user_models      = std::move(location),
+		        .config_owner_uid = 0,
+		    });
+		if (!opened.ok || !opened.config) {
 			syslog(LOG_AUTHPRIV | LOG_ERR, "pam_howdy: %s", opened.error_message.c_str());
 			return false;
 		}
-		descriptors->config        = std::move(opened.config);
-		descriptors->model_state   = opened.model_state;
-		descriptors->model         = std::move(opened.model);
+		descriptors->config      = std::move(*opened.config).TakeDescriptor();
+		descriptors->model_state = opened.model_state;
+		descriptors->model =
+		    opened.model ? std::move(*opened.model).TakeDescriptor() : howdy::native::ScopedFd{};
 		descriptors->model_message = std::move(opened.model_message);
 		return true;
 	}
@@ -54,42 +63,26 @@ namespace {
 		return howdy::pam::auth_helper_process::OpenRuntimeDescriptors(username, descriptors);
 	}
 
-	auto LoadRuntimeConfigDependency([[maybe_unused]] void *context, int config_fd,
-	                                 const std::filesystem::path &display_path, uid_t owner_uid)
+	auto LoadRuntimeConfigDependency([[maybe_unused]] void                 *context,
+	                                 const howdy::native::VerifiedConfigFd &config,
+	                                 const std::filesystem::path           &display_path)
 	    -> howdy::native::RuntimeConfigLoadResult {
-		return howdy::native::LoadRuntimeConfigFromFd(config_fd, display_path, owner_uid);
+		return howdy::native::LoadRuntimeConfigFromFd(config, display_path);
 	}
 
 	auto EffectiveUidDependency([[maybe_unused]] void *context) -> uid_t {
 		return geteuid();
 	}
 
-	// What compare and PAM may trust in a descriptor from either source: close-on-exec, so no
-	// other child of the application inherits it, and a read-only, regular, singly linked file
-	// that only `owner_uid` can write.
-	auto CheckDescriptor(int fd, std::string_view label, const std::filesystem::path &display_path,
-	                     uid_t owner_uid) -> std::expected<void, std::string> {
-		const int descriptor_flags = fcntl(fd, F_GETFD);
-		if (descriptor_flags < 0 || !howdy::native::HasAnyBits(descriptor_flags, FD_CLOEXEC)) {
-			return std::unexpected(std::string(label) +
-			                       " is not close-on-exec: " + display_path.string());
-		}
-		if (const auto read_only = howdy::native::CheckReadOnlyFd(fd, display_path, label);
-		    !read_only.ok) {
-			return std::unexpected(read_only.error_message);
-		}
-		if (const auto security =
-		        howdy::native::CheckSecureRootOwnedFd(fd, display_path, label, owner_uid);
-		    !security.ok) {
-			return std::unexpected(security.error_message);
-		}
-		return {};
-	}
+	// The raw transport representation ends here. Retain the checked owners for compare spawn.
+	struct VerifiedSession {
+		howdy::native::VerifiedConfigFd               config;
+		std::optional<howdy::native::VerifiedModelFd> model;
+	};
 
-	// `paths` and `username` only name the descriptors' sources in messages.
-	auto CheckDescriptorSet(const howdy::pam::RuntimeDescriptorSet &descriptors,
-	                        const howdy::pam::RuntimeSessionPaths &paths, std::string_view username,
-	                        uid_t owner_uid) -> std::expected<void, std::string> {
+	auto VerifyDescriptors(howdy::pam::RuntimeDescriptorSet      &descriptors,
+	                       const howdy::pam::RuntimeSessionPaths &paths, std::string_view username,
+	                       uid_t owner_uid) -> std::expected<VerifiedSession, std::string> {
 		if (!descriptors.config.Valid()) {
 			return std::unexpected(std::string("Runtime config descriptor is missing"));
 		}
@@ -99,19 +92,30 @@ namespace {
 			    std::string(ready ? "Ready user model has no descriptor"
 				                  : "User model descriptor came with a model that is not ready"));
 		}
-		if (auto checked = CheckDescriptor(descriptors.config.Get(), "Runtime config descriptor",
-		                                   paths.config_path, owner_uid);
-		    !checked) {
-			return checked;
+		auto config =
+		    howdy::native::VerifyInheritedConfigFd(std::move(descriptors.config), owner_uid);
+		if (!config) {
+			return std::unexpected(howdy::native::DescribeSecureOpenError(
+			    config.error(), "Runtime config descriptor", paths.config_path, owner_uid));
 		}
+		std::optional<howdy::native::VerifiedModelFd> model;
 		if (ready) {
-			const std::filesystem::path models_dir(paths.user_models_dir);
-			return CheckDescriptor(
-			    descriptors.model.Get(), "User model descriptor",
-			    howdy::native::ResolveUserModelPath(models_dir, username).value_or(models_dir),
-			    owner_uid);
+			auto checked =
+			    howdy::native::VerifyInheritedModelFd(std::move(descriptors.model), owner_uid);
+			if (!checked) {
+				const auto directory  = howdy::native::AbsolutePath::Parse(paths.user_models_dir);
+				const auto user       = howdy::native::ModelUserName::Parse(username);
+				const auto model_path = directory && user
+				                            ? howdy::native::ResolveUserModelPath(*directory, *user)
+				                            : std::nullopt;
+				const auto display =
+				    model_path ? model_path->Path() : std::filesystem::path(paths.user_models_dir);
+				return std::unexpected(howdy::native::DescribeSecureOpenError(
+				    checked.error(), "User model descriptor", display, owner_uid));
+			}
+			model = std::move(*checked);
 		}
-		return {};
+		return VerifiedSession{.config = std::move(*config), .model = std::move(model)};
 	}
 
 }  // namespace
@@ -139,21 +143,23 @@ namespace howdy::pam {
 		if (!opened_ok) {
 			return {.status = RuntimeSessionLoadStatus::kOpenFailed};
 		}
-		if (auto checked = CheckDescriptorSet(opened, paths_, username, trusted_owner_uid_);
-		    !checked) {
+		auto verified = VerifyDescriptors(opened, paths_, username, trusted_owner_uid_);
+		if (!verified) {
 			return {
 			    .status        = RuntimeSessionLoadStatus::kOpenFailed,
-			    .error_message = std::move(checked.error()),
+			    .error_message = std::move(verified.error()),
 			};
 		}
 
-		auto config_result = operations_.LoadRuntimeConfig(opened.config.Get(), paths_.config_path,
-		                                                   trusted_owner_uid_);
+		auto config_result = operations_.LoadRuntimeConfig(verified->config, paths_.config_path);
 		const bool config_ok =
 		    config_result.status == howdy::native::RuntimeConfigLoadStatus::kOk &&
 		    config_result.config.has_value();
 		if (config_ok) {
-			descriptors_ = std::move(opened);
+			config_        = std::move(verified->config);
+			model_         = std::move(verified->model);
+			model_state_   = opened.model_state;
+			model_message_ = std::move(opened.model_message);
 		}
 		return {
 		    .status        = config_ok ? RuntimeSessionLoadStatus::kOk
@@ -164,19 +170,19 @@ namespace howdy::pam {
 
 	auto RuntimeSession::ModelState() const
 	    -> howdy::native::runtime_descriptor_message::ModelState {
-		return descriptors_.model_state;
+		return model_state_;
 	}
 
 	auto RuntimeSession::ModelMessage() const -> const std::string & {
-		return descriptors_.model_message;
+		return model_message_;
 	}
 
 	auto RuntimeSession::ConfigFd() const -> int {
-		return descriptors_.config.Get();
+		return config_ ? config_->Descriptor().Get() : -1;
 	}
 
 	auto RuntimeSession::ModelFd() const -> int {
-		return descriptors_.model.Get();
+		return Model() != nullptr ? Model()->Descriptor().Get() : -1;
 	}
 
 	auto ProductionRuntimeSessionOperations() -> RuntimeSessionOperations {

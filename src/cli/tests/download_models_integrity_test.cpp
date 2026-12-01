@@ -2,6 +2,7 @@
 #include "cli_test/download_models_test_support.hpp"
 #include "download_models/internal.hpp"
 #include "support/atomic_files.hpp"
+#include "support/file_metadata.hpp"
 #include "test_support.hpp"
 
 #include <array>
@@ -137,14 +138,14 @@ namespace howdy::test::download_models {
 			             .download_file        = SuccessfulFakeDownloadFile,
 			             .model_file_owner_uid = TestModelFileOwnerUid,
 			             .sha256_file          = nullptr,
-			             .fstat_file           = ::fstat,
+			             .inspect_file         = howdy::native::InspectOpenFile,
 			         },
 			         {
 			             .download_file        = SuccessfulFakeDownloadFile,
 			             .model_file_owner_uid = TestModelFileOwnerUid,
 			             .sha256_file =
 			                 howdy::native::download_models_internal::Sha256FileDescriptor,
-			             .fstat_file = nullptr,
+			             .inspect_file = nullptr,
 			         },
 			     })) {
 				ScopedStreamCapture capture(std::cout);

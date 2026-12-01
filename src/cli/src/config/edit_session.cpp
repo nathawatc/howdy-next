@@ -1,50 +1,46 @@
 #include "config/edit_session.hpp"
 
-#include "base/error_message.hpp"
+#include "base/absolute_path.hpp"
+#include "base/path_component.hpp"
 #include "config/config_utils.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_schema/config_limits.hpp"
 #include "internal.hpp"
 #include "runtime_paths/runtime_paths.hpp"
+#include "support/atomic_files.hpp"
+#include "support/child_process.hpp"
+#include "support/credentials.hpp"
+#include "support/environment.hpp"
 #include "support/fd_io.hpp"
+#include "support/file_metadata.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"
 #include "support/invoking_user.hpp"
-#include "support/scoped_fd.hpp"
+#include "support/secure_open.hpp"
 
 #include <cerrno>
-#include <cstdlib>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
-#include <vector>
 
-#include <fcntl.h>
-#include <stdlib.h>
-#include <unistd.h>
-
-#include <sys/stat.h>
 #include <sys/types.h>
 
 namespace howdy::native::config_internal {
 
 	namespace {
 
-		namespace fs = std::filesystem;
-
-		void RemoveIfExists(const fs::path &path) {
-			std::error_code ec;
-			fs::remove(path, ec);
+		void RemoveIfExists(const AbsolutePath &path) {
+			[[maybe_unused]] const auto removed = UnlinkFile(path);
 		}
 
 		class TempFileGuard {
 		public:
-			explicit TempFileGuard(fs::path path) noexcept
-			    : path_(std::move(path)) {}
+			explicit TempFileGuard(const AbsolutePath &path) noexcept
+			    : path_(path) {}
 
 			~TempFileGuard() {
 				if (armed_) {
@@ -62,8 +58,8 @@ namespace howdy::native::config_internal {
 			}
 
 		private:
-			fs::path path_;
-			bool     armed_ = true;
+			std::reference_wrapper<const AbsolutePath> path_;
+			bool                                       armed_ = true;
 		};
 
 		auto ConfigEditDependenciesAvailable(const ConfigEditDependencies &dependencies) -> bool {
@@ -82,7 +78,8 @@ namespace howdy::native::config_internal {
 		}
 
 		auto RunEditorDependency([[maybe_unused]] void *context,
-		                         const std::string &editor_preference, const fs::path &temp_path,
+		                         const std::string     &editor_preference,
+		                         const AbsolutePath    &temp_path,
 		                         const std::optional<howdy::native::InvokingUser> &invoking_user)
 		    -> EditorRunResult {
 			return RunEditor(editor_preference, temp_path, invoking_user);
@@ -180,105 +177,77 @@ namespace howdy::native::config_internal {
 	}  // namespace
 
 	auto SelectEditorPreference() -> std::string {
-		if (const char *editor = std::getenv("EDITOR");
-		    editor != nullptr && IsSupportedEditorPreference(editor)) {
-			return editor;
+		if (const auto editor = environment::GetEnv("EDITOR");
+		    editor && IsSupportedEditorPreference(*editor)) {
+			return *editor;
 		}
 
 		return kFallbackEditors.front();
 	}
 
-	auto CreateTempConfigCopy(const fs::path                                   &source_path,
+	auto CreateTempConfigCopy(const AbsolutePath                               &source_path,
 	                          const std::optional<howdy::native::InvokingUser> &invoking_user,
 	                          const file_security_internal::ValidationRoot     &validation_root)
 	    -> std::optional<TempConfigCopy> {
 		const auto opened = howdy::native::OpenSecureConfigForRead(
 		    source_path, DefaultSecureOwnerUid(), validation_root);
-		if (!opened.fd.Valid() || !opened.security.ok) {
+		if (!opened) {
 			return std::nullopt;
 		}
-		auto content = howdy::native::ReadConfigFromFd(opened.fd.Get());
+		auto content = howdy::native::ReadConfigFromFd(opened->Descriptor());
 		if (!content.has_value()) {
 			return std::nullopt;
 		}
 
-		std::error_code temp_dir_error;
-		fs::path const  temp_dir = fs::temp_directory_path(temp_dir_error);
-		if (temp_dir_error || temp_dir.empty()) {
+		const auto prefix = PathComponent::Parse("howdy-config-");
+		if (!prefix) {
 			return std::nullopt;
 		}
-		std::string       temp_template = (temp_dir / "howdy-config-XXXXXX").string();
-		std::vector<char> writable(temp_template.begin(), temp_template.end());
-		writable.push_back('\0');
-
-		ScopedFd temp_fd(mkostemp(writable.data(), O_CLOEXEC));
-		if (!temp_fd.Valid()) {
+		const auto owner  = invoking_user ? std::optional(FileOwner{
+		                                        .user  = invoking_user->Uid(),
+		                                        .group = invoking_user->Gid(),
+		                                    })
+		                                  : std::nullopt;
+		auto       staged = CreateTemporaryStagedFile(*prefix, owner);
+		if (!staged || !WriteAllToFd(staged->Fd().Get(), *content) || !SyncFd(staged->Fd().Get()) ||
+		    !staged->Fd().Close()) {
 			return std::nullopt;
 		}
-
-		fs::path      temp_path(writable.data());
-		TempFileGuard temp_guard(temp_path);
-		bool          ok = true;
-
-		if (fchmod(temp_fd.Get(), S_IRUSR | S_IWUSR) != 0) {
-			ok = false;
-		}
-
-		if (ok && invoking_user.has_value() &&
-		    fchown(temp_fd.Get(), invoking_user->Uid(), invoking_user->Gid()) != 0) {
-			ok = false;
-		}
-
-		if (ok && !howdy::native::WriteAllToFd(temp_fd.Get(), *content)) {
-			ok = false;
-		}
-
-		if (ok && !howdy::native::SyncFd(temp_fd.Get())) {
-			ok = false;
-		}
-
-		if (!temp_fd.Close()) {
-			ok = false;
-		}
-
-		if (!ok) {
+		auto temp_path = AbsolutePath::Parse(staged->Path().native());
+		if (!temp_path) {
 			return std::nullopt;
 		}
-
-		temp_guard.Dismiss();
+		staged->Disarm();
 		return TempConfigCopy{
-		    .path             = std::move(temp_path),
+		    .path             = std::move(*temp_path),
 		    .original_content = std::move(*content),
 		};
 	}
 
-	auto ReadTempConfigSnapshot(const fs::path &temp_path, uid_t expected_owner,
+	auto ReadTempConfigSnapshot(const AbsolutePath &temp_path, uid_t expected_owner,
 	                            std::string *content) -> TempConfigReadStatus {
 		if (content == nullptr) {
 			return TempConfigReadStatus::kUntrusted;
 		}
-		// O_NONBLOCK: a FIFO left at the user-controlled path must not block before S_ISREG.
-		const ScopedFd input_fd(
-		    open(temp_path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
-		if (!input_fd.Valid()) {
+		const auto input = OpenReadOnlyNoFollow(temp_path);
+		if (!input) {
 			// Only these say that the path does not name the user's own file; any other failure
 			// may hide valid edits.
+			const int  error = input.error();
 			const bool untrusted =
-			    errno == ENOENT || errno == ENOTDIR || errno == ELOOP || errno == ENXIO;
+			    error == ENOENT || error == ENOTDIR || error == ELOOP || error == ENXIO;
 			return untrusted ? TempConfigReadStatus::kUntrusted : TempConfigReadStatus::kUnreadable;
 		}
-
-		struct stat edited_stat{};
-		// The invoking user controls the temp path; a hard link to a root-owned file fails here.
-		if (fstat(input_fd.Get(), &edited_stat) != 0) {
+		const auto metadata = InspectOpenFile(*input);
+		if (!metadata) {
 			return TempConfigReadStatus::kUnreadable;
 		}
-		const bool edited_ok = S_ISREG(edited_stat.st_mode) && edited_stat.st_uid == expected_owner;
-		if (!edited_ok) {
+		// The invoking user controls the temp path; a hard link to a root-owned file fails here.
+		if (!metadata->IsRegular() || metadata->Owner() != expected_owner) {
 			return TempConfigReadStatus::kUntrusted;
 		}
 
-		auto snapshot = howdy::native::ReadConfigFromFd(input_fd.Get());
+		auto snapshot = ReadConfigFromFd(*input);
 		if (!snapshot.has_value()) {
 			return TempConfigReadStatus::kUnreadable;
 		}
@@ -286,28 +255,19 @@ namespace howdy::native::config_internal {
 		return TempConfigReadStatus::kOk;
 	}
 
-	auto ReadCurrentConfig(const fs::path                               &path,
+	auto ReadCurrentConfig(const AbsolutePath                           &path,
 	                       const file_security_internal::ValidationRoot &validation_root)
 	    -> std::expected<std::string, CurrentConfigError> {
 		auto opened =
 		    howdy::native::OpenSecureConfigForRead(path, DefaultSecureOwnerUid(), validation_root);
-		if (!opened.fd.Valid()) {
+		if (!opened) {
+			auto &error = opened.error().diagnostic;
 			return std::unexpected(CurrentConfigError{
-			    // ELOOP is a symlink put at the path, which is a security matter.
-			    .insecure = opened.open_error == ELOOP,
-			    .message  = "Failed to open config file: " + path.string() + " (" +
-				            SystemErrorMessage(opened.open_error) + ")" +
-				            howdy::native::ConfigAccessErrorHint(opened.open_error),
+			    .insecure = error.error_code == 0 || error.error_code == ELOOP,
+			    .message  = std::move(error.error_message),
 			});
 		}
-		if (!opened.security.ok) {
-			return std::unexpected(CurrentConfigError{
-			    // An errno says that the path could not be inspected, not that it is insecure.
-			    .insecure = opened.security.error_code == 0,
-			    .message  = std::move(opened.security.error_message),
-			});
-		}
-		auto content = howdy::native::ReadConfigFromFd(opened.fd.Get());
+		auto content = howdy::native::ReadConfigFromFd(opened->Descriptor());
 		if (!content.has_value()) {
 			return std::unexpected(CurrentConfigError{.message = "Failed to read config file"});
 		}
@@ -359,8 +319,16 @@ namespace howdy::native::config_internal {
 			return {.status = ConfigEditStatus::kEditorUnavailable};
 		}
 
-		const auto config_path     = howdy::native::ResolveConfigPath();
-		const auto config_security = howdy::native::CheckSecureConfigPath(
+		const auto source = howdy::native::ResolveConfigPath();
+		if (!source) {
+			return {
+			    .status = ConfigEditStatus::kSecurityCheckFailed,
+			    .error  = "Invalid config path: " + source.error().string(),
+			    .editor = editor,
+			};
+		}
+		const auto &config_path     = *source;
+		const auto  config_security = howdy::native::CheckSecureConfigPath(
 		    config_path, DefaultSecureOwnerUid(), dependencies_.validation_root);
 		if (!config_security.ok) {
 			return {
@@ -382,7 +350,7 @@ namespace howdy::native::config_internal {
 			return ConfigEditResult{
 			    .status    = status,
 			    .error     = std::move(error),
-			    .temp_path = temp_copy->path,
+			    .temp_path = temp_copy->path.Path(),
 			    .editor    = editor,
 			};
 		};
@@ -397,7 +365,8 @@ namespace howdy::native::config_internal {
 		// exception cannot discard them.
 		temp_guard.Dismiss();
 
-		const uid_t temp_owner = invoking_user.has_value() ? invoking_user->Uid() : geteuid();
+		const uid_t temp_owner =
+		    invoking_user.has_value() ? invoking_user->Uid() : credentials::EffectiveUid();
 		if (run_result != EditorRunResult::kSucceeded) {
 			return result_base(FinishFailedEdit(run_result, *temp_copy, temp_owner));
 		}

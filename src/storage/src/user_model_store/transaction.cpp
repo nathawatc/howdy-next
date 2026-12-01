@@ -1,17 +1,20 @@
-#include "base/bit_flags.hpp"
+#include "base/absolute_path.hpp"
+#include "base/path_component.hpp"
 #include "base/state_trace.hpp"
+#include "base/user_names.hpp"
 #include "internal.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_descriptor/file_checks.hpp"
 #include "storage_readiness/user_model_limits.hpp"
+#include "storage_readiness/user_model_location.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
 #include "support/atomic_files.hpp"
-#include "support/eintr.hpp"
 #include "support/fd_io.hpp"
-#include "support/file_lock.hpp"
+#include "support/file_metadata.hpp"
 #include "support/file_security.hpp"
 #include "support/scoped_fd.hpp"
+#include "support/secure_open.hpp"
 #include "user_model_codec/internal.hpp"
 #include "user_model_store/store_hooks.hpp"
 #include "user_model_store/transaction_states.hpp"
@@ -25,11 +28,6 @@
 #include <system_error>
 #include <utility>
 
-#include <fcntl.h>
-#include <unistd.h>
-
-#include <sys/file.h>
-#include <sys/stat.h>
 #include <sys/types.h>
 
 namespace howdy::native::user_model_store_internal {
@@ -41,9 +39,8 @@ namespace howdy::native::user_model_store_internal {
 
 	namespace {
 
-		constexpr mode_t kUserModelFileMode = S_IRUSR | S_IWUSR;
+		constexpr mode_t kUserModelFileMode = 0600;
 		// Root-only: a user who can open the lock file can hold it and stall every writer.
-		constexpr mode_t           kUserModelLockFileMode  = S_IRUSR | S_IWUSR;
 		constexpr std::string_view kUserModelTempPrefix    = ".howdy-user-model-";
 		constexpr std::string_view kUserModelsLockFileName = ".howdy-writers.lock";
 		// Where a removal moves the model before unlinking it. A fixed short name, not one
@@ -64,35 +61,33 @@ namespace howdy::native::user_model_store_internal {
 			                       std::string(kUserModelChangedMessage));
 		}
 
-		auto SameFileIdentity(const struct stat &left, const struct stat &right) -> bool {
-			return left.st_dev == right.st_dev && left.st_ino == right.st_ino;
-		}
-
-		// Whether `path` still names the opened `fd`, or, with no file open (-1), is still free.
-		// A symlink counts as something at the path.
-		auto PathStillMatches(const std::filesystem::path &path, int fd)
+		// A symlink counts as something at the path even if its target is absent.
+		auto PathStillMatches(const std::filesystem::path &path, const ScopedFd *file)
 		    -> std::expected<bool, int> {
-			struct stat path_stat{};
-			if (lstat(path.c_str(), &path_stat) != 0) {
-				const int error_number = errno;
-				if (error_number != ENOENT) {
-					return std::unexpected(error_number);
-				}
-				return fd < 0;
+			const auto parsed = AbsolutePath::Parse(path.native());
+			if (!parsed) {
+				return std::unexpected(EINVAL);
 			}
-			if (fd < 0) {
+			const auto named = InspectPathNoFollow(*parsed);
+			if (!named) {
+				if (named.error() == ENOENT) {
+					return file == nullptr;
+				}
+				return std::unexpected(named.error());
+			}
+			if (file == nullptr) {
 				return false;
 			}
-			struct stat fd_stat{};
-			if (fstat(fd, &fd_stat) != 0) {
-				return std::unexpected(errno);
+			const auto opened = InspectOpenFile(*file);
+			if (!opened) {
+				return std::unexpected(opened.error());
 			}
-			return SameFileIdentity(fd_stat, path_stat);
+			return named->MatchesFile(*opened);
 		}
 
 		// The commit result when `path` may no longer name `fd`: changed when it does not, and
 		// not committed when that cannot be told. nullopt when it still does.
-		auto IdentityFailure(const std::filesystem::path &path, int fd)
+		auto IdentityFailure(const std::filesystem::path &path, const ScopedFd *fd)
 		    -> std::optional<AtomicFileCommitResult> {
 			const auto unchanged = PathStillMatches(path, fd);
 			if (!unchanged.has_value()) {
@@ -123,9 +118,11 @@ namespace howdy::native::user_model_store_internal {
 			for (std::filesystem::directory_iterator entries(path.parent_path(), ec), end;
 			     !ec && entries != end; entries.increment(ec)) {
 				const auto filename = entries->path().filename().string();
-				if (filename.starts_with(kUserModelTempPrefix) &&
-				    unlink(entries->path().c_str()) != 0) {
-					return false;
+				if (filename.starts_with(kUserModelTempPrefix)) {
+					const auto target = AbsolutePath::Parse(entries->path().native());
+					if (!target || !UnlinkFile(*target)) {
+						return false;
+					}
 				}
 			}
 			return !ec;
@@ -135,10 +132,10 @@ namespace howdy::native::user_model_store_internal {
 		// path since the open, so the model changed. A regular file put there passes staging and
 		// is caught at commit instead, so a staging failure with one there has another cause.
 		auto StagingFailureResult(const std::filesystem::path &path) -> AtomicFileCommitResult {
-			struct stat path_stat{};
-			return lstat(path.c_str(), &path_stat) == 0 && !S_ISREG(path_stat.st_mode)
-			           ? AtomicFileCommitResult::kDestinationChanged
-					   : AtomicFileCommitResult::kNotCommitted;
+			const auto target = AbsolutePath::Parse(path.native());
+			const auto named  = target ? InspectPathNoFollow(*target) : std::unexpected(EINVAL);
+			return named && !named->IsRegular() ? AtomicFileCommitResult::kDestinationChanged
+			                                    : AtomicFileCommitResult::kNotCommitted;
 		}
 
 		auto AbortStagedWrite(StagedFile &staged, AtomicFileCommitResult result)
@@ -177,7 +174,8 @@ namespace howdy::native::user_model_store_internal {
 		// A failure leaves the staged file to the caller's StagedFile, which removes it before the
 		// namespace lock is released, except when the state is uncertain: then it stays on disk.
 		auto ExchangeStagedModel(StagedFile &staged, const std::filesystem::path &path,
-		                         int opened_fd, const StoreHooks &hooks) -> AtomicFileCommitResult {
+		                         const ScopedFd *opened_fd, const StoreHooks &hooks)
+		    -> AtomicFileCommitResult {
 			const auto exchange_result =
 			    RenameUnlessInjected({.from = staged.Path(), .to = path},
 				                     AtomicRenameMode::kExchange, hooks.exchange_errno);
@@ -213,28 +211,46 @@ namespace howdy::native::user_model_store_internal {
 			}
 
 			// Exchange commits the canonical write; old-file removal is cleanup only.
-			std::error_code ec;
 			if (!hooks.fail_write_cleanup) {
-				std::filesystem::remove(staged.Path(), ec);
+				if (const auto target = AbsolutePath::Parse(staged.Path().native())) {
+					[[maybe_unused]] const auto removed = UnlinkFile(*target);
+				}
 			}
 			staged.Disarm();
 			return SyncCommittedMutation<kExchanged>(path, hooks);
 		}
 
-		// Commits `document` at `path`. With `opened_fd`, the model it names is exchanged for
-		// the new one. Without one (-1), no model exists yet and the new one is linked in with
-		// RENAME_NOREPLACE, which refuses a path another actor has filled since the open.
-		auto WriteModelsAtomically(const std::filesystem::path      &path,
-		                           const user_model_codec::Document &document, int opened_fd,
-		                           const StoreHooks &hooks) -> AtomicFileCommitResult {
+		struct NamespaceLocked {
+			ValidatedLock                                               lock;
+			std::optional<ValidatedFileFd<ValidatedAccess::kReadWrite>> file;
+		};
+
+		auto ModelDescriptor(const NamespaceLocked &opened) noexcept -> const ScopedFd * {
+			return opened.file ? &opened.file->Descriptor() : nullptr;
+		}
+
+		struct ModelRevalidated {
+			AbsolutePath    path;
+			NamespaceLocked opened;
+		};
+
+		struct ReplacementStaged {
+			StagedFile file;
+		};
+
+		auto StageModelReplacement(const ModelRevalidated           &target,
+		                           const user_model_codec::Document &document,
+		                           const StoreHooks                 &hooks)
+		    -> std::expected<ReplacementStaged, AtomicFileCommitResult> {
+			const auto &path = target.path.Path();
 			TraceTransaction<kDecided, kWritePending>();
-			const bool creating   = opened_fd < 0;
+			const bool creating   = !target.opened.file;
 			const auto serialized = user_model_codec::SerializeDocument(document);
 			if (!serialized.has_value() ||
 			    serialized->size() > user_model_limits::kMaxUserModelFileBytes ||
 			    !CleanupStaleWriteArtifacts(path)) {
 				TraceTransaction<kWritePending, kRefused>();
-				return AtomicFileCommitResult::kNotCommitted;
+				return std::unexpected(AtomicFileCommitResult::kNotCommitted);
 			}
 			if (hooks.before_write_staging) {
 				hooks.before_write_staging(path);
@@ -247,21 +263,33 @@ namespace howdy::native::user_model_store_internal {
 			                                StagedFileParentPolicy::kRequireExisting);
 			if (!staged.has_value()) {
 				TraceTransaction<kWritePending, kRefused>();
-				return StagingFailureResult(path);
+				return std::unexpected(StagingFailureResult(path));
 			}
 			TraceTransaction<kWritePending, kStaged>();
 			if (hooks.fail_write || !WriteAllToFd(staged->Fd().Get(), *serialized)) {
-				return AbortStagedWrite(*staged, AtomicFileCommitResult::kNotCommitted);
+				return std::unexpected(
+				    AbortStagedWrite(*staged, AtomicFileCommitResult::kNotCommitted));
 			}
 			if (hooks.fail_fsync || !SyncFd(staged->Fd().Get())) {
-				return AbortStagedWrite(*staged, AtomicFileCommitResult::kNotCommitted);
+				return std::unexpected(
+				    AbortStagedWrite(*staged, AtomicFileCommitResult::kNotCommitted));
 			}
+			return ReplacementStaged{.file = std::move(*staged)};
+		}
+
+		// The original descriptor stays open through the exchange and the identity check. A
+		// first model commits with no-replace so a newly occupied target cannot be overwritten.
+		auto CommitModelReplacement(const ModelRevalidated &target, ReplacementStaged replacement,
+		                            const StoreHooks &hooks) -> AtomicFileCommitResult {
+			const auto &path      = target.path.Path();
+			const auto *opened_fd = ModelDescriptor(target.opened);
+			const bool  creating  = opened_fd == nullptr;
 			if (hooks.before_write_commit) {
 				hooks.before_write_commit(path);
 			}
 			if (!creating) {
 				if (const auto failure = IdentityFailure(path, opened_fd); failure.has_value()) {
-					return AbortStagedWrite(*staged, *failure);
+					return AbortStagedWrite(replacement.file, *failure);
 				}
 			}
 			// Runs on both paths: the last hook before the exchange or the no-replace link.
@@ -269,7 +297,7 @@ namespace howdy::native::user_model_store_internal {
 				hooks.after_write_identity_check(path);
 			}
 			if (creating) {
-				const auto result = CommitFirstModel(*staged, path, hooks);
+				const auto result = CommitFirstModel(replacement.file, path, hooks);
 				if (result == AtomicFileCommitResult::kCommitted) {
 					TraceTransaction<kStaged, kDurable>();
 				} else if (result == AtomicFileCommitResult::kCommittedSyncFailed) {
@@ -279,10 +307,10 @@ namespace howdy::native::user_model_store_internal {
 				}
 				return result;
 			}
-			if (!staged->Fd().Close()) {
-				return AbortStagedWrite(*staged, AtomicFileCommitResult::kNotCommitted);
+			if (!replacement.file.Fd().Close()) {
+				return AbortStagedWrite(replacement.file, AtomicFileCommitResult::kNotCommitted);
 			}
-			return ExchangeStagedModel(*staged, path, opened_fd, hooks);
+			return ExchangeStagedModel(replacement.file, path, opened_fd, hooks);
 		}
 
 		// Returns a file a removal moved aside to `path`, then syncs the directory so a crash
@@ -307,10 +335,10 @@ namespace howdy::native::user_model_store_internal {
 		// path after the identity check is moved back and reported as a changed model, as the
 		// exchange's own check does for an update. The move aside is the commit; a crash after
 		// it leaves only a staged-prefix file that the next write removes.
-		auto RemoveOpenedFile(const std::filesystem::path &path, int fd, const StoreHooks &hooks)
-		    -> AtomicFileCommitResult {
+		auto RemoveOpenedFile(const std::filesystem::path &path, const ScopedFd *fd,
+		                      const StoreHooks &hooks) -> AtomicFileCommitResult {
 			TraceTransaction<kDecided, kRemoving>();
-			if (fd < 0) {
+			if (fd == nullptr) {
 				TraceTransaction<kRemoving, kRefused>();
 				return AtomicFileCommitResult::kNotCommitted;
 			}
@@ -325,7 +353,13 @@ namespace howdy::native::user_model_store_internal {
 			              "the next write must remove a removal a crash left behind");
 			const auto aside = path.parent_path() / kUserModelRemovalName;
 			// Free the aside name, which only a removal a crash interrupted can still hold.
-			if (unlink(aside.c_str()) != 0 && errno != ENOENT) {
+			const auto target = AbsolutePath::Parse(aside.native());
+			if (!target) {
+				TraceTransaction<kRemoving, kRefused>();
+				return AtomicFileCommitResult::kNotCommitted;
+			}
+			const auto cleanup = UnlinkFile(*target);
+			if (!cleanup && cleanup.error() != ENOENT) {
 				TraceTransaction<kRemoving, kRefused>();
 				return AtomicFileCommitResult::kNotCommitted;
 			}
@@ -350,139 +384,97 @@ namespace howdy::native::user_model_store_internal {
 			}
 			// Unlink the opened model. If that fails, move it back rather than report a removal
 			// while its data stays on disk under a staged name.
-			std::error_code ec;
-			if (hooks.fail_delete_unlink) {
-				ec = std::make_error_code(std::errc::permission_denied);
-			} else {
-				std::filesystem::remove(aside, ec);
-			}
-			if (ec) {
+			const auto removed = hooks.fail_delete_unlink
+			                         ? std::expected<void, int>(std::unexpected(EACCES))
+			                         : UnlinkFile(*target);
+			if (!removed && removed.error() != ENOENT) {
 				return MoveAsideBack(aside, path, AtomicFileCommitResult::kNotCommitted, hooks);
 			}
 			return SyncCommittedMutation<kMovedAside>(path, hooks);
 		}
 
-		// The namespace lock and the model, or why a writer could not get them.
-		struct OpenedUserModelFile {
-			UserModelStatus status = UserModelStatus::kOk;
-			std::string     error_message;
-			ScopedFileLock  namespace_lock;
-			// Not valid when no model exists and the caller allowed that.
-			ScopedFd file;
-		};
-
-		auto OpenFailure(UserModelStatus status, std::string message) -> OpenedUserModelFile {
-			return OpenedUserModelFile{
-			    .status        = status,
-			    .error_message = std::move(message),
-			};
+		auto OpenFailure(UserModelStatus status, std::string message)
+		    -> std::unexpected<ModelFdError> {
+			return std::unexpected(
+			    ModelFdError{.status = status, .error_message = std::move(message)});
 		}
 
-		// The writers' lock file, inside the models directory, which writers must be able to
-		// write anyway. User names cannot start with a dot, so it never names a model.
-		auto ModelNamespaceLockPath(const std::filesystem::path &model_path)
-		    -> std::filesystem::path {
-			return model_path.parent_path() / kUserModelsLockFileName;
+		auto ModelNamespaceLockPath(const UserModelLocation &location) -> std::filesystem::path {
+			return location.models_dir.Path() / kUserModelsLockFileName;
 		}
 
-		auto LockModelNamespace(const std::filesystem::path &model_path, uid_t owner_uid)
-		    -> OpenedUserModelFile {
-			// Serializes cooperating UserModelStore writers only. Parent-directory write
-			// permission still allows uncooperative actors to rename or unlink entries.
-			// Writers lock a root-only file, never the models directory or a model file: flock
-			// needs only a readable descriptor, and the auth helper gives each user a read-only
-			// descriptor to their own model, so a lock on that model would let the user stall
-			// every writer. The models directory is 0750, so other users cannot open it, but a
-			// lock there would depend on that mode. The 0600 lock file is closed to every user.
-			// The lock file sits in the models directory, which the writer's path walk
-			// (ResolveWritablePath, which may first create it) checked, root-owned and not
-			// writable by others, before LockAndRevalidateForMutation gets here, so no user can
-			// plant or replace it.
-			const auto lock_path = ModelNamespaceLockPath(model_path);
-			ScopedFd   fd(open(lock_path.c_str(), O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC,
-			                   kUserModelLockFileMode));
-			if (!fd.Valid()) {
-				const int error_number = errno;
-				if (OpenErrorMeansNotRegularFile(error_number)) {
-					return OpenFailure(UserModelStatus::kInsecurePath,
-					                   NotRegularFileMessage(kUserModelLockFileLabel, lock_path));
-				}
-				// The models directory the path walk checked is gone: it was removed under us.
-				if (error_number == ENOENT || error_number == ENOTDIR) {
+		auto LockModelNamespace(const UserModelLocation &location, const PathComponent &name)
+		    -> std::expected<ValidatedLock, ModelFdError> {
+			// The helper hands users read-only model fds. Lock a separate 0600 entry so a
+			// reader cannot block all writers by taking an exclusive model lock (INV-STO-001).
+			const auto lock_path = ModelNamespaceLockPath(location);
+			const auto directory = OpenValidatedDirectory(
+			    location.models_dir, {.owner = location.owner_uid}, location.validation_root);
+			if (!directory) {
+				const auto error = directory.error();
+				if (error.error_number == ENOENT || error.error_number == ENOTDIR) {
 					return OpenFailure(UserModelStatus::kModelChanged,
 					                   std::string(kUserModelChangedMessage));
 				}
 				return OpenFailure(
-				    UserModelStatus::kLockFailed,
-				    WithErrno("Failed to open user model lock file: " + lock_path.string(),
-					          error_number));
+				    error.kind == SecureOpenErrorKind::kSystem ? UserModelStatus::kLockFailed
+					                                           : UserModelStatus::kInsecurePath,
+				    DescribeSecureOpenError(error, kUserModelsDirectoryLabel,
+					                        location.models_dir.Path(), location.owner_uid));
 			}
-			struct stat lock_stat{};
-			if (fstat(fd.Get(), &lock_stat) != 0) {
-				const int error_number = errno;
-				return OpenFailure(
-				    UserModelStatus::kLockFailed,
-				    WithErrno("Failed to inspect user model lock file: " + lock_path.string(),
-					          error_number));
+			constexpr mode_t forbidden_mode = 0077;
+			auto             lock           = AcquireValidatedLock(
+			    *directory, name, {.owner = location.owner_uid, .forbidden_mode = forbidden_mode});
+			if (lock) {
+				return std::move(*lock);
 			}
-			// Checked before the blocking flock, so a bad lock file fails instead of waiting.
-			auto security = CheckSecurePathStat(lock_stat, SecurePathKind::kRegularFile, lock_path,
-			                                    kUserModelLockFileLabel, owner_uid);
-			if (!security.ok) {
+			const auto error = lock.error();
+			using enum SecureOpenErrorKind;
+			if (error.kind == kPathReplaced || error.kind == kUnlinked ||
+			    error.error_number == ENOENT || error.error_number == ENOTDIR) {
+				return OpenFailure(UserModelStatus::kModelChanged,
+				                   std::string(kUserModelChangedMessage));
+			}
+			if (OpenErrorMeansNotRegularFile(error.error_number) || error.kind == kWrongType) {
 				return OpenFailure(UserModelStatus::kInsecurePath,
-				                   std::move(security.error_message));
+				                   NotRegularFileMessage(kUserModelLockFileLabel, lock_path));
 			}
-			if (HasAnyBits(lock_stat.st_mode, S_IRWXG, S_IRWXO)) {
+			if (error.kind == kForbiddenMode) {
 				return OpenFailure(
 				    UserModelStatus::kInsecurePath,
 				    std::string(kUserModelLockFileLabel) +
 				        " must not be accessible by group or others: " + lock_path.string());
 			}
-			if (RetryOnEintr([&] -> int {
-				    return flock(fd.Get(), LOCK_EX);
-			    }) != 0) {
-				const int error_number = errno;
-				return OpenFailure(
-				    UserModelStatus::kLockFailed,
-				    WithErrno("Failed to lock user models: " + lock_path.string(), error_number));
+			if (error.kind == kSystem) {
+				return OpenFailure(UserModelStatus::kLockFailed,
+				                   WithErrno("Failed to lock user models: " + lock_path.string(),
+				                             error.error_number));
 			}
-
-			return OpenedUserModelFile{.namespace_lock = ScopedFileLock(std::move(fd))};
-		}
-
-		// The namespace lock serializes writers only while the lock path still names the file this
-		// writer locked: a models directory removed and recreated since holds another lock.
-		auto LockPathStillNamesLock(const std::filesystem::path &model_path, int lock_fd)
-		    -> std::expected<bool, int> {
-			const auto  lock_path = ModelNamespaceLockPath(model_path);
-			struct stat path_stat{};
-			if (lstat(lock_path.c_str(), &path_stat) != 0) {
-				const int error_number = errno;
-				return error_number == ENOENT || error_number == ENOTDIR
-				           ? std::expected<bool, int>(false)
-						   : std::unexpected(error_number);
-			}
-			struct stat lock_stat{};
-			if (fstat(lock_fd, &lock_stat) != 0) {
-				return std::unexpected(errno);
-			}
-			return SameFileIdentity(lock_stat, path_stat);
+			return OpenFailure(UserModelStatus::kInsecurePath,
+			                   DescribeSecureOpenError(error, kUserModelLockFileLabel, lock_path,
+			                                           location.owner_uid));
 		}
 
 		// Never creates the model: a first model is linked in whole at commit. A model that is
 		// missing is no failure when `allow_missing`, and kNoModel otherwise.
-		auto LockNamespaceAndOpenModelFile(const std::filesystem::path &path, uid_t owner_uid,
-		                                   bool allow_missing) -> OpenedUserModelFile {
-			auto opened = LockModelNamespace(path, owner_uid);
-			if (opened.status != UserModelStatus::kOk) {
-				return opened;
+		auto LockNamespaceAndOpenModelFile(const UserModelLocation &location,
+		                                   const PathComponent     &lock_name,
+		                                   const AbsolutePath &target, bool allow_missing)
+		    -> std::expected<NamespaceLocked, ModelFdError> {
+			auto lock = LockModelNamespace(location, lock_name);
+			if (!lock) {
+				return std::unexpected(std::move(lock.error()));
 			}
-			ScopedFd fd(open(path.c_str(), O_RDWR | O_CLOEXEC | O_NOFOLLOW));
-			if (!fd.Valid()) {
-				const int error_number = errno;
+			NamespaceLocked opened{.lock = std::move(*lock), .file = {}};
+			const auto     &path = target.Path();
+			auto            fd   = OpenReadWriteNoFollow(target);
+			if (!fd) {
+				const int error_number = fd.error();
 				if (error_number == ENOENT) {
-					return allow_missing ? std::move(opened)
-					                     : OpenFailure(UserModelStatus::kNoModel, {});
+					if (allow_missing) {
+						return opened;
+					}
+					return OpenFailure(UserModelStatus::kNoModel, {});
 				}
 				if (OpenErrorMeansNotRegularFile(error_number)) {
 					return OpenFailure(UserModelStatus::kInsecurePath,
@@ -492,12 +484,19 @@ namespace howdy::native::user_model_store_internal {
 				    UserModelStatus::kLockFailed,
 				    WithErrno("Failed to open user model file: " + path.string(), error_number));
 			}
-			auto validated =
-			    ValidateOpenedModelFd(fd.Get(), path, owner_uid, EmptyModelPolicy::kAccept);
-			if (validated.status != UserModelStatus::kOk) {
-				return OpenFailure(validated.status, std::move(validated.error_message));
+			auto validated = AdoptValidatedFile<ValidatedAccess::kReadWrite>(
+			    std::move(*fd), {.owner = location.owner_uid});
+			if (!validated) {
+				const auto error = validated.error();
+				if (error.kind == SecureOpenErrorKind::kSystem) {
+					return OpenFailure(UserModelStatus::kParseError,
+					                   UserModelInspectionFailedMessage(path, error.error_number));
+				}
+				return OpenFailure(
+				    UserModelStatus::kInsecurePath,
+				    DescribeSecureOpenError(error, kUserModelFileLabel, path, location.owner_uid));
 			}
-			opened.file = std::move(fd);
+			opened.file.emplace(std::move(*validated));
 			return opened;
 		}
 
@@ -509,7 +508,8 @@ namespace howdy::native::user_model_store_internal {
 		// After the lock and the second path check: the path must still name the opened model,
 		// or still be free when there was none (-1). Only a path that names another file, or
 		// none, is a changed model; any other failure is reported as one to inspect.
-		auto RecheckOpenedPath(const std::filesystem::path &path, int fd) -> PathRecheck {
+		auto RecheckOpenedPath(const std::filesystem::path &path, const ScopedFd *fd)
+		    -> PathRecheck {
 			const auto unchanged = PathStillMatches(path, fd);
 			if (!unchanged.has_value()) {
 				return PathRecheck{
@@ -563,11 +563,8 @@ namespace howdy::native::user_model_store_internal {
 
 		class UserModelStoreTransaction {
 		public:
-			UserModelStoreTransaction(std::filesystem::path path, ScopedFileLock namespace_lock,
-			                          ScopedFd file, StoreHooks hooks)
-			    : path_(std::move(path))
-			    , namespace_lock_(std::move(namespace_lock))
-			    , file_(std::move(file))
+			UserModelStoreTransaction(ModelRevalidated target, StoreHooks hooks)
+			    : target_(std::move(target))
 			    , hooks_(std::move(hooks)) {}
 
 			UserModelStoreTransaction(const UserModelStoreTransaction &) = delete;
@@ -580,30 +577,29 @@ namespace howdy::native::user_model_store_internal {
 
 			[[nodiscard]] auto WriteDocument(const user_model_codec::Document &document) const
 			    -> AtomicFileCommitResult {
-				if (namespace_lock_.Get() < 0) {
+				if (target_.opened.lock.Get() < 0) {
 					TraceTransaction<kDecided, kRefused>();
 					return AtomicFileCommitResult::kNotCommitted;
 				}
-				return WriteModelsAtomically(path_, document, file_.Get(), hooks_);
+				auto replacement = StageModelReplacement(target_, document, hooks_);
+				if (!replacement) {
+					return replacement.error();
+				}
+				return CommitModelReplacement(target_, std::move(*replacement), hooks_);
 			}
 
 			[[nodiscard]] auto RemoveFile() const -> AtomicFileCommitResult {
-				if (namespace_lock_.Get() < 0) {
+				if (target_.opened.lock.Get() < 0) {
 					TraceTransaction<kDecided, kRefused>();
 					return AtomicFileCommitResult::kNotCommitted;
 				}
-				return RemoveOpenedFile(path_, file_.Get(), hooks_);
+				return RemoveOpenedFile(target_.path.Path(), ModelDescriptor(target_.opened),
+				                        hooks_);
 			}
 
 		private:
-			std::filesystem::path path_;
-			ScopedFileLock        namespace_lock_;
-			// The model file, held open to check that the path still names it, or not valid when no
-			// model existed and a first one is to be linked in. Not locked: the root-only
-			// namespace lock serializes writers, and a user holding a descriptor to the file from
-			// the auth helper could otherwise stall them with flock.
-			ScopedFd   file_;
-			StoreHooks hooks_;
+			ModelRevalidated target_;
+			StoreHooks       hooks_;
 		};
 
 		auto IsMissingModelStatus(UserModelStatus status) -> bool {
@@ -618,17 +614,11 @@ namespace howdy::native::user_model_store_internal {
 			return MutationFailure(status, std::move(message));
 		}
 
-		struct LockedMutationTarget {
-			std::optional<UserModelMutationResult> failure;
-			std::filesystem::path                  path;
-			OpenedUserModelFile                    opened;
-		};
-
-		constexpr mode_t kUserModelsDirMode = S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IXGRP;
+		constexpr mode_t kUserModelsDirMode = 0750;
 
 		// A writer's path walk. An append may create the models directory before the lock; every
 		// other step uses the read-only CheckReadiness.
-		auto ResolveWritablePath(const UserModelStoreConfig &config, const std::string &user,
+		auto ResolveWritablePath(const UserModelStoreConfig &config, const ModelUserName &user,
 		                         bool create_directory) -> UserModelReadinessResult {
 			auto resolved = CheckReadiness(config, user);
 			if (!create_directory) {
@@ -645,7 +635,7 @@ namespace howdy::native::user_model_store_internal {
 			}
 
 			const auto create_result = CreateSecureDirectoryTree(
-			    config.models_dir, kUserModelsDirectoryLabel, kUserModelsDirMode, 0700,
+			    config.models_dir.Path(), kUserModelsDirectoryLabel, kUserModelsDirMode, 0700,
 			    config.owner_uid, config.validation_root);
 			if (!create_result.ok) {
 				return UserModelReadinessResult{
@@ -655,7 +645,7 @@ namespace howdy::native::user_model_store_internal {
 				    .error_message = create_result.error_code == 0
 					                     ? create_result.error_message
 					                     : "Failed to create secure user models directory: " +
-					                           config.models_dir.string(),
+					                           config.models_dir.Path().string(),
 				};
 			}
 
@@ -679,77 +669,77 @@ namespace howdy::native::user_model_store_internal {
 		}
 
 		auto LockAndRevalidateForMutation(const UserModelStoreConfig &config,
-		                                  const std::string &user, bool allow_missing)
-		    -> LockedMutationTarget {
+		                                  const ModelUserName &user, bool allow_missing)
+		    -> std::expected<ModelRevalidated, UserModelMutationResult> {
 			const auto path_result = ResolveWritablePath(config, user, allow_missing);
 			if (path_result.status != UserModelStatus::kOk) {
-				return {
-				    .failure = MapMutationStepFailure(path_result.status, path_result.error_message,
-					                                  allow_missing),
-				};
+				return std::unexpected(MapMutationStepFailure(
+				    path_result.status, path_result.error_message, allow_missing));
 			}
+			if (!path_result.path) {
+				return std::unexpected(
+				    MutationFailure(UserModelStatus::kInsecurePath, "Invalid model path"));
+			}
+			const auto &path = *path_result.path;
 			if (config.hooks.before_lock) {
-				config.hooks.before_lock(path_result.path);
+				config.hooks.before_lock(path.Path());
+			}
+			const auto lock_name = PathComponent::Parse(kUserModelsLockFileName);
+			if (!lock_name) {
+				return std::unexpected(
+				    MutationFailure(UserModelStatus::kLockFailed, "Invalid model lock name"));
 			}
 			auto opened_model =
-			    LockNamespaceAndOpenModelFile(path_result.path, config.owner_uid, allow_missing);
-			if (opened_model.status != UserModelStatus::kOk) {
-				return {
-				    .failure = MapMutationStepFailure(
-				        opened_model.status, std::move(opened_model.error_message), allow_missing),
-				};
+			    LockNamespaceAndOpenModelFile(config, *lock_name, path, allow_missing);
+			if (!opened_model) {
+				return std::unexpected(MapMutationStepFailure(
+				    opened_model.error().status, std::move(opened_model.error().error_message),
+				    allow_missing));
 			}
 			if (config.hooks.after_lock_before_revalidate) {
-				config.hooks.after_lock_before_revalidate(path_result.path);
+				config.hooks.after_lock_before_revalidate(path.Path());
 			}
 
 			// Never create the models directory after the lock: one missing now was removed under
 			// this writer, so its lock no longer serializes anything.
 			const auto secured_path = CheckReadiness(config, user);
 			if (secured_path.status == UserModelStatus::kNoModelDirectory) {
-				return {.failure = ModelChangedFailure()};
+				return std::unexpected(ModelChangedFailure());
 			}
 			if (secured_path.status != UserModelStatus::kOk &&
 			    (!allow_missing || secured_path.status != UserModelStatus::kNoModel)) {
-				return {
-				    .failure = MapMutationStepFailure(secured_path.status,
-					                                  secured_path.error_message, allow_missing),
-				};
+				return std::unexpected(MapMutationStepFailure(
+				    secured_path.status, secured_path.error_message, allow_missing));
 			}
+
 			const auto lock_still_held =
-			    LockPathStillNamesLock(path_result.path, opened_model.namespace_lock.Get());
+			    opened_model->lock.StillNamedAt(config.models_dir, *lock_name);
 			if (!lock_still_held.has_value()) {
-				return {
-				    .failure = MutationFailure(
-				        UserModelStatus::kParseError,
-				        UserModelInspectionFailedMessage(ModelNamespaceLockPath(path_result.path),
-						                                 lock_still_held.error())),
-				};
+				return std::unexpected(
+				    MutationFailure(UserModelStatus::kParseError,
+					                UserModelInspectionFailedMessage(ModelNamespaceLockPath(config),
+					                                                 lock_still_held.error())));
 			}
 			if (!*lock_still_held) {
-				return {.failure = ModelChangedFailure()};
+				return std::unexpected(ModelChangedFailure());
 			}
-			if (auto recheck = RecheckOpenedPath(path_result.path, opened_model.file.Get());
+			if (auto recheck = RecheckOpenedPath(path.Path(), ModelDescriptor(*opened_model));
 			    recheck.status != UserModelStatus::kOk) {
-				return {
-				    .failure = MutationFailure(recheck.status, std::move(recheck.error_message)),
-				};
+				return std::unexpected(
+				    MutationFailure(recheck.status, std::move(recheck.error_message)));
 			}
-			return {
-			    .path   = path_result.path,
-			    .opened = std::move(opened_model),
-			};
+			return ModelRevalidated{.path = path, .opened = std::move(*opened_model)};
 		}
 
 		auto PopulateMutationContext(const UserModelStoreConfig  &config,
-		                             const std::filesystem::path &path, int opened_fd,
+		                             const std::filesystem::path &path, const ScopedFd *opened_fd,
 		                             const MutationOptions &options, MutationContext *context)
 		    -> std::optional<UserModelMutationResult> {
 			const bool allow_missing = options.existence == MutationExistence::kAllowMissing;
 			if (options.load_document) {
 				context->document =
-				    opened_fd >= 0
-				        ? LoadDocumentFromFd(opened_fd, path,
+				    opened_fd != nullptr
+				        ? LoadDocumentFromFd(*opened_fd, path,
 				                             {.backend = {}, .model = {}, .strict_shape = true},
 				                             config.owner_uid)
 				        : user_model_codec::Document(
@@ -763,16 +753,15 @@ namespace howdy::native::user_model_store_internal {
 			}
 
 			// No model was open (a missing model a mutation allows): there is nothing to snapshot.
-			if (opened_fd < 0) {
+			if (opened_fd == nullptr) {
 				return std::nullopt;
 			}
-			struct stat opened_stat{};
-			if (fstat(opened_fd, &opened_stat) != 0) {
-				const int error_number = errno;
+			const auto metadata = InspectOpenFile(*opened_fd);
+			if (!metadata) {
 				return MutationFailure(UserModelStatus::kParseError,
-				                       UserModelInspectionFailedMessage(path, error_number));
+				                       UserModelInspectionFailedMessage(path, metadata.error()));
 			}
-			context->snapshot = SnapshotFromStat(opened_stat);
+			context->snapshot = SnapshotFromMetadata(*metadata);
 			return std::nullopt;
 		}
 
@@ -823,28 +812,26 @@ namespace howdy::native::user_model_store_internal {
 
 	}  // namespace
 
-	auto Mutate(const UserModelStoreConfig &config, const std::string &user,
+	auto Mutate(const UserModelStoreConfig &config, const ModelUserName &user,
 	            const MutationOptions &options, const MutationDecider &decide)
 	    -> UserModelMutationResult {
 		const bool allow_missing = options.existence == MutationExistence::kAllowMissing;
 		auto       locked        = LockAndRevalidateForMutation(config, user, allow_missing);
-		if (locked.failure.has_value()) {
+		if (!locked) {
 			TraceTransaction<kBegin, kRefused>();
-			return std::move(*locked.failure);
+			return std::move(locked.error());
 		}
 
 		TraceTransaction<kBegin, kGuarded>();
 
 		MutationContext context;
-		if (auto failure = PopulateMutationContext(config, locked.path, locked.opened.file.Get(),
-		                                           options, &context)) {
+		if (auto failure = PopulateMutationContext(
+		        config, locked->path.Path(), ModelDescriptor(locked->opened), options, &context)) {
 			TraceTransaction<kGuarded, kRefused>();
 			return std::move(*failure);
 		}
 
-		UserModelStoreTransaction const transaction(std::move(locked.path),
-		                                            std::move(locked.opened.namespace_lock),
-		                                            std::move(locked.opened.file), config.hooks);
+		const UserModelStoreTransaction transaction(std::move(*locked), config.hooks);
 		auto                            decision = decide(context);
 		TraceTransaction<kGuarded, kDecided>();
 		return CommitMutationDecision(transaction, context.document, std::move(decision));

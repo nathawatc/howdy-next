@@ -15,7 +15,7 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Related:
 
 ## Invariants
 
-- Configure `UserModelStore` with a location and explicit trusted owner UID (zero in production,
+- Configure `UserModelStore` with `UserModelLocation` and an explicit trusted owner UID (zero in production,
   `geteuid()` in tests). Keep environment resolution in `UserModelStore::Production()`.
 - Classify writer path-walk failures identically to `CheckReadiness`: security policy violations
   return `kInsecurePath`; walk errnos (`EACCES`, `EIO`) return `kParseError`.
@@ -23,6 +23,7 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Related:
   post-open path or lock-directory change as `kModelChanged`. Commit through `AtomicRename`
   (`support/atomic_files.hpp`) rather than raw `renameat2`, and report post-rename sync failure as
   `kDurabilityUncertain`.
-- Lock only `.howdy-writers.lock` (`0600`, root-only) via `LockModelNamespace`. Never lock a model
+- Acquire `.howdy-writers.lock` (`0600`, root-only) through `AcquireValidatedLock` via
+  `LockModelNamespace`. Never lock a model
   file (auth helper gives users read-only fds that can stall root writers) or the models directory
   (safety relies on `0750`).

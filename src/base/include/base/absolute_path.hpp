@@ -1,5 +1,7 @@
 #pragma once
 
+#include "base/path_component.hpp"
+
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -38,6 +40,10 @@ namespace howdy::native {
 
 		[[nodiscard]] auto Path() const -> const std::filesystem::path & {
 			return path_;
+		}
+
+		[[nodiscard]] auto Join(const PathComponent &name) const -> AbsolutePath {
+			return AbsolutePath(path_ / name.View());
 		}
 
 	private:

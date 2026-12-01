@@ -1,3 +1,4 @@
+#include "base/absolute_path.hpp"
 #include "cli_test/config_cli_test_support.hpp"
 #include "config/edit_session.hpp"
 #include "config/workflow.hpp"
@@ -110,21 +111,22 @@ namespace howdy::test::config_cli {
 			return context.editor;
 		}
 
-		auto RunEditor(void *raw, const std::string &editor, const fs::path &temp_path,
+		auto RunEditor(void *raw, const std::string &editor,
+		               const howdy::native::AbsolutePath                &temp_path,
 		               const std::optional<howdy::native::InvokingUser> &user) -> EditorRunResult {
 			auto &context              = *static_cast<TestContext *>(raw);
 			context.recorded_editor    = editor;
-			context.recorded_temp_path = temp_path;
+			context.recorded_temp_path = temp_path.Path();
 			context.recorded_user      = user ? user->Name() : std::string{};
 			++context.editor_calls;
 
 			if (context.on_editor) {
-				context.on_editor(temp_path);
+				context.on_editor(temp_path.Path());
 			} else if (context.delete_temp_in_editor) {
 				std::error_code ec;
-				fs::remove(temp_path, ec);
+				fs::remove(temp_path.Path(), ec);
 			} else {
-				WriteFile(temp_path, context.edited_content);
+				WriteFile(temp_path.Path(), context.edited_content);
 			}
 			return context.editor_result;
 		}

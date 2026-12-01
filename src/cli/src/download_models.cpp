@@ -1,22 +1,28 @@
 #include "download_models.hpp"
 
+#include "base/absolute_path.hpp"
 #include "base/error_message.hpp"
+#include "base/path_component.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "download_models/internal.hpp"
 #include "model_assets/model_file.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
+#include "model_assets/verified_model_asset.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "support/atomic_files.hpp"
-#include "support/eintr.hpp"
 #include "support/fd_io.hpp"
+#include "support/file_metadata.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"
 #include "support/scoped_fd.hpp"
+#include "support/secure_open.hpp"
 
 #include <array>
 #include <cerrno>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <iostream>
@@ -29,10 +35,6 @@
 #include <string_view>
 #include <utility>
 
-#include <fcntl.h>
-#include <unistd.h>
-
-#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <curl/curl.h>
@@ -153,32 +155,27 @@ auto howdy::native::download_models_internal::ConfigureTransferPolicy(
 	           CURLE_OK;
 }
 
-auto howdy::native::download_models_internal::Sha256FileDescriptor(const int fd)
+auto howdy::native::download_models_internal::Sha256FileDescriptor(const ScopedFd &file)
     -> std::optional<std::string> {
-	if (lseek(fd, 0, SEEK_SET) < 0) {
-		return std::nullopt;
-	}
-
 	const ScopedEvpMdCtx context(EVP_MD_CTX_new());
 	if (!context || EVP_DigestInit_ex(context.get(), EVP_sha256(), nullptr) != 1) {
 		return std::nullopt;
 	}
 
-	std::array<unsigned char, 8192> buffer{};
+	std::array<std::byte, 8192> buffer{};
+	std::size_t                 offset = 0;
 	while (true) {
-		const auto bytes_read = howdy::native::RetryOnEintr([&] -> ssize_t {
-			return read(fd, buffer.data(), buffer.size());
-		});
-		if (bytes_read == 0) {
+		const auto bytes = ReadAt(file, buffer, static_cast<off_t>(offset));
+		if (!bytes || *bytes > kMaxDownloadBytes - offset) {
+			return std::nullopt;
+		}
+		if (*bytes == 0) {
 			break;
 		}
-		if (bytes_read < 0) {
+		if (EVP_DigestUpdate(context.get(), buffer.data(), *bytes) != 1) {
 			return std::nullopt;
 		}
-		if (EVP_DigestUpdate(context.get(), buffer.data(), static_cast<std::size_t>(bytes_read)) !=
-		    1) {
-			return std::nullopt;
-		}
+		offset += *bytes;
 	}
 
 	std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
@@ -290,21 +287,21 @@ namespace {
 			return false;
 		}
 
-		struct stat staged_stat{};
-		if (dependencies.fstat_file(staged->Fd().Get(), &staged_stat) != 0) {
-			const int  error_number = errno;
+		const auto staged_info = dependencies.inspect_file(staged->Fd());
+		if (!staged_info) {
+			const int  error_number = staged_info.error();
 			const auto staged_path  = staged->Path();
 			std::cout << "Failed to fstat staged model '" << staged_path.string()
 			          << "': " << howdy::native::SystemErrorMessage(error_number) << "\n";
 			return false;
 		}
-		if (staged_stat.st_size < 0 || std::cmp_not_equal(staged_stat.st_size, model.size)) {
+		if (staged_info->Size() < 0 || std::cmp_not_equal(staged_info->Size(), model.size)) {
 			std::cout << "Size mismatch for " << model.filename << ": expected " << model.size
-			          << ", actual " << staged_stat.st_size << "\n";
+			          << ", actual " << staged_info->Size() << "\n";
 			return false;
 		}
 
-		const auto actual_sha256 = dependencies.sha256_file(staged->Fd().Get());
+		const auto actual_sha256 = dependencies.sha256_file(staged->Fd());
 		if (!actual_sha256.has_value() || model.sha256 != *actual_sha256) {
 			std::cout << (actual_sha256.has_value() ? "Checksum mismatch for "
 			                                        : "Failed to calculate SHA-256 for ")
@@ -331,38 +328,32 @@ auto howdy::native::download_models_internal::InspectExistingModel(
     const std::filesystem::path &destination, const howdy::native::OpenCvModelDescriptor &model,
     const std::optional<uid_t> owner_uid, const DownloadModelsDependencies &dependencies)
     -> ExistingModelAction {
-	if (dependencies.fstat_file == nullptr || dependencies.sha256_file == nullptr) {
+	if (dependencies.inspect_file == nullptr || dependencies.sha256_file == nullptr) {
 		return ExistingModelAction::kAbort;
 	}
-	// O_NONBLOCK prevents blocking indefinitely if a FIFO replaces the regular file between
-	// CheckOpencvModelReadiness() and open(); CheckSecurePathStat() rejects non-regular or
-	// insecure replacements before hashing.
-	const ScopedFd existing_fd(
-	    open(destination.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
-	if (!existing_fd.Valid()) {
+	const auto target = AbsolutePath::Parse(destination.native());
+	const auto file   = target ? OpenReadOnlyNoFollow(*target) : std::unexpected(EINVAL);
+	if (!file) {
 		std::cout << "Failed to open existing model: " << destination.string() << "\n";
 		return ExistingModelAction::kAbort;
 	}
-	struct stat existing_stat{};
-	if (dependencies.fstat_file(existing_fd.Get(), &existing_stat) != 0) {
-		const int error_number = errno;
+	const auto info = dependencies.inspect_file(*file);
+	if (!info) {
 		std::cout << "Failed to fstat existing model '" << destination.string()
-		          << "': " << howdy::native::SystemErrorMessage(error_number) << "\n";
+		          << "': " << SystemErrorMessage(info.error()) << "\n";
 		return ExistingModelAction::kAbort;
 	}
-	if (const auto security = howdy::native::CheckSecurePathStat(
-	        existing_stat, howdy::native::SecurePathKind::kRegularFile, destination,
-	        kModelFileLabel, owner_uid);
+	if (const auto security = info->CheckRegularFile(destination, kModelFileLabel, owner_uid);
 	    !security.ok) {
 		std::cout << security.error_message << "\n";
 		return ExistingModelAction::kAbort;
 	}
-	if (existing_stat.st_size < 0 || std::cmp_not_equal(existing_stat.st_size, model.size)) {
+	if (info->Size() < 0 || std::cmp_not_equal(info->Size(), model.size)) {
 		std::cout << "Size mismatch for " << destination.string() << ": expected " << model.size
-		          << ", actual " << existing_stat.st_size << "\n";
+		          << ", actual " << info->Size() << "\n";
 		return ExistingModelAction::kDownload;
 	}
-	const auto actual_sha256 = dependencies.sha256_file(existing_fd.Get());
+	const auto actual_sha256 = dependencies.sha256_file(*file);
 	if (!actual_sha256.has_value()) {
 		std::cout << "Failed to calculate SHA-256 for " << model.filename << "\n";
 		return ExistingModelAction::kAbort;
@@ -371,17 +362,76 @@ auto howdy::native::download_models_internal::InspectExistingModel(
 	                                      : ExistingModelAction::kDownload;
 }
 
+namespace {
+
+	auto EnsureDownloadedModel(
+	    const howdy::native::AbsolutePath          &models_dir,
+	    const howdy::native::ValidatedDirFd        &directory,
+	    const howdy::native::OpenCvModelDescriptor &model, std::optional<uid_t> owner_uid,
+	    const howdy::native::download_models_internal::DownloadModelsDependencies &dependencies)
+	    -> bool {
+		const auto name = howdy::native::PathComponent::Parse(model.filename);
+		if (!name) {
+			std::cout << "Invalid model manifest filename: " << model.filename << "\n";
+			return false;
+		}
+		const auto  model_path  = models_dir.Join(*name);
+		const auto &destination = model_path.Path();
+		const auto  readiness   = howdy::native::CheckOpencvModelReadiness(
+		    model_path, kModelFileLabel, owner_uid, dependencies.validation_root);
+		if (readiness.status == howdy::native::OpenCvModelStatus::kInsecure) {
+			std::cout << readiness.error_message << "\n";
+			return false;
+		}
+
+		bool replace_existing = readiness.status == howdy::native::OpenCvModelStatus::kInvalid;
+		if (readiness.status == howdy::native::OpenCvModelStatus::kOk) {
+			using howdy::native::download_models_internal::ExistingModelAction;
+			const auto action = howdy::native::download_models_internal::InspectExistingModel(
+			    destination, model, owner_uid, dependencies);
+			if (action == ExistingModelAction::kAbort) {
+				return false;
+			}
+			replace_existing = action == ExistingModelAction::kDownload;
+			if (action == ExistingModelAction::kSkip) {
+				std::cout << "Model already exists: " << destination.string() << "\n";
+				return true;
+			}
+		}
+		if (replace_existing) {
+			std::cout << "Replacing invalid model download: " << destination.string() << "\n";
+		}
+		if (!DownloadModel(model, destination, owner_uid, dependencies)) {
+			return false;
+		}
+		const auto installed =
+		    howdy::native::LoadVerifiedModelAsset(directory, model, {.owner = owner_uid});
+		if (!installed) {
+			std::cout << "Installed model could not be verified: "
+			          << installed.error().error_message << "\n";
+			return false;
+		}
+		return true;
+	}
+
+}  // namespace
+
 auto howdy::native::download_models_internal::DownloadModelsMainWithDependencies(
     [[maybe_unused]] const howdy::native::CommandInvocation &invocation,
     const DownloadModelsDependencies                        &dependencies) -> int {
 	if (dependencies.download_file == nullptr || dependencies.model_file_owner_uid == nullptr ||
-	    dependencies.sha256_file == nullptr || dependencies.fstat_file == nullptr) {
+	    dependencies.sha256_file == nullptr || dependencies.inspect_file == nullptr) {
 		return kDownloadModelsExitAbort;
 	}
 
-	const auto models_dir          = howdy::native::ResolveModelsDir();
-	const auto owner_uid           = dependencies.model_file_owner_uid();
-	const auto models_dir_security = howdy::native::CreateSecureDirectoryTree(
+	const auto source = howdy::native::ResolveModelsDir();
+	if (!source) {
+		std::cout << "Models directory must be an absolute path without dot components\n";
+		return kDownloadModelsExitAbort;
+	}
+	const auto &models_dir          = source->Path();
+	const auto  owner_uid           = dependencies.model_file_owner_uid();
+	const auto  models_dir_security = howdy::native::CreateSecureDirectoryTree(
 	    models_dir, howdy::native::kModelsDirectoryLabel, 0755, 0755, owner_uid,
 	    dependencies.validation_root);
 	if (!models_dir_security.ok) {
@@ -395,31 +445,17 @@ auto howdy::native::download_models_internal::DownloadModelsMainWithDependencies
 		std::cout << "Failed to initialize download backend\n";
 		return kDownloadModelsExitAbort;
 	}
+	const auto directory = howdy::native::OpenValidatedDirectory(*source, {.owner = owner_uid},
+	                                                             dependencies.validation_root);
+	if (!directory) {
+		std::cout << howdy::native::DescribeSecureOpenError(directory.error(),
+		                                                    howdy::native::kModelsDirectoryLabel,
+		                                                    models_dir, owner_uid.value_or(0))
+		          << "\n";
+		return kDownloadModelsExitAbort;
+	}
 	for (const auto &model : dependencies.models) {
-		const auto destination = models_dir / model.filename;
-		const auto readiness   = howdy::native::CheckOpencvModelReadiness(
-		    destination, kModelFileLabel, owner_uid, dependencies.validation_root);
-		if (readiness.status == howdy::native::OpenCvModelStatus::kInsecure) {
-			std::cout << readiness.error_message << "\n";
-			return kDownloadModelsExitAbort;
-		}
-
-		bool replace_existing = readiness.status == howdy::native::OpenCvModelStatus::kInvalid;
-		if (readiness.status == howdy::native::OpenCvModelStatus::kOk) {
-			const auto action = InspectExistingModel(destination, model, owner_uid, dependencies);
-			if (action == ExistingModelAction::kAbort) {
-				return kDownloadModelsExitAbort;
-			}
-			replace_existing = action == ExistingModelAction::kDownload;
-			if (action == ExistingModelAction::kSkip) {
-				std::cout << "Model already exists: " << destination.string() << "\n";
-				continue;
-			}
-		}
-		if (replace_existing) {
-			std::cout << "Replacing invalid model download: " << destination.string() << "\n";
-		}
-		if (!DownloadModel(model, destination, owner_uid, dependencies)) {
+		if (!EnsureDownloadedModel(*source, *directory, model, owner_uid, dependencies)) {
 			return kDownloadModelsExitAbort;
 		}
 	}

@@ -7,6 +7,7 @@
 #include "runtime_paths/runtime_paths.hpp"
 #include "snapshot/internal.hpp"
 #include "support/atomic_files.hpp"
+#include "support/capture_device_path.hpp"
 #include "vision/capture_exposure.hpp"
 #include "vision/video_capture.hpp"
 
@@ -28,8 +29,11 @@ namespace {
 	namespace snapshot_internal = howdy::native::snapshot_internal;
 
 	auto SnapshotPath(std::chrono::sys_seconds timestamp) -> std::filesystem::path {
-		return howdy::native::ResolveLogPath() / "snapshots" /
-		       std::format("{:%Y%m%dT%H%M%S}.jpg", timestamp);
+		const auto log_path = howdy::native::ResolveLogPath();
+		if (!log_path) {
+			return {};
+		}
+		return log_path->Path() / "snapshots" / std::format("{:%Y%m%dT%H%M%S}.jpg", timestamp);
 	}
 
 	auto EncodeImageDependency([[maybe_unused]] void *context, std::string_view extension,
@@ -71,7 +75,8 @@ namespace {
 	                             const howdy::native::RuntimeConfig &config)
 	    -> snapshot_internal::SnapshotCaptureResult {
 		howdy::native::VideoCapture capture(howdy::native::LoadCaptureSettings(config.video));
-		if (!howdy::native::OpenCaptureWithExposure(capture, config.video.exposure)) {
+		const auto device = howdy::native::ResolveCaptureDevice(capture.ConfiguredDevice());
+		if (!howdy::native::OpenCaptureWithExposure(capture, device, config.video.exposure)) {
 			return snapshot_internal::SnapshotCaptureResult{
 			    .status        = snapshot_internal::SnapshotCaptureStatus::kOpenError,
 			    .error_message = capture.ErrorMessage(),

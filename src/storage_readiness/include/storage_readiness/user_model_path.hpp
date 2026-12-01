@@ -1,28 +1,22 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
+#include "base/path_component.hpp"
 #include "base/user_names.hpp"
 
-#include <filesystem>
 #include <optional>
 #include <string>
-#include <string_view>
 
 namespace howdy::native {
 
-	[[nodiscard]] inline auto ResolveUserModelPath(const std::filesystem::path &base_dir,
-	                                               const ModelUserName         &user)
-	    -> std::optional<std::filesystem::path> {
+	[[nodiscard]] inline auto ResolveUserModelPath(const AbsolutePath  &directory,
+	                                               const ModelUserName &user)
+	    -> std::optional<AbsolutePath> {
 		if (user.Get().empty()) {
 			return std::nullopt;
 		}
-		return base_dir / (user.Get() + std::string(kUserModelFileSuffix));
-	}
-
-	[[nodiscard]] inline auto ResolveUserModelPath(const std::filesystem::path &base_dir,
-	                                               std::string_view             user)
-	    -> std::optional<std::filesystem::path> {
-		const auto name = ModelUserName::Parse(user);
-		return name ? ResolveUserModelPath(base_dir, *name) : std::nullopt;
+		const auto name = PathComponent::Parse(user.Get() + std::string(kUserModelFileSuffix));
+		return name ? std::optional(directory.Join(*name)) : std::nullopt;
 	}
 
 }  // namespace howdy::native

@@ -1,7 +1,9 @@
 #pragma once
 
 #include "config/runtime_config_loader.hpp"
+#include "config_file/verified_config_fd.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
+#include "storage_readiness/verified_model_fd.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <cstdint>
@@ -39,7 +41,8 @@ namespace howdy::pam {
 	                                            RuntimeDescriptorSet *descriptors);
 
 	using LoadRuntimeConfigFn = howdy::native::RuntimeConfigLoadResult (*)(
-	    void *context, int config_fd, const std::filesystem::path &display_path, uid_t owner_uid);
+	    void *context, const howdy::native::VerifiedConfigFd &config,
+	    const std::filesystem::path &display_path);
 
 	using EffectiveUidFn = uid_t (*)(void *context);
 
@@ -69,11 +72,10 @@ namespace howdy::pam {
 			return open_through_helper_(context_, username, descriptors);
 		}
 
-		[[nodiscard]] auto LoadRuntimeConfig(int                          config_fd,
-		                                     const std::filesystem::path &display_path,
-		                                     uid_t                        owner_uid) const
+		[[nodiscard]] auto LoadRuntimeConfig(const howdy::native::VerifiedConfigFd &config,
+		                                     const std::filesystem::path &display_path) const
 		    -> howdy::native::RuntimeConfigLoadResult {
-			return load_runtime_config_(context_, config_fd, display_path, owner_uid);
+			return load_runtime_config_(context_, config, display_path);
 		}
 
 		[[nodiscard]] auto EffectiveUid() const -> uid_t {
@@ -144,12 +146,20 @@ namespace howdy::pam {
 		[[nodiscard]] auto ConfigFd() const -> int;
 		[[nodiscard]] auto ModelFd() const -> int;
 
+		[[nodiscard]] auto Model() const noexcept -> const howdy::native::VerifiedModelFd * {
+			return model_ ? &*model_ : nullptr;
+		}
+
 	private:
-		RuntimeSessionPaths      paths_;
-		uid_t                    trusted_owner_uid_;
-		RuntimeSessionOperations operations_;
-		RuntimeDescriptorSet     descriptors_;
-		bool                     load_started_ = false;
+		RuntimeSessionPaths                                   paths_;
+		uid_t                                                 trusted_owner_uid_;
+		RuntimeSessionOperations                              operations_;
+		std::optional<howdy::native::VerifiedConfigFd>        config_;
+		std::optional<howdy::native::VerifiedModelFd>         model_;
+		howdy::native::runtime_descriptor_message::ModelState model_state_ =
+		    howdy::native::runtime_descriptor_message::ModelState::kInvalidStorage;
+		std::string model_message_;
+		bool        load_started_ = false;
 	};
 
 	[[nodiscard]] auto ProductionRuntimeSessionOperations() -> RuntimeSessionOperations;

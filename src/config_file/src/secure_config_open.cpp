@@ -9,59 +9,34 @@
 #include "support/scoped_fd.hpp"
 #include "support/secure_open.hpp"
 
-#include <cerrno>
 #include <expected>
-#include <filesystem>
 #include <optional>
+#include <string_view>
 #include <utility>
-
-#include <fcntl.h>
 
 #include <sys/types.h>
 
 namespace howdy::native {
 
-	namespace {
-
-		template <typename Result> struct OpenAttempt {
-			Result result;
-			bool   replaced = false;
-		};
-
-		auto OpenConfigWithRetries(const std::filesystem::path &path, const auto &check) {
-			for (int reopen = 0;; ++reopen) {
-				ScopedFd  fd(open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
-				const int open_error = fd.Valid() ? 0 : errno;
-				if (const auto *hook = config_file_internal::AfterOpenHook();
-				    fd.Valid() && hook != nullptr && *hook) {
-					(*hook)();
-				}
-				auto attempt = check(std::move(fd), open_error);
-				if (!attempt.replaced || reopen == kMaxConfigReopens) {
-					return std::move(attempt.result);
-				}
-			}
+	auto ParseConfigFilePath(std::string_view path)
+	    -> std::expected<AbsolutePath, ConfigPathCheckResult> {
+		if (auto parsed = AbsolutePath::Parse(path)) {
+			return std::move(*parsed);
 		}
-
-	}  // namespace
-
-	auto OpenSecureConfigForRead(const std::filesystem::path                  &config_path,
-	                             std::optional<uid_t>                          owner_uid,
-	                             const file_security_internal::ValidationRoot &validation_root)
-	    -> SecureConfigOpenResult {
-		return OpenConfigWithRetries(
-		    config_path, [&](ScopedFd fd, int open_error) -> OpenAttempt<SecureConfigOpenResult> {
-			    if (!fd.Valid()) {
-				    return {.result = {.open_error = open_error}};
-			    }
-			    auto security =
-			        CheckSecureConfigFd(fd.Get(), config_path, owner_uid, validation_root);
-			    const bool replaced = !security.ok && ConfigFdWasReplaced(fd.Get());
-			    return {
-			        .result   = {.fd = std::move(fd), .security = std::move(security)},
-			        .replaced = replaced,
-			    };
-		    });
+		if (path.contains('\0')) {
+			return std::unexpected(ConfigPathCheckResult{
+			    .error_message = "Config file must not contain NUL",
+			});
+		}
+		if (!path.starts_with('/')) {
+			return std::unexpected(ConfigPathCheckResult{
+			    .error_message = "Config file path must be absolute",
+			});
+		}
+		return std::unexpected(ConfigPathCheckResult{
+		    .error_message = "Config file path must not contain '.' or '..' components, repeated "
+		                     "or trailing separators",
+		});
 	}
 
 	auto VerifyInheritedConfigFd(ScopedFd &&fd, uid_t owner_uid)
@@ -71,45 +46,55 @@ namespace howdy::native {
 		if (!verified) {
 			return std::unexpected(verified.error());
 		}
-		// Config contents, including an empty file, are diagnosed by the reader.
-		return VerifiedConfigFd(std::move(*verified));
+		return VerifiedConfigFd(std::move(*verified), owner_uid);
 	}
 
-	auto OpenSecureConfigForRead(const AbsolutePath &config_path, uid_t owner_uid,
+	auto OpenSecureConfigForRead(const AbsolutePath &config_path, std::optional<uid_t> owner_uid,
 	                             const file_security_internal::ValidationRoot &validation_root)
-	    -> std::expected<VerifiedConfigFd, ConfigPathCheckResult> {
-		using Result     = std::expected<VerifiedConfigFd, ConfigPathCheckResult>;
+	    -> std::expected<VerifiedConfigFd, ConfigFileOpenError> {
 		const auto &path = config_path.Path();
-		return OpenConfigWithRetries(path, [&](ScopedFd fd, int open_error) -> OpenAttempt<Result> {
-			if (!fd.Valid()) {
-				return {
-				    .result = std::unexpected(ApplyConfigAccessErrorHint(ConfigPathCheckResult{
+		for (int reopen = 0;; ++reopen) {
+			auto fd = OpenReadOnlyNoFollow(config_path);
+			if (!fd) {
+				return std::unexpected(ConfigFileOpenError{
+				    .stage      = ConfigFileOpenStage::kOpen,
+				    .diagnostic = ApplyConfigAccessErrorHint(ConfigPathCheckResult{
 				        .error_message = "Failed to open Config file: " + path.string() + " (" +
-						                 SystemErrorMessage(open_error) + ")",
-				        .error_code    = open_error,
-				    })),
-				};
+						                 SystemErrorMessage(fd.error()) + ")",
+				        .error_code    = fd.error(),
+				    }),
+				});
+			}
+			if (const auto *hook = config_file_internal::AfterOpenHook();
+			    hook != nullptr && *hook) {
+				(*hook)();
 			}
 			auto parents = CheckSecureRootOwnedFileParent(
 			    path, {.directory = "Config directory", .file = kConfigFileLabel}, owner_uid,
 			    validation_root);
 			if (!parents.ok) {
-				return {.result = std::unexpected(ApplyConfigAccessErrorHint(std::move(parents)))};
+				return std::unexpected(ConfigFileOpenError{
+				    .diagnostic = ApplyConfigAccessErrorHint(std::move(parents)),
+				});
 			}
-			auto verified = VerifyInheritedConfigFd(std::move(fd), owner_uid);
+			auto verified = AdoptValidatedFile<ValidatedAccess::kReadOnly>(std::move(*fd),
+			                                                               {.owner = owner_uid});
 			if (verified) {
-				return {.result = std::move(*verified)};
+				// The reader diagnoses damaged contents and empty config files.
+				return VerifiedConfigFd(std::move(*verified), owner_uid);
 			}
-
 			const auto error = verified.error();
-			return {
-			    .result   = std::unexpected(ConfigPathCheckResult{
-			        .error_message = "Failed to verify opened Config file: " + path.string(),
-			        .error_code    = error.error_number,
-			    }),
-			    .replaced = error.kind == SecureOpenErrorKind::kUnlinked,
-			};
-		});
+			if (error.kind != SecureOpenErrorKind::kUnlinked || reopen == kMaxConfigReopens) {
+				return std::unexpected(ConfigFileOpenError{
+				    .diagnostic =
+				        ConfigPathCheckResult{
+				            .error_message = DescribeSecureOpenError(error, kConfigFileLabel, path,
+							                                         owner_uid.value_or(0)),
+				            .error_code    = error.error_number,
+				        },
+				});
+			}
+		}
 	}
 
 }  // namespace howdy::native

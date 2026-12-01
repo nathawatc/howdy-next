@@ -3,5 +3,6 @@ howdy_add_module(
   KIND domain
   TIER 2
   SOURCES src/runtime_paths.cpp
-  PRIVATE_DEPS howdy_install_paths
+  PUBLIC_DEPS howdy_base
+  PRIVATE_DEPS howdy_install_paths howdy_support
 )

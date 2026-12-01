@@ -7,7 +7,7 @@ namespace howdy::native {
 
 	// A store's location and its fault hooks, which are empty except in stores built by
 	// user_model_store_testing::MakeUserModelStoreWithFaults.
-	struct UserModelStoreConfig : LegacyUserModelLocation {
+	struct UserModelStoreConfig : UserModelLocation {
 		user_model_store_internal::StoreHooks hooks;
 	};
 

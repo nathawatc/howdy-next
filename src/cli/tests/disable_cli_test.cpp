@@ -1,10 +1,13 @@
+#include "base/absolute_path.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/config_utils.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_schema/runtime_config.hpp"
 #include "disable/internal.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 #include "support/file_lock.hpp"
 #include "test_support.hpp"
+#include "validated_test_values.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -61,25 +64,25 @@ namespace {
 		};
 	}
 
-	auto ResolveConfigPath(void *raw_context) -> std::filesystem::path {
+	auto ResolveConfigPath(void *raw_context) -> howdy::native::RuntimePathResult {
 		auto &context = *static_cast<TestContext *>(raw_context);
 		++context.resolver_calls;
-		return context.resolved_path;
+		return howdy::test::RequireAbsoluteTestPath(context.resolved_path.native());
 	}
 
-	auto LoadRuntimeConfig(void *raw_context, const std::filesystem::path &config_path)
+	auto LoadRuntimeConfig(void *raw_context, const howdy::native::AbsolutePath &config_path)
 	    -> RuntimeConfigLoadResult {
 		auto &context = *static_cast<TestContext *>(raw_context);
 		++context.loader_calls;
-		context.loader_path = config_path;
+		context.loader_path = config_path.Path();
 		return context.load_result;
 	}
 
-	auto UpdateConfigValue(void *raw_context, const std::filesystem::path &config_path,
+	auto UpdateConfigValue(void *raw_context, const howdy::native::AbsolutePath &config_path,
 	                       const howdy::native::ConfigValueUpdate &update) -> ConfigWriteResult {
 		auto &context = *static_cast<TestContext *>(raw_context);
 		++context.updater_calls;
-		context.updater_path  = config_path;
+		context.updater_path  = config_path.Path();
 		context.updater_key   = update.key;
 		context.updater_value = update.value;
 		return context.updater_result;

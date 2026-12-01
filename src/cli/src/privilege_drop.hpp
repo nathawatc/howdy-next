@@ -28,8 +28,6 @@ namespace howdy::native::cli_internal {
 		int (*get_group_ids)(void *context, GroupIds *ids)            = nullptr;
 	};
 
-	[[nodiscard]] auto SystemPrivilegeDropOperations() noexcept -> PrivilegeDropOperations;
-
 	// Takes on the user's groups, GID and UID for good. On failure the process may hold a mix of
 	// both identities: the caller must not carry on with the work it meant to do as the user.
 	[[nodiscard]] auto DropPrivilegesPermanently(const InvokingUser            &user,

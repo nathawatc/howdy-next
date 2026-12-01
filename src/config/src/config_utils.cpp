@@ -1,5 +1,6 @@
 #include "config/config_utils.hpp"
 
+#include "base/absolute_path.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_reader/internal.hpp"
 #include "config_schema/config_limits.hpp"
@@ -7,12 +8,10 @@
 #include "config_utils/config_write_states.hpp"
 #include "config_utils/internal.hpp"
 #include "support/atomic_files.hpp"
-#include "support/file_lock.hpp"
 #include "support/file_security.hpp"
-#include "support/scoped_fd.hpp"
+#include "support/secure_open.hpp"
 
 #include <algorithm>
-#include <filesystem>
 #include <format>
 #include <optional>
 #include <string>
@@ -41,9 +40,8 @@ namespace howdy::native {
 
 	}  // namespace
 
-	auto ReplaceConfigContentAtomically(const std::filesystem::path &config_path,
-	                                    const std::string           &content,
-	                                    const ConfigReplaceOptions  &options) -> ConfigWriteResult {
+	auto ReplaceConfigContentAtomically(const AbsolutePath &config_path, const std::string &content,
+	                                    const ConfigReplaceOptions &options) -> ConfigWriteResult {
 		using config_utils_internal::TraceConfigWrite;
 		using enum config_utils_internal::ConfigWriteState;
 
@@ -67,9 +65,10 @@ namespace howdy::native {
 
 		TraceConfigWrite<kBegin, kPathChecked>();
 
-		ScopedFileLock config_lock;
+		std::optional<ValidatedLock> config_lock;
 		if (options.lock) {
-			auto acquired = config_utils_internal::AcquireConfigLock(config_path);
+			auto acquired =
+			    config_utils_internal::AcquireConfigLock(config_path, options.validation_root);
 			if (!acquired.has_value()) {
 				TraceConfigWrite<kPathChecked, kRefused>();
 				return Failure(ConfigWriteStatus::kLockFailed, std::move(acquired.error()));
@@ -119,9 +118,8 @@ namespace howdy::native {
 		return {.status = ConfigWriteStatus::kOk};
 	}
 
-	auto UpdateConfigValue(const std::filesystem::path &config_path,
-	                       const ConfigValueUpdate &update, const ConfigUpdateOptions &options)
-	    -> ConfigWriteResult {
+	auto UpdateConfigValue(const AbsolutePath &config_path, const ConfigValueUpdate &update,
+	                       const ConfigUpdateOptions &options) -> ConfigWriteResult {
 		if (!config_utils_internal::IsSafeIniScalarValue(update.value)) {
 			return Failure(ConfigWriteStatus::kInvalidRequest,
 			               "Config values must be single-line scalars and cannot start with [");
@@ -153,26 +151,25 @@ namespace howdy::native {
 			return config_utils_internal::PathFailure(std::move(initial_security));
 		}
 
-		ScopedFileLock config_lock;
+		std::optional<ValidatedLock> config_lock;
 		if (options.lock) {
-			auto acquired = config_utils_internal::AcquireConfigLock(config_path);
+			auto acquired =
+			    config_utils_internal::AcquireConfigLock(config_path, options.validation_root);
 			if (!acquired.has_value()) {
 				return Failure(ConfigWriteStatus::kLockFailed, std::move(acquired.error()));
 			}
 			config_lock = std::move(*acquired);
 		}
 
-		auto opened =
-		    OpenSecureConfigForRead(config_path, DefaultSecureOwnerUid(), options.validation_root);
-		if (!opened.fd.Valid()) {
-			return config_utils_internal::OpenFailure(opened.open_error);
+		std::optional<std::string> current_content;
+		{
+			auto opened = OpenSecureConfigForRead(config_path, DefaultSecureOwnerUid(),
+			                                      options.validation_root);
+			if (!opened) {
+				return config_utils_internal::ConfigOpenFailure(std::move(opened.error()));
+			}
+			current_content = ReadConfigFromFd(opened->Descriptor());
 		}
-		if (!opened.security.ok) {
-			return config_utils_internal::PathFailure(std::move(opened.security));
-		}
-
-		const auto current_content = ReadConfigFromFd(opened.fd.Get());
-		opened.fd.Reset();
 		if (!current_content.has_value()) {
 			return Failure(ConfigWriteStatus::kReadFailed,
 			               config_utils_internal::kConfigFileReadFailureMessage);

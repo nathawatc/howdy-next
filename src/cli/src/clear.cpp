@@ -1,11 +1,13 @@
 #include "clear.hpp"
 
+#include "base/user_names.hpp"
 #include "clear/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "confirmation_prompt.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
+#include "with_model_user.hpp"
 
 #include <iostream>
 #include <string>
@@ -25,7 +27,11 @@ namespace {
 			    .error_message = "User model store is not initialized",
 			};
 		}
-		return store->InspectFile(user);
+		return howdy::native::WithModelUser(
+		    user,
+		    [&](const howdy::native::ModelUserName &name) -> howdy::native::UserModelInspectResult {
+			    return store->InspectFile(name);
+		    });
 	}
 
 	auto ClearUserModelEntriesFromStore(void *context, const std::string &user,
@@ -38,7 +44,12 @@ namespace {
 			    .error_message = "User model store is not initialized",
 			};
 		}
-		return store->ClearEntriesIfUnchanged(user, expected);
+		return howdy::native::WithModelUser(user,
+		                                    [&](const howdy::native::ModelUserName &name)
+		                                        -> howdy::native::UserModelMutationResult {
+			                                    return store->ClearEntriesIfUnchanged(name,
+												                                      expected);
+		                                    });
 	}
 
 }  // namespace

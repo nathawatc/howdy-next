@@ -1,10 +1,9 @@
 #include "app/howdy.hpp"
 #include "runtime_paths/runtime_paths.hpp"
+#include "support/environment.hpp"
 
 #include <exception>
 #include <iostream>
-
-#include <stdlib.h>
 
 namespace howdy::native {
 
@@ -15,7 +14,7 @@ namespace howdy::native {
 		}
 		try {
 			for (const char *name : kRuntimePathOverrideEnvVars) {
-				if (unsetenv(name) != 0) {
+				if (environment::UnsetEnv(name)) {
 					std::cerr << "Error: failed to clear Howdy path overrides\n";
 					return 1;
 				}

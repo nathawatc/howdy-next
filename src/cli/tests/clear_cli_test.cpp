@@ -4,6 +4,7 @@
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
 #include "test_support.hpp"
+#include "validated_test_values.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -287,7 +288,7 @@ namespace {
 		fs::create_directories(models_dir, ec);
 		ok &= Expect(!ec, "create integration models dir");
 		howdy::native::UserModelStore store({
-		    .models_dir      = models_dir,
+		    .models_dir      = howdy::test::RequireAbsoluteTestPath(models_dir.native()),
 		    .owner_uid       = geteuid(),
 		    .validation_root = {.path = temp_root},
 		});

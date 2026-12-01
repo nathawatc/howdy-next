@@ -3,6 +3,7 @@
 #include "runtime/runtime_session.hpp"
 #include "storage/user_models.hpp"
 #include "storage_readiness/user_model_status.hpp"
+#include "storage_readiness/verified_model_fd.hpp"
 
 #include <cstddef>
 #include <iostream>
@@ -78,13 +79,14 @@ auto main(int argc, char **argv) -> int {
 		return Fail("config descriptor is not usable");
 	}
 	if (expected == message::ModelState::kReady) {
-		if (!DescriptorUsable(session.ModelFd())) {
+		const auto *model = session.Model();
+		if (model == nullptr || !DescriptorUsable(model->Descriptor().Get())) {
 			return Fail("model descriptor is not usable");
 		}
 		// The model reads back through the same loader compare uses.
 		const auto models_loaded = howdy::native::LoadUserModelsFromFd(
-		    session.ModelFd(), "model descriptor", "opencv_dnn_sface",
-		    std::string(howdy::native::kSfaceModelDescriptor.filename), 0);
+		    *model, "model descriptor", "opencv_dnn_sface",
+		    std::string(howdy::native::kSfaceModelDescriptor.filename));
 		if (models_loaded.status != howdy::native::UserModelStatus::kOk ||
 		    models_loaded.stored.encodings.empty()) {
 			return Fail("model descriptor does not load: " + models_loaded.error_message);

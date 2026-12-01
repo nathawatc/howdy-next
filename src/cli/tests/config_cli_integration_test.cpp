@@ -6,6 +6,7 @@
 #include "support/file_security/validation_root.hpp"
 #include "support/invoking_user.hpp"
 #include "test_support.hpp"
+#include "validated_test_values.hpp"
 
 #include <array>
 #include <cstddef>
@@ -78,7 +79,7 @@ namespace howdy::test::config_cli {
 			return fixture;
 		}
 
-		auto DirectRootHonorsEnvironmentEditor() -> bool {
+		auto SelectEditorWithoutWrapperIdentity() -> bool {
 			ScopedEnvironmentVariable const editor_env("EDITOR", "nvim");
 			ScopedEnvironmentVariable const sudo_user_env("SUDO_USER");
 			ScopedEnvironmentVariable const sudo_uid_env("SUDO_UID");
@@ -91,7 +92,7 @@ namespace howdy::test::config_cli {
 			return Expect(identity.status ==
 			                      howdy::native::InvokingIdentityStatus::kNoWrapperIdentity &&
 			                  !identity.user.has_value() && editor == "nvim",
-			              "direct-root config editing honors environment editor");
+			              "editor preference can be selected without wrapper identity");
 		}
 
 		auto EditorPreferenceSelection() -> bool {
@@ -210,6 +211,24 @@ namespace howdy::test::config_cli {
 			                 write_marker_editor(abs_bin / "micro", "abs") &&
 			                 write_marker_editor(custom_bin / "custom", "custom"),
 			             "path-search test writes parent, cwd, relbin, abs, and custom editors");
+
+			std::optional<howdy::native::InvokingUser> invoking_user;
+			if (geteuid() == 0) {
+				const auto fixture = FindEditorPasswdFixture();
+				if (!fixture) {
+					return Expect(false, "root path-search test needs a non-root fixture account");
+				}
+				ScopedEnvironmentVariable const sudo_user("SUDO_USER", fixture->name);
+				ScopedEnvironmentVariable const sudo_uid("SUDO_UID", std::to_string(fixture->uid));
+				ScopedEnvironmentVariable const sudo_gid("SUDO_GID", std::to_string(fixture->gid));
+				ScopedEnvironmentVariable const doas_user("DOAS_USER");
+				ScopedEnvironmentVariable const pkexec_uid("PKEXEC_UID");
+				auto                            identity = howdy::native::ResolveInvokingIdentity();
+				if (!identity.user || chown(temp_root.c_str(), fixture->uid, fixture->gid) != 0) {
+					return Expect(false, "root path-search test prepares the non-root fixture");
+				}
+				invoking_user = std::move(identity.user);
+			}
 
 			{
 				const ScopedCurrentPath cwd_guard(cwd_dir);
@@ -400,7 +419,8 @@ namespace howdy::test::config_cli {
 					ec.clear();
 					ScopedEnvironmentVariable const path_guard("PATH", test_case.path_env);
 					const auto                      result = dependencies.run_editor(
-					    dependencies.context, test_case.editor, target, std::nullopt);
+					    dependencies.context, test_case.editor,
+					    howdy::test::RequireAbsoluteTestPath(target.native()), invoking_user);
 					if (test_case.expected_marker.empty()) {
 						ok &= Expect(result == test_case.expected_result &&
 						                 !fs::exists(marker, ec) && !ec,
@@ -498,6 +518,30 @@ namespace howdy::test::config_cli {
 			                 signal(SIGQUIT, previous_quit) == SIG_DFL,
 			             "config edit leaves the interrupt dispositions as they were");
 			return ok;
+		}
+
+		struct EditorPaths {
+			std::filesystem::path selected;
+			std::filesystem::path config;
+		};
+
+		template <typename RunConfig>
+		auto ExpectEditorWithoutWrapper(ScopedEnvironmentVariable &editor_env,
+		                                const std::string &preference, std::string_view expected,
+		                                const EditorPaths &paths, RunConfig run_config) -> bool {
+			editor_env.Set(preference);
+			const auto result = run_config();
+			if (geteuid() == 0) {
+				return Expect(result.first == 1 &&
+				                  result.second.contains("Failed to launch editor") &&
+				                  ReadFile(paths.selected).empty() &&
+				                  ReadFile(paths.config) == kIntegrationOriginalContent,
+				              "root without an invoking identity cannot exec an editor");
+			}
+			return Expect(result.first == 0 &&
+			                  result.second == "Editing config.ini\nConfig updated\n" &&
+			                  ReadFile(paths.selected) == expected,
+			              "an unelevated caller can run its editor without wrapper identity");
 		}
 
 		auto FallbackEditorExecution() -> bool {
@@ -685,19 +729,12 @@ namespace howdy::test::config_cli {
 			sudo_gid_env.Unset();
 			doas_user_env.Unset();
 			pkexec_uid_env.Unset();
-			auto const expect_direct_root_editor = [&](const std::string &preference,
-			                                           std::string_view   expected,
-			                                           std::string_view   message) -> void {
-				editor_env.Set(preference);
-				const auto result = run_config();
-				ok &= Expect(result.first == 0 &&
-				                 result.second == "Editing config.ini\nConfig updated\n" &&
-				                 ReadFile(selected_path) == expected,
-				             message);
-			};
-			expect_direct_root_editor("nvim", "nvim\n", "direct-root bare EDITOR executes fixture");
-			expect_direct_root_editor(absolute_path.string(), "absolute\n",
-			                          "direct-root absolute EDITOR executes fixture");
+			ok &= ExpectEditorWithoutWrapper(editor_env, "nvim", "nvim\n",
+			                                 {.selected = selected_path, .config = config_path},
+			                                 run_config);
+			ok &= ExpectEditorWithoutWrapper(editor_env, absolute_path.string(), "absolute\n",
+			                                 {.selected = selected_path, .config = config_path},
+			                                 run_config);
 
 			fs::remove_all(temp_root, error);
 			return ok;
@@ -824,7 +861,8 @@ namespace howdy::test::config_cli {
 			ok &= Expect(WriteFile(source_path, at_limit) && chmod(source_path.c_str(), 0600) == 0,
 			             "write source config at size limit");
 			const auto copy = howdy::native::config_internal::CreateTempConfigCopy(
-			    source_path, std::nullopt, validation_root);
+			    howdy::test::RequireAbsoluteTestPath(source_path.native()), std::nullopt,
+			    validation_root);
 			ok &= Expect(copy.has_value() && copy->original_content == at_limit,
 			             "source config exactly at size limit is copied");
 			if (copy.has_value()) {
@@ -838,19 +876,19 @@ namespace howdy::test::config_cli {
 				ok &= Expect(ReadTempConfigSnapshot(copy->path, geteuid() + 1, &snapshot) ==
 				                 TempConfigReadStatus::kUntrusted,
 				             "edited temp config owned by another user is rejected");
-				ok &=
-				    Expect(WriteFile(copy->path, over_limit), "write oversized edited temp config");
+				ok &= Expect(WriteFile(copy->path.Path(), over_limit),
+				             "write oversized edited temp config");
 				ok &= Expect(ReadTempConfigSnapshot(copy->path, geteuid(), &snapshot) ==
 				                 TempConfigReadStatus::kUnreadable,
 				             "oversized edited temp config is rejected");
 				if (geteuid() != 0) {  // root ignores the mode
-					ok &=
-					    Expect(chmod(copy->path.c_str(), 0) == 0, "make edited config unreadable");
+					ok &= Expect(chmod(copy->path.Path().c_str(), 0) == 0,
+					             "make edited config unreadable");
 					ok &= Expect(ReadTempConfigSnapshot(copy->path, geteuid(), &snapshot) ==
 					                 TempConfigReadStatus::kUnreadable,
 					             "edited temp config that cannot be opened is not untrusted");
 				}
-				fs::remove(copy->path, error);
+				fs::remove(copy->path.Path(), error);
 				ok &= Expect(ReadTempConfigSnapshot(copy->path, geteuid(), &snapshot) ==
 				                 TempConfigReadStatus::kUntrusted,
 				             "missing edited temp config is untrusted");
@@ -858,7 +896,8 @@ namespace howdy::test::config_cli {
 
 			ok &= Expect(WriteFile(source_path, over_limit), "write oversized source config");
 			ok &= Expect(!howdy::native::config_internal::CreateTempConfigCopy(
-			                 source_path, std::nullopt, validation_root),
+			                 howdy::test::RequireAbsoluteTestPath(source_path.native()),
+			                 std::nullopt, validation_root),
 			             "oversized source config is rejected before temp copy");
 			fs::remove_all(temp_root, error);
 			return ok;
@@ -900,12 +939,13 @@ namespace howdy::test::config_cli {
 				});
 
 				const auto copy = howdy::native::config_internal::CreateTempConfigCopy(
-				    config_path, std::nullopt, validation_root);
+				    howdy::test::RequireAbsoluteTestPath(config_path.native()), std::nullopt,
+				    validation_root);
 				ok &= Expect(replacement_ok, "create_temp_copy hook replaces source pathname");
 				ok &= Expect(copy.has_value() && copy->original_content == original,
 				             "create_temp_copy consumes opened config descriptor");
 				if (copy.has_value()) {
-					fs::remove(copy->path, error);
+					fs::remove(copy->path.Path(), error);
 				}
 			}
 			fs::remove(config_path, error);
@@ -918,8 +958,8 @@ namespace howdy::test::config_cli {
 					replacement_ok = replace_with_symlink();
 				});
 
-				const auto current =
-				    howdy::native::config_internal::ReadCurrentConfig(config_path, validation_root);
+				const auto current = howdy::native::config_internal::ReadCurrentConfig(
+				    howdy::test::RequireAbsoluteTestPath(config_path.native()), validation_root);
 				ok &= Expect(replacement_ok && current == original,
 				             "read_current_config consumes opened config descriptor");
 			}
@@ -940,8 +980,8 @@ namespace howdy::test::config_cli {
 					}
 				});
 
-				const auto current =
-				    howdy::native::config_internal::ReadCurrentConfig(config_path, validation_root);
+				const auto current = howdy::native::config_internal::ReadCurrentConfig(
+				    howdy::test::RequireAbsoluteTestPath(config_path.native()), validation_root);
 				ok &= Expect(replaced && current.has_value(),
 				             "config replaced during the read is read again: " +
 				                 (current.has_value() ? *current : current.error().message));
@@ -955,7 +995,7 @@ namespace howdy::test::config_cli {
 
 	auto RunConfigCliIntegrationTests() -> bool {
 		bool ok = true;
-		ok &= DirectRootHonorsEnvironmentEditor();
+		ok &= SelectEditorWithoutWrapperIdentity();
 		ok &= EditorPreferenceSelection();
 		ok &= PathSearchRejectsEmptyAndRelativeEntries();
 		ok &= BoundaryAwareEntrypointPreservesInvalidEdit();

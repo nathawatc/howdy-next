@@ -2,6 +2,7 @@
 
 #include "support/eintr.hpp"
 #include "support/privilege_drop.hpp"
+#include "syscalls/internal.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -9,11 +10,9 @@
 #include <string>
 #include <vector>
 
-#include <spawn.h>
 #include <stdlib.h>
 
 #include <sys/types.h>
-#include <sys/wait.h>
 
 namespace howdy::native {
 
@@ -53,15 +52,19 @@ namespace howdy::native {
 		const auto               argv  = CStringVector(command.arguments, arguments);
 		const auto               envp  = CStringVector(command.environment, environment);
 		pid_t                    child = -1;
-		const int error = posix_spawn(&child, command.program->Path().c_str(), nullptr, nullptr,
-		                              argv.data(), envp.data());
+		const int                error =
+		    syscalls::PosixSpawn(child, {
+		                                    .program = command.program->Path().c_str(),
+		                                    .argv    = argv.data(),
+		                                    .envp    = envp.data(),
+		                                });
 		if (error != 0) {
 			return {.status = kSpawnFailed, .code = error};
 		}
 
 		int status = 0;
 		if (RetryOnEintr([&] -> pid_t {
-			    return waitpid(child, &status, 0);
+			    return syscalls::Waitpid(child, status);
 		    }) < 0) {
 			return {.status = kStatusLost, .code = errno};
 		}

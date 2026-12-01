@@ -1,12 +1,14 @@
 #include "support/fd_io.hpp"
 
 #include "support/eintr.hpp"
+#include "support/scoped_fd.hpp"
 #include "syscalls/internal.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <expected>
 #include <span>
 #include <string_view>
 
@@ -46,6 +48,17 @@ namespace howdy::native {
 		return fd >= 0 && RetryOnEintr([fd] -> int {
 			                  return syscalls::Fsync(fd);
 		                  }) == 0;
+	}
+
+	auto ReadAt(const ScopedFd &file, std::span<std::byte> buffer, off_t offset)
+	    -> std::expected<std::size_t, int> {
+		const auto count = RetryOnEintr([&] -> ssize_t {
+			return syscalls::Pread(file.Get(), buffer.data(), buffer.size(), offset);
+		});
+		if (count < 0) {
+			return std::unexpected(errno);
+		}
+		return static_cast<std::size_t>(count);
 	}
 
 	auto ReadFdToStringBounded(BoundedReadRequest request) -> BoundedReadResult {

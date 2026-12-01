@@ -28,27 +28,26 @@ namespace howdy::native {
 		kFchown,
 		kFlock,
 		kClose,
+		kSetenv,
+		kUnsetenv,
+		kNoNewPrivileges,
+		kInitgroups,
+		kPipe2,
+		kFork,
+		kPosixSpawn,
+		kWaitpid,
+		kSyslog,
 		kCount,
 	};
 
 	inline constexpr auto kAllSyscalls = std::to_array<Syscall>({
-	    Syscall::kOpenat,
-	    Syscall::kFstat,
-	    Syscall::kFstatat,
-	    Syscall::kFcntl,
-	    Syscall::kRead,
-	    Syscall::kPread,
-	    Syscall::kWrite,
-	    Syscall::kFsync,
-	    Syscall::kRenameat,
-	    Syscall::kRenameat2,
-	    Syscall::kUnlinkat,
-	    Syscall::kMkdirat,
-	    Syscall::kMkostemp,
-	    Syscall::kFchmod,
-	    Syscall::kFchown,
-	    Syscall::kFlock,
-	    Syscall::kClose,
+	    Syscall::kOpenat,     Syscall::kFstat,     Syscall::kFstatat,  Syscall::kFcntl,
+	    Syscall::kRead,       Syscall::kPread,     Syscall::kWrite,    Syscall::kFsync,
+	    Syscall::kRenameat,   Syscall::kRenameat2, Syscall::kUnlinkat, Syscall::kMkdirat,
+	    Syscall::kMkostemp,   Syscall::kFchmod,    Syscall::kFchown,   Syscall::kFlock,
+	    Syscall::kClose,      Syscall::kSetenv,    Syscall::kUnsetenv, Syscall::kNoNewPrivileges,
+	    Syscall::kInitgroups, Syscall::kPipe2,     Syscall::kFork,     Syscall::kPosixSpawn,
+	    Syscall::kWaitpid,    Syscall::kSyslog,
 	});
 
 	static_assert(kAllSyscalls.size() == static_cast<std::size_t>(Syscall::kCount));
@@ -89,6 +88,24 @@ namespace howdy::native {
 				return "flock";
 			case Syscall::kClose:
 				return "close";
+			case Syscall::kSetenv:
+				return "setenv";
+			case Syscall::kUnsetenv:
+				return "unsetenv";
+			case Syscall::kNoNewPrivileges:
+				return "prctl-no-new-privs";
+			case Syscall::kInitgroups:
+				return "initgroups";
+			case Syscall::kPipe2:
+				return "pipe2";
+			case Syscall::kFork:
+				return "fork";
+			case Syscall::kPosixSpawn:
+				return "posix_spawn";
+			case Syscall::kWaitpid:
+				return "waitpid";
+			case Syscall::kSyslog:
+				return "syslog";
 			case Syscall::kCount:
 				break;
 		}

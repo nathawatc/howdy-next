@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_schema/config_limits.hpp"
 #include "support/atomic_files.hpp"
@@ -11,21 +12,18 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <limits>
 #include <optional>
 #include <string>
 
-#include <unistd.h>
-
-#include <sys/stat.h>
 #include <sys/types.h>
 
 namespace howdy::native {
 	inline constexpr auto kEditedConfigInstallFailedMessage = "Failed to install edited config";
 
 	[[nodiscard]] inline auto
-	ReadConfigFromFd(int fd, const std::optional<std::size_t> max_bytes = kMaxConfigFileSize)
+	ReadConfigFromFd(const ScopedFd                  &fd,
+	                 const std::optional<std::size_t> max_bytes = kMaxConfigFileSize)
 	    -> std::optional<std::string> {
 		// A positional read from the start leaves the descriptor offset alone, which matters when
 		// the descriptor was inherited and its open file description is shared.
@@ -34,7 +32,7 @@ namespace howdy::native {
 			read_limit = *max_bytes + std::size_t{1};
 		}
 		const auto result =
-		    ReadFdToStringBounded({.fd = fd, .max_bytes = read_limit, .offset = off_t{0}});
+		    ReadFdToStringBounded({.fd = fd.Get(), .max_bytes = read_limit, .offset = off_t{0}});
 		if (result.read_error || (max_bytes.has_value() && result.output.size() > *max_bytes)) {
 			return std::nullopt;
 		}
@@ -106,13 +104,13 @@ namespace howdy::native {
 	};
 
 	[[nodiscard]] auto ValidateConfigContent(const std::string &content) -> ConfigValidationResult;
-	[[nodiscard]] auto ReplaceConfigContentAtomically(const std::filesystem::path &config_path,
-	                                                  const std::string           &content,
-	                                                  const ConfigReplaceOptions  &options = {})
+	[[nodiscard]] auto ReplaceConfigContentAtomically(const AbsolutePath         &config_path,
+	                                                  const std::string          &content,
+	                                                  const ConfigReplaceOptions &options = {})
 	    -> ConfigWriteResult;
-	[[nodiscard]] auto UpdateConfigValue(const std::filesystem::path &config_path,
-	                                     const ConfigValueUpdate     &update,
-	                                     const ConfigUpdateOptions   &options = {})
+	[[nodiscard]] auto UpdateConfigValue(const AbsolutePath        &config_path,
+	                                     const ConfigValueUpdate   &update,
+	                                     const ConfigUpdateOptions &options = {})
 	    -> ConfigWriteResult;
 
 }  // namespace howdy::native

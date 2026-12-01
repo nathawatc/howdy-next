@@ -3,8 +3,10 @@
 #include "download_models/internal.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
 #include "support/fd_io.hpp"
+#include "support/file_metadata.hpp"
 
 #include <cerrno>
+#include <expected>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -15,7 +17,6 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-#include <sys/stat.h>
 #include <sys/types.h>
 
 namespace howdy::test::download_models {
@@ -61,18 +62,18 @@ namespace howdy::test::download_models {
 		       howdy::native::WriteAllToFd(staged.Fd().Get(), state.downloaded_content);
 	}
 
-	auto FailingSha256File(int /*fd*/) -> std::optional<std::string> {
+	auto FailingSha256File(const howdy::native::ScopedFd & /*file*/) -> std::optional<std::string> {
 		return std::nullopt;
 	}
 
-	auto SelectivelyFailingFstat(const int fd, struct stat *stat_buf) -> int {
+	auto SelectivelyFailingFstat(const howdy::native::ScopedFd &file)
+	    -> std::expected<howdy::native::FileMetadata, int> {
 		auto &state = DependenciesState();
 		++state.fstat_attempts;
 		if (state.fstat_attempts == state.failing_fstat_attempt) {
-			errno = EIO;
-			return -1;
+			return std::unexpected(EIO);
 		}
-		return fstat(fd, stat_buf);
+		return howdy::native::InspectOpenFile(file);
 	}
 
 	auto TestModelFileOwnerUid() -> std::optional<uid_t> {
@@ -156,7 +157,8 @@ namespace howdy::test::download_models {
 	                const std::span<const howdy::native::OpenCvModelDescriptor>   models,
 	                const howdy::native::download_models_internal::DownloadFileFn download_file,
 	                const howdy::native::download_models_internal::Sha256FileFn   sha256_file,
-	                const howdy::native::download_models_internal::FstatFn fstat_file) -> bool {
+	                const howdy::native::download_models_internal::InspectFileFn  inspect_file)
+	    -> bool {
 		EnvVarGuard const models_env("HOWDY_MODELS_DIR", paths.models_dir.string());
 		ResetDependencyAttempts();
 		return CaptureDownloadModelsStdout(
@@ -165,7 +167,7 @@ namespace howdy::test::download_models {
 		        .download_file        = download_file,
 		        .model_file_owner_uid = TestModelFileOwnerUid,
 		        .sha256_file          = sha256_file,
-		        .fstat_file           = fstat_file,
+		        .inspect_file         = inspect_file,
 		        .models               = models,
 		    });
 	}

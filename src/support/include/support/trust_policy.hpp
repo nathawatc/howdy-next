@@ -2,14 +2,13 @@
 
 #include <optional>
 
-#include <sys/stat.h>
 #include <sys/types.h>
 
 namespace howdy::native {
 
 	struct TrustPolicy {
 		std::optional<uid_t> owner;
-		mode_t               forbidden_mode = S_IWGRP | S_IWOTH;
+		mode_t               forbidden_mode = 0022;
 		bool                 allow_empty    = true;
 	};
 

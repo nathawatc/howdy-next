@@ -1,6 +1,7 @@
 #include "support/privilege_drop.hpp"
 
 #include "support/invoking_user.hpp"
+#include "syscalls/internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -91,10 +92,10 @@ namespace howdy::native {
 		if (!CanDropTo(user)) {
 			return std::unexpected(IdentityError{.kind = kInvalidIdentity});
 		}
-		if (prctl(PR_SET_NO_NEW_PRIVS, 1UL, 0UL, 0UL, 0UL) != 0) {
+		if (syscalls::SetNoNewPrivileges() != 0) {
 			return IdentityFailure(kVerifyCredentials);
 		}
-		if (initgroups(user.Name().c_str(), user.Gid()) != 0) {
+		if (syscalls::Initgroups(user.Name().c_str(), user.Gid()) != 0) {
 			return IdentityFailure(kSetGroups);
 		}
 		if (setresgid(user.Gid(), user.Gid(), user.Gid()) != 0) {
@@ -107,6 +108,19 @@ namespace howdy::native {
 			return std::unexpected(IdentityError{.kind = kVerifyCredentials});
 		}
 		return PermanentlyDroppedPrivileges({.uid = user.Uid(), .gid = user.Gid()});
+	}
+
+	auto ConfirmUnprivilegedProcess() noexcept
+	    -> std::expected<PermanentlyDroppedPrivileges, IdentityError> {
+		const auto uid = getuid();
+		const auto gid = getgid();
+		if (uid == 0 || uid == kInvalidUid || gid == kInvalidGid) {
+			return std::unexpected(IdentityError{.kind = IdentityErrorKind::kInvalidIdentity});
+		}
+		if (syscalls::SetNoNewPrivileges() != 0 || !VerifyPermanentIds(uid, gid)) {
+			return IdentityFailure(IdentityErrorKind::kVerifyCredentials);
+		}
+		return PermanentlyDroppedPrivileges({.uid = uid, .gid = gid});
 	}
 
 	ScopedEffectiveIdentity::ScopedEffectiveIdentity(gid_t              group,
@@ -164,7 +178,7 @@ namespace howdy::native {
 		}
 
 		ScopedEffectiveIdentity identity(getegid(), std::move(groups));
-		if (initgroups(user.Name().c_str(), user.Gid()) != 0) {
+		if (syscalls::Initgroups(user.Name().c_str(), user.Gid()) != 0) {
 			return IdentityFailure(kSetGroups);
 		}
 		if (setegid(user.Gid()) != 0) {

@@ -48,8 +48,9 @@ namespace howdy::test::download_models {
 	SuccessfulFakeDownloadFile(const std::string                                           &url,
 	                           howdy::native::download_models_internal::StagedDownloadFile &staged)
 	    -> bool;
-	auto FailingSha256File(int fd) -> std::optional<std::string>;
-	auto SelectivelyFailingFstat(int fd, struct stat *stat_buf) -> int;
+	auto FailingSha256File(const howdy::native::ScopedFd &file) -> std::optional<std::string>;
+	auto SelectivelyFailingFstat(const howdy::native::ScopedFd &file)
+	    -> std::expected<howdy::native::FileMetadata, int>;
 	auto TestModelFileOwnerUid() -> std::optional<uid_t>;
 
 	using EnvVarGuard = howdy::test::ScopedEnvironmentVariable;
@@ -68,8 +69,8 @@ namespace howdy::test::download_models {
 	                     howdy::native::download_models_internal::DownloadFileFn download_file,
 	                     howdy::native::download_models_internal::Sha256FileFn   sha256_file =
 	                         howdy::native::download_models_internal::Sha256FileDescriptor,
-	                     howdy::native::download_models_internal::FstatFn fstat_file = ::fstat)
-	    -> bool;
+	                     howdy::native::download_models_internal::InspectFileFn inspect_file =
+	                         howdy::native::InspectOpenFile) -> bool;
 	auto RunFirstDownloadAttempt(const DownloadPaths &paths, int *exit_code) -> bool;
 
 	auto RunDownloadModelsEntrypointTests() -> bool;

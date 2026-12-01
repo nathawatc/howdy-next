@@ -1,5 +1,6 @@
 #include "base/bit_flags.hpp"
 #include "config/config_utils.hpp"
+#include "config_path_test_support.hpp"
 #include "config_test/config_utils_test_support.hpp"
 #include "test_support.hpp"
 
@@ -56,7 +57,7 @@ namespace howdy::test {
 
 			const auto damage_path = context.temp_root / "replace-damage.ini";
 			ok &= Expect(WriteConfigTestFile(damage_path, valid_content), "write damage baseline");
-			const auto replaced = howdy::native::ReplaceConfigContentAtomically(
+			const auto replaced = howdy::test::config_input::ReplaceConfigContentAtomically(
 			    damage_path, damaged_content,
 			    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 			ok &= Expect(replaced.status == howdy::native::ConfigWriteStatus::kInvalidConfig &&
@@ -88,7 +89,7 @@ namespace howdy::test {
 		                                             "[video]\n"
 		                                             "dark_threshold = 55\n";
 		const auto        before_oversized_replace = ReadFile(replace_path);
-		auto              install_result           = howdy::native::ReplaceConfigContentAtomically(
+		auto install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    replace_path, context.config_over_limit,
 		    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &= Expect(install_result.status == howdy::native::ConfigWriteStatus::kInvalidConfig,
@@ -97,12 +98,12 @@ namespace howdy::test {
 		                 ReadFile(replace_path) == before_oversized_replace,
 		             "oversized replacement leaves existing config unchanged");
 		const auto missing_path = context.temp_root / "missing-replace-config.ini";
-		install_result          = howdy::native::ReplaceConfigContentAtomically(
+		install_result          = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    missing_path, replacement_content, {.validation_root = {context.temp_root}});
 		ok &= Expect(install_result.status == howdy::native::ConfigWriteStatus::kReadFailed &&
 		                 !std::filesystem::exists(missing_path),
 		             "replace_config_content_atomically does not create a missing config");
-		install_result = howdy::native::ReplaceConfigContentAtomically(
+		install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    replace_path, replacement_content, {.validation_root = {context.temp_root}});
 		ok &= Expect(install_result.status == howdy::native::ConfigWriteStatus::kOk,
 		             "replace_config_content_atomically installs valid content with lock");
@@ -118,7 +119,7 @@ namespace howdy::test {
 		                                          "\n"
 		                                          "[video]\n"
 		                                          "dark_threshold = 60\n";
-		install_result                          = howdy::native::ReplaceConfigContentAtomically(
+		install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    replace_path, uncertain_replacement,
 		    {.sync_parent = FailParentSync, .validation_root = {context.temp_root}});
 		ok &=
@@ -133,11 +134,11 @@ namespace howdy::test {
 		             "replace config parent-sync failure leaves committed content visible");
 		ok &= Expect(CountStagedConfigs(context.temp_root) == 0,
 		             "replace config parent-sync failure leaves no staged file");
-		install_result = howdy::native::ReplaceConfigContentAtomically(
+		install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    replace_path, replacement_content, {.validation_root = {context.temp_root}});
 		ok &= Expect(install_result.status == howdy::native::ConfigWriteStatus::kOk,
 		             "replace config recovers after parent-sync failure test");
-		install_result = howdy::native::ReplaceConfigContentAtomically(
+		install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    replace_path, uncertain_replacement,
 		    {
 		        .lock             = false,
@@ -151,7 +152,7 @@ namespace howdy::test {
 		ok &= Expect(install_result.message.contains("could not be synced") &&
 		                 ReadFile(replace_path) == uncertain_replacement,
 		             "null parent-sync callback leaves committed content visible");
-		install_result = howdy::native::ReplaceConfigContentAtomically(
+		install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    replace_path, replacement_content,
 		    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &= Expect(install_result.status == howdy::native::ConfigWriteStatus::kOk,
@@ -159,7 +160,7 @@ namespace howdy::test {
 
 		const auto before_invalid_replace = ReadFile(replace_path);
 		const auto staged_before          = CountStagedConfigs(context.temp_root);
-		install_result                    = howdy::native::ReplaceConfigContentAtomically(
+		install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    replace_path, "[video]\ntimeout = 0\n", {.validation_root = {context.temp_root}});
 		ok &= Expect(install_result.status == howdy::native::ConfigWriteStatus::kInvalidConfig,
 		             "replace_config_content_atomically rejects invalid content with lock");
@@ -173,7 +174,7 @@ namespace howdy::test {
 		                                     "\n"
 		                                     "[video]\n"
 		                                     "timeout = 0\n";
-		install_result                     = howdy::native::ReplaceConfigContentAtomically(
+		install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    replace_path, recovery_content,
 		    {.validate_runtime = false, .validation_root = {context.temp_root}});
 		ok &= Expect(install_result.status == howdy::native::ConfigWriteStatus::kOk,
@@ -185,7 +186,7 @@ namespace howdy::test {
 		ok &= Expect(WriteConfigTestFile(replace_path, valid_content),
 		             "write changed config before stale edit");
 		ok &= Expect(chmod(replace_path.c_str(), 0600) == 0, "restore changed config mode");
-		install_result = howdy::native::ReplaceConfigContentAtomically(
+		install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    replace_path, replacement_content,
 		    {
 		        .validate_runtime         = false,
@@ -199,7 +200,7 @@ namespace howdy::test {
 
 		ok &= Expect(WriteConfigTestFile(replace_path, context.config_over_limit),
 		             "write oversized stale current config");
-		install_result = howdy::native::ReplaceConfigContentAtomically(
+		install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    replace_path, replacement_content,
 		    {
 		        .validate_runtime         = false,
@@ -216,7 +217,7 @@ namespace howdy::test {
 		             "restore replace config after oversized stale comparison");
 
 		ok &= Expect(chmod(replace_path.c_str(), 0666) == 0, "make replace config world-writable");
-		install_result = howdy::native::ReplaceConfigContentAtomically(
+		install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    replace_path, valid_content, {.validation_root = {context.temp_root}});
 		ok &= Expect(
 		    install_result.status == howdy::native::ConfigWriteStatus::kInsecurePath,
@@ -250,7 +251,7 @@ namespace howdy::test {
 		             "write insecure replace config");
 		ok &= Expect(chmod(replace_insecure_dir.c_str(), 0777) == 0,
 		             "make replace config dir world-writable");
-		auto install_result = howdy::native::ReplaceConfigContentAtomically(
+		auto install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    replace_insecure_path, replacement_content,
 		    {.lock = false, .validation_root = {context.temp_root}});
 		ok &= Expect(install_result.status == howdy::native::ConfigWriteStatus::kInsecurePath,
@@ -261,14 +262,14 @@ namespace howdy::test {
 		if (geteuid() != 0) {  // root ignores the mode
 			ok &= Expect(chmod(replace_insecure_dir.c_str(), 0555) == 0,
 			             "make replace config dir read-only");
-			install_result = howdy::native::ReplaceConfigContentAtomically(
+			install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 			    replace_insecure_path, replacement_content,
 			    {.lock = false, .validation_root = {context.temp_root}});
 			ok &=
 			    Expect(install_result.status == howdy::native::ConfigWriteStatus::kStagingFailed &&
 				           install_result.message == "Failed to stage updated config",
 				       "replace config reports a staging failure");
-			const auto update_result = howdy::native::UpdateConfigValue(
+			const auto update_result = howdy::test::config_input::UpdateConfigValue(
 			    replace_insecure_path, {.key = "disabled", .value = "true"},
 			    {.lock = false, .validation_root = {context.temp_root}});
 			ok &= Expect(update_result.status == howdy::native::ConfigWriteStatus::kStagingFailed &&
@@ -283,7 +284,7 @@ namespace howdy::test {
 		const auto non_regular_path = context.temp_root / "non-regular.ini";
 		ok &=
 		    Expect(fs::create_directory(non_regular_path, ec), "create non-regular config target");
-		install_result = howdy::native::ReplaceConfigContentAtomically(
+		install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
 		    non_regular_path, valid_content,
 		    {.lock = false, .validation_root = {context.temp_root}});
 		ok &= Expect(install_result.status == howdy::native::ConfigWriteStatus::kInsecurePath,

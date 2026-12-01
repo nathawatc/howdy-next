@@ -3,16 +3,18 @@
 #include "command_catalog/command_invocation.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
 #include "support/atomic_files.hpp"
+#include "support/file_metadata.hpp"
 #include "support/file_security/validation_root.hpp"
+#include "support/scoped_fd.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
 
-#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <curl/curl.h>
@@ -33,8 +35,8 @@ namespace howdy::native::download_models_internal {
 
 	using DownloadFileFn      = bool (*)(const std::string &url, StagedDownloadFile &staged);
 	using ModelFileOwnerUidFn = std::optional<uid_t> (*)();
-	using Sha256FileFn        = std::optional<std::string> (*)(int fd);
-	using FstatFn             = int (*)(int fd, struct stat *stat_buf);
+	using Sha256FileFn        = std::optional<std::string> (*)(const ScopedFd &file);
+	using InspectFileFn       = std::expected<FileMetadata, int> (*)(const ScopedFd &file);
 
 	struct CurlSetoptOperations {
 		void *context = nullptr;
@@ -47,7 +49,7 @@ namespace howdy::native::download_models_internal {
 		                       const char *value) = nullptr;
 	};
 
-	[[nodiscard]] auto Sha256FileDescriptor(int fd) -> std::optional<std::string>;
+	[[nodiscard]] auto Sha256FileDescriptor(const ScopedFd &file) -> std::optional<std::string>;
 	[[nodiscard]] auto ConfigureTransferPolicy(CURL *curl, const CurlSetoptOperations &operations)
 	    -> bool;
 
@@ -55,7 +57,7 @@ namespace howdy::native::download_models_internal {
 		DownloadFileFn                         download_file        = nullptr;
 		ModelFileOwnerUidFn                    model_file_owner_uid = nullptr;
 		Sha256FileFn                           sha256_file          = Sha256FileDescriptor;
-		FstatFn                                fstat_file           = ::fstat;
+		InspectFileFn                          inspect_file         = InspectOpenFile;
 		std::span<const OpenCvModelDescriptor> models               = OfficialOpencvModels();
 		file_security_internal::ValidationRoot validation_root{};
 	};

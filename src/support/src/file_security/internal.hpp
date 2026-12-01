@@ -8,6 +8,21 @@
 #include <filesystem>
 #include <string_view>
 
+#include <sys/stat.h>
+#include <sys/types.h>
+
+namespace howdy::native {
+
+	// The type, owner, no group/world write, and (for files) single-link rules every secure path
+	// check applies to one stat.
+	[[nodiscard]] auto CheckSecurePathStat(const struct stat &stat, SecurePathKind kind,
+	                                       const std::filesystem::path &path,
+	                                       std::string_view             label,
+	                                       std::optional<uid_t> owner_uid = DefaultSecureOwnerUid())
+	    -> SecurePathCheckResult;
+
+}  // namespace howdy::native
+
 namespace howdy::native::file_security_internal {
 
 	enum class TreeTargetKind : std::uint8_t {

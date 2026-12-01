@@ -1,10 +1,13 @@
 #include "base/absolute_path.hpp"
+#include "base/user_names.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_file_testing/open_hooks.hpp"
+#include "config_path_test_support.hpp"
 #include "runtime_descriptors/runtime_descriptors.hpp"
 #include "storage_readiness/user_model_location.hpp"
 #include "test_support.hpp"
+#include "validated_test_values.hpp"
 
 #include <array>
 #include <cstdint>
@@ -161,18 +164,19 @@ auto main() -> int {
 			if (reader == kRuntimeDescriptors) {
 				reader_label = "descriptor opener ";
 				const howdy::native::runtime_descriptors::RuntimeDescriptorSources sources{
-				    .config                 = config,
-				    .user_models            = howdy::native::LegacyUserModelLocation({
-				        .models_dir      = root / "models",
+				    .config                 = howdy::test::RequireAbsoluteTestPath(config.native()),
+				    .user_models            = howdy::native::UserModelLocation({
+				        .models_dir =
+				            howdy::test::RequireAbsoluteTestPath((root / "models").native()),
 				        .owner_uid       = geteuid(),
 				        .validation_root = {.path = root},
 				    }),
 				    .config_owner_uid       = geteuid(),
 				    .config_validation_root = {.path = root},
 				};
-				accepted =
-				    howdy::native::runtime_descriptors::OpenRuntimeDescriptors("alice", sources)
-				        .config.Valid();
+				accepted = howdy::native::runtime_descriptors::OpenRuntimeDescriptors(
+				               howdy::native::ModelUserName::Parse("alice"), sources)
+				               .config.has_value();
 			} else if (reader == kVerifiedOpen) {
 				reader_label    = "verified opener ";
 				const auto path = howdy::native::AbsolutePath::Parse(config.native());
@@ -181,7 +185,9 @@ auto main() -> int {
 				                .has_value();
 			} else {
 				reader_label = "runtime loader ";
-				accepted = howdy::native::LoadRuntimeConfig(config, geteuid(), {.path = root}).ok;
+				accepted =
+				    howdy::test::config_input::LoadRuntimeConfig(config, geteuid(), {.path = root})
+				        .ok;
 			}
 			ok &=
 			    Expect(accepted == test_case.accepted,

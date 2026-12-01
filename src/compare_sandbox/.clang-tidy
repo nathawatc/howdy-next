@@ -1,0 +1,4 @@
+InheritParentConfig: true
+CheckOptions:
+  portability-restrict-system-includes.Includes: '*'
+  bugprone-unsafe-functions.CustomFunctions: ''

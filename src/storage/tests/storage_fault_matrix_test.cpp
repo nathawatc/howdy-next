@@ -11,6 +11,7 @@
 #include "support_testing/syscall_faults.hpp"
 #include "test_support.hpp"
 #include "user_model_store/transaction_states.hpp"
+#include "validated_test_values.hpp"
 
 #include <algorithm>
 #include <array>
@@ -158,7 +159,8 @@ namespace {
 		if (row.destination == "appended") {
 			constexpr std::array<std::string_view, 2> labels{"previous", "added in matrix"};
 			const std::span<const std::string_view>   expected(labels);
-			const auto entries = ordinary.ListEntries(kUser, kBackend, kModel);
+			const auto                                entries =
+			    ordinary.ListEntries(howdy::test::RequireModelUser(kUser), kBackend, kModel);
 			return entries.status == UserModelStatus::kOk &&
 			       std::ranges::equal(entries.entries,
 			                          row.operation == "first" ? expected.last(1) : expected, {},
@@ -175,7 +177,6 @@ namespace {
 		using enum UserModelStatus;
 		constexpr auto statuses = std::to_array<std::pair<std::string_view, UserModelStatus>>({
 		    {"ok", kOk},
-		    {"invalid-user", kInvalidUser},
 		    {"parse-error", kParseError},
 		    {"changed", kModelChanged},
 		    {"insecure", kInsecurePath},
@@ -202,7 +203,8 @@ namespace {
 		const auto           location = MakeTestStoreConfig(root, root);
 		const UserModelStore ordinary(location);
 		if (row.operation != "first" &&
-		    !Expect(ordinary.AppendEntry(kUser, Entry("previous")).status == UserModelStatus::kOk,
+		    !Expect(ordinary.AppendEntry(howdy::test::RequireModelUser(kUser), Entry("previous"))
+		                    .status == UserModelStatus::kOk,
 		            "seed model for fault test")) {
 			return false;
 		}
@@ -216,9 +218,13 @@ namespace {
 		if (!hooks) {
 			return Expect(false, row.hook);
 		}
+		auto test_location = location;
+		if (row.operation == "outside-root") {
+			test_location.validation_root.path = root / "unrelated";
+		}
 		const auto test_store =
 		    howdy::native::user_model_store_testing::MakeUserModelStoreWithFaults(
-		        location, std::move(*hooks));
+		        std::move(test_location), std::move(*hooks));
 		std::vector<Fault> injected;
 		if (row.syscall != "none") {
 			auto fault = FaultFor(row);
@@ -236,12 +242,14 @@ namespace {
 			const ScopedTransactionTrace trace(evidence.Sink());
 			const ScopedSyscallFaults    faults(std::move(injected));
 			if (row.operation == "clear" && snapshot) {
-				result = test_store.ClearEntriesIfUnchanged(kUser, *snapshot);
+				result = test_store.ClearEntriesIfUnchanged(howdy::test::RequireModelUser(kUser),
+				                                            *snapshot);
 			} else if (row.operation == "stale") {
-				result = test_store.ClearEntriesIfUnchanged(kUser, {});
+				result =
+				    test_store.ClearEntriesIfUnchanged(howdy::test::RequireModelUser(kUser), {});
 			} else if (row.operation == "append" || row.operation == "first" ||
-			           row.operation == "invalid" || row.operation == "damaged") {
-				result = test_store.AppendEntry(row.operation == "invalid" ? "../alice" : kUser,
+			           row.operation == "outside-root" || row.operation == "damaged") {
+				result = test_store.AppendEntry(howdy::test::RequireModelUser(kUser),
 				                                Entry("added in matrix"));
 			} else {
 				return Expect(false, row.operation);

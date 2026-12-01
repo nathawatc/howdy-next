@@ -1,18 +1,28 @@
 #include "atomic_files/commit_states.hpp"
+#include "base/absolute_path.hpp"
+#include "base/bit_flags.hpp"
 #include "base/state_trace.hpp"
 #include "support/atomic_files.hpp"
+#include "support/capture_device_path.hpp"
+#include "support/child_process.hpp"
+#include "support/environment.hpp"
 #include "support/fd_io.hpp"
 #include "support/file_lock.hpp"
 #include "support/file_security.hpp"
+#include "support/passwd_lookup.hpp"
+#include "support/privilege_drop.hpp"
 #include "support/scoped_fd.hpp"
 #include "support/syscall.hpp"
+#include "support/system_log.hpp"
 #include "support_testing/commit_trace.hpp"
+#include "support_testing/forge_capability.hpp"
 #include "support_testing/syscall_faults.hpp"
 #include "test_support.hpp"
 
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -21,13 +31,16 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include <fcntl.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #include <sys/file.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 
 namespace {
 
@@ -232,6 +245,11 @@ namespace {
 	    {.call = Syscall::kFstat, .fault = "EIO", .expected = "refused"},
 	    {.call = Syscall::kFstat, .fault = "unlinked-descriptor", .expected = "refused"},
 	    {.call = Syscall::kFcntl, .fault = "EIO", .expected = "refused"},
+	    {
+	        .call     = Syscall::kFcntl,
+	        .fault    = "EIO-set-close-on-exec",
+	        .expected = "descriptor-closed",
+	    },
 	    {.call = Syscall::kMkdirat, .fault = "EACCES", .expected = "refused"},
 	    {.call = Syscall::kOpenat, .fault = "ENOENT-race", .expected = "refused"},
 	    {.call = Syscall::kOpenat, .fault = "symlink-swap", .expected = "refused"},
@@ -239,6 +257,18 @@ namespace {
 	    {.call = Syscall::kUnlinkat, .fault = "EIO", .expected = "descriptor-closed"},
 	    {.call = Syscall::kFlock, .fault = "EINTR", .expected = "lock-released"},
 	    {.call = Syscall::kFlock, .fault = "EIO", .expected = "lock-released"},
+	    {.call = Syscall::kSetenv, .fault = "ENOMEM", .expected = "unchanged"},
+	    {.call = Syscall::kUnsetenv, .fault = "EINVAL", .expected = "unchanged"},
+	    {.call = Syscall::kNoNewPrivileges, .fault = "EPERM", .expected = "drop-refused"},
+	    {.call = Syscall::kInitgroups, .fault = "EPERM", .expected = "drop-refused"},
+	    {.call = Syscall::kPipe2, .fault = "EMFILE", .expected = "editor-not-started"},
+	    {.call = Syscall::kFork, .fault = "EAGAIN", .expected = "editor-not-started"},
+	    {.call = Syscall::kPosixSpawn, .fault = "ENOENT", .expected = "spawn-error"},
+	    {.call = Syscall::kWaitpid, .fault = "EINTR", .expected = "reaped"},
+	    {.call = Syscall::kWaitpid, .fault = "ECHILD", .expected = "status-lost"},
+	    {.call = Syscall::kFstatat, .fault = "EIO-capture-device", .expected = "refused"},
+	    {.call = Syscall::kFstatat, .fault = "ENOENT-capture-device", .expected = "absent"},
+	    {.call = Syscall::kSyslog, .fault = "ENOTCONN", .expected = "warning-dropped"},
 	});
 
 	auto RowText(const Row &row) -> std::string {
@@ -474,22 +504,224 @@ namespace {
 		return ok;
 	}
 
+	auto CheckInheritedCloseOnExec(const Fixture &fixture) -> bool {
+		using howdy::native::TakeInheritedFd;
+		const auto simulate_exec = [&fixture] -> howdy::native::ScopedFd {
+			howdy::native::ScopedFd fd(
+			    open(fixture.file.c_str(), O_RDONLY | O_CREAT | O_CLOEXEC, 0600));
+			if (fd.Valid() && fcntl(fd.Get(), F_SETFD, 0) != 0) {
+				fd.Reset();
+			}
+			return fd;
+		};
+		auto       incoming = simulate_exec();
+		const auto valid    = TakeInheritedFd(incoming.Release());
+		bool       ok =
+		    Expect(valid && howdy::native::HasAnyBits(fcntl(valid->Get(), F_GETFD), FD_CLOEXEC),
+			       "inherited file is owned with close-on-exec set");
+		incoming         = simulate_exec();
+		const int failed = incoming.Release();
+		if (!Expect(failed >= 0, "open an inherited file before injecting the flag failure")) {
+			return false;
+		}
+		const ScopedSyscallFaults faults({
+		    {.call = Syscall::kFcntl, .nth = 2, .kind = ErrnoFault{EIO}},
+		});
+		const auto                refused = TakeInheritedFd(failed);
+		ok &= Expect(!refused && faults.Fired() == 1 && fcntl(failed, F_GETFD) == -1 &&
+		                 errno == EBADF,
+		             "close-on-exec failure closes the inherited file");
+		return ok;
+	}
+
+	auto CheckEnvironment() -> bool {
+		namespace env                   = howdy::native::environment;
+		constexpr std::string_view name = "HOWDY_FAULT_MATRIX_ENV";
+		bool           ok = Expect(!env::SetEnv(name, "original"), "sets environment fixture");
+		const auto     original = env::GetEnv(name);
+		constexpr auto names    = std::to_array<std::string_view>({
+		    {},
+		    "bad=key",
+		    std::string_view("bad\0key", 7),
+		});
+		for (const auto invalid : names) {
+			ok &= Expect(!env::GetEnv(invalid) && !env::SecureGetEnv(invalid) &&
+			                 env::SetEnv(invalid, "bad") == std::errc::invalid_argument &&
+			                 env::UnsetEnv(invalid) == std::errc::invalid_argument,
+			             "all environment operations reject malformed keys");
+		}
+		ok &= Expect(env::SetEnv(name, std::string_view("bad\0value", 9)) ==
+		                 std::errc::invalid_argument,
+		             "setting an environment value rejects an embedded NUL");
+		{
+			const ScopedSyscallFaults faults(
+			    {{.call = Syscall::kSetenv, .kind = ErrnoFault{ENOMEM}}});
+			ok &= Expect(env::SetEnv(name, "replacement") == std::errc::not_enough_memory &&
+			                 env::GetEnv(name) == "original" && faults.Fired() == 1,
+			             "failed setting reports the error and preserves the environment");
+		}
+		{
+			const ScopedSyscallFaults faults(
+			    {{.call = Syscall::kUnsetenv, .kind = ErrnoFault{EINVAL}}});
+			ok &= Expect(env::UnsetEnv(name) == std::errc::invalid_argument &&
+			                 env::GetEnv(name) == "original" && faults.Fired() == 1,
+			             "failed removal reports the error and preserves the environment");
+		}
+		const auto installed_empty = !env::SetEnv(name, "");
+		ok &= Expect(installed_empty && env::GetEnv(name) == "" && original == "original",
+		             "environment reads own the value and distinguish empty from absent");
+		const auto removed = !env::UnsetEnv(name);
+		ok &= Expect(removed && !env::GetEnv(name), "successful removal leaves the key absent");
+		return ok;
+	}
+
+	auto CheckChildWait(const howdy::native::PermanentlyDroppedPrivileges &proof,
+	                    const howdy::native::AbsolutePath                 &program) -> bool {
+		using howdy::native::ChildCommand;
+		using howdy::native::ChildStatus;
+		using howdy::native::ForegroundEditorCommand;
+		using howdy::native::RunChildAsUser;
+		using howdy::native::RunForegroundEditor;
+
+		const std::array   arguments{program.Path().string(), std::string("--child-success")};
+		const ChildCommand command{.program = &program, .arguments = arguments};
+		bool               ok = true;
+		{
+			const ScopedSyscallFaults faults(
+			    {{.call = Syscall::kPosixSpawn, .kind = ErrnoFault{ENOENT}}});
+			const auto result = RunChildAsUser(proof, command);
+			ok &= Expect(result.status == ChildStatus::kSpawnFailed && result.code == ENOENT &&
+			                 faults.Fired() == 1 && faults.Calls(Syscall::kWaitpid) == 0,
+			             "spawn failure skips waiting");
+		}
+		for (const int error : {EINTR, ECHILD}) {
+			const ScopedSyscallFaults faults(
+			    {{.call = Syscall::kWaitpid, .kind = ErrnoFault{error}}});
+			const auto result = RunChildAsUser(proof, command);
+			ok &= Expect(faults.Fired() == 1 &&
+			                 result.status ==
+			                     (error == EINTR ? ChildStatus::kExited : ChildStatus::kStatusLost),
+			             "waiting retries EINTR and reports an unavailable exit status");
+			if (error == ECHILD) {
+				int status = 0;
+				ok &= Expect(waitpid(-1, &status, 0) > 0 && WIFEXITED(status),
+				             "test reaps the child whose wait was injected");
+			}
+		}
+		const ForegroundEditorCommand editor{
+		    .preference = program.Path().string(),
+		    .edit_path  = program,
+		};
+		const auto setup_failures = std::to_array<Fault>({
+		    {.call = Syscall::kPipe2, .kind = ErrnoFault{EMFILE}},
+		    {.call = Syscall::kFork, .kind = ErrnoFault{EAGAIN}},
+		});
+		for (const auto &fault : setup_failures) {
+			const ScopedSyscallFaults faults({fault});
+			const auto                result = RunForegroundEditor(editor, std::nullopt);
+			ok &= Expect(result.status == ChildStatus::kSpawnFailed && faults.Fired() == 1 &&
+			                 faults.Calls(Syscall::kWaitpid) == 0,
+			             "editor setup failure skips waiting");
+		}
+		return ok;
+	}
+
+	auto CheckChildProcessFaults(const howdy::native::AbsolutePath &program) -> bool {
+		using howdy::native::ConfirmUnprivilegedProcess;
+		using howdy::native::DropPrivilegesPermanently;
+		using howdy::native::LookupPasswdByName;
+		using howdy::native::support_testing::InvokingUserTestAccess;
+
+		auto account = LookupPasswdByName("nobody");
+		if (!account || account->uid == 0) {
+			return Expect(false, "non-root identity fixture exists");
+		}
+		const auto user = InvokingUserTestAccess::ForgeForTest(std::move(*account));
+		bool       ok   = true;
+		for (const auto call : {Syscall::kNoNewPrivileges, Syscall::kInitgroups}) {
+			const auto                uid = geteuid();
+			const ScopedSyscallFaults faults({{.call = call, .kind = ErrnoFault{EPERM}}});
+			const auto                proof = DropPrivilegesPermanently(user);
+			ok &= Expect(!proof && proof.error().error_number == EPERM && faults.Fired() == 1 &&
+			                 geteuid() == uid,
+			             "refused drop cannot produce a privilege proof");
+		}
+
+		const pid_t child = fork();
+		if (child == 0) {
+			const auto proof =
+			    geteuid() == 0 ? DropPrivilegesPermanently(user) : ConfirmUnprivilegedProcess();
+			std::_Exit(proof && CheckChildWait(*proof, program) ? EXIT_SUCCESS : EXIT_FAILURE);
+		}
+		int status = 0;
+		return Expect(child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) &&
+		                  WEXITSTATUS(status) == 0,
+		              "child process fault fixture passes") &&
+		       ok;
+	}
+
+	auto CheckCaptureDevice() -> bool {
+		using howdy::native::CaptureDeviceError;
+		using howdy::native::ResolveCaptureDevice;
+		bool ok = true;
+		{
+			const ScopedSyscallFaults faults(
+			    {{.call = Syscall::kFstatat, .kind = ErrnoFault{EIO}}});
+			const auto rejected = ResolveCaptureDevice("/dev/video0");
+			ok &= Expect(!rejected && rejected.error() == CaptureDeviceError::kLookupFailed &&
+			                 faults.Fired() == 1,
+			             "camera probe rejects an unexpected lookup error");
+		}
+		{
+			const ScopedSyscallFaults faults(
+			    {{.call = Syscall::kFstatat, .kind = ErrnoFault{ENOENT}}});
+			const auto missing = ResolveCaptureDevice("/dev/video0");
+			ok &= Expect(missing && !missing->Present() && faults.Fired() == 1,
+			             "camera probe distinguishes a device that is absent");
+		}
+		return ok;
+	}
+
+	auto CheckWarningLog() -> bool {
+		const ScopedSyscallFaults faults({
+		    {.call = Syscall::kSyslog, .nth = 1, .kind = ErrnoFault{ENOTCONN}},
+		    {.call = Syscall::kSyslog, .nth = 2, .kind = ErrnoFault{ENOTCONN}},
+		});
+		howdy::native::system_log::WriteAuthWarnings("howdy-fault-matrix", "first\n\nsecond\n");
+		return Expect(faults.Fired() == 2 && faults.Calls(Syscall::kSyslog) == 2,
+		              "logging drops unavailable messages and ignores blank lines");
+	}
+
 }  // namespace
 
 auto main(int argc, char **argv) -> int {
 	if (argc != 2) {
 		return 1;
 	}
+	const auto arguments = std::span(argv, static_cast<std::size_t>(argc));
+	if (std::string_view(arguments.back()) == "--child-success") {
+		return 0;
+	}
+	const auto program = howdy::native::AbsolutePath::Parse(
+	    fs::absolute(arguments.front()).lexically_normal().native());
+	if (!program) {
+		return 1;
+	}
 	const auto root = fs::absolute("howdy-syscall-fault-matrix");
 	fs::remove_all(root);
 	fs::create_directory(root);
 	const Fixture fixture{.root = root, .file = root / "destination"};
-	bool          ok = CheckManifest(std::span(argv, static_cast<std::size_t>(argc)).back());
+	bool          ok = CheckManifest(arguments.back());
 	ok &= CheckAtomicWrites(fixture);
 	ok &= CheckReads(fixture);
 	ok &= CheckTreeAndDescriptor(fixture);
 	ok &= CheckRenameAndCleanup(fixture);
 	ok &= CheckUnlock(fixture);
+	ok &= CheckEnvironment();
+	ok &= CheckChildProcessFaults(*program);
+	ok &= CheckCaptureDevice();
+	ok &= CheckWarningLog();
+	ok &= CheckInheritedCloseOnExec(fixture);
 	fs::remove_all(root);
 	return ok ? 0 : 1;
 }

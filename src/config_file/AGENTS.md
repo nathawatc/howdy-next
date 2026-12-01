@@ -8,5 +8,5 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 - Use `VerifyInheritedConfigFd` to adopt an inherited config descriptor (INV-RUNTIME-FD-001).
   Content checks belong in the [config reader](../config/AGENTS.md), where blank files can be
   diagnosed and opened by the editor for repair.
-- Phase 15 retires the raw-path overload of `OpenSecureConfigForRead` after callers pass
-  `AbsolutePath`.
+- `OpenSecureConfigForRead` takes `AbsolutePath`. Use `ParseConfigFilePath` at entry points that
+  receive raw paths and need config-specific syntax diagnostics.

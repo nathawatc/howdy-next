@@ -1,7 +1,9 @@
 #include "base/best_effort.hpp"
+#include "support/capture_device_path.hpp"
 #include "test_support.hpp"
 #include "vision/capture_exposure.hpp"
 
+#include <expected>
 #include <string>
 #include <vector>
 
@@ -29,7 +31,9 @@ namespace {
 			behavior_.throw_auto = false;
 		}
 
-		auto Open() -> bool {
+		auto Open([[maybe_unused]] const std::expected<howdy::native::VerifiedCaptureDevice,
+		                                               howdy::native::CaptureDeviceError> &device)
+		    -> bool {
 			events_.emplace_back("open");
 			if (!behavior_.open_ok) {
 				return false;
@@ -72,11 +76,12 @@ namespace {
 }  // namespace
 
 auto main() -> int {
+	const auto device = howdy::native::ResolveCaptureDevice("none");
 	using howdy::test::Expect;
 	bool ok = true;
 
 	Capture automatic;
-	ok &= Expect(howdy::native::OpenCaptureWithExposure(automatic, -1),
+	ok &= Expect(howdy::native::OpenCaptureWithExposure(automatic, device, -1),
 	             "automatic exposure opens capture");
 	ok &= Expect(automatic.Read(), "automatic exposure starts real capture");
 	ok &=
@@ -84,8 +89,8 @@ auto main() -> int {
 		       "automatic exposure keeps built-in warm-up without manual writes or extra warm-up");
 
 	Capture manual;
-	ok &=
-	    Expect(howdy::native::OpenCaptureWithExposure(manual, 42), "manual exposure opens capture");
+	ok &= Expect(howdy::native::OpenCaptureWithExposure(manual, device, 42),
+	             "manual exposure opens capture");
 	ok &= Expect(manual.Read(), "manual exposure starts real capture");
 	ok &= Expect(manual.Events() ==
 	                 std::vector<std::string>{
@@ -101,13 +106,13 @@ auto main() -> int {
 	             "manual exposure reapplies after second grab and before real capture");
 
 	Capture failed_open({.open_ok = false});
-	ok &= Expect(!howdy::native::OpenCaptureWithExposure(failed_open, 42),
+	ok &= Expect(!howdy::native::OpenCaptureWithExposure(failed_open, device, 42),
 	             "failed open stops manual exposure");
 	ok &= Expect(failed_open.Events() == std::vector<std::string>{"open"},
 	             "failed open skips property changes and warm-up");
 
 	Capture failed_warm_up({.warm_up_ok = false});
-	ok &= Expect(!howdy::native::OpenCaptureWithExposure(failed_warm_up, 42),
+	ok &= Expect(!howdy::native::OpenCaptureWithExposure(failed_warm_up, device, 42),
 	             "manual exposure warm-up failure reaches caller");
 	ok &= Expect(failed_warm_up.Events() ==
 	                 std::vector<std::string>{
@@ -120,7 +125,7 @@ auto main() -> int {
 	             "warm-up failure aborts before second exposure apply");
 
 	Capture rejected_auto({.throw_auto = true});
-	ok &= Expect(howdy::native::OpenCaptureWithExposure(rejected_auto, 42),
+	ok &= Expect(howdy::native::OpenCaptureWithExposure(rejected_auto, device, 42),
 	             "unsupported auto-exposure property is best effort");
 	ok &= Expect(rejected_auto.Events() ==
 	                 std::vector<std::string>{

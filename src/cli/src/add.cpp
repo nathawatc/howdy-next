@@ -2,19 +2,23 @@
 
 #include "add/enrollment_capture.hpp"
 #include "add/internal.hpp"
+#include "base/user_names.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_defaults/default_runtime_config.hpp"
 #include "config_schema/runtime_config.hpp"
+#include "model_assets/verified_model_asset.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
+#include "support/capture_device_path.hpp"
 #include "vision/capture_exposure.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_encoding.hpp"
 #include "vision/face_model.hpp"
 #include "vision/video_capture.hpp"
+#include "with_model_user.hpp"
 
 #include <chrono>
 #include <iostream>
@@ -59,7 +63,12 @@ namespace {
 			    .error_message = "User model store is not initialized",
 			};
 		}
-		return production_context->store.AppendEntry(user, entry);
+		return howdy::native::WithModelUser(user,
+		                                    [&](const howdy::native::ModelUserName &name)
+		                                        -> howdy::native::UserModelMutationResult {
+			                                    return production_context->store.AppendEntry(name,
+												                                             entry);
+		                                    });
 	}
 
 	auto PreflightEnrollmentDependency(void *context, const std::string &user,
@@ -73,8 +82,22 @@ namespace {
 			};
 		}
 
-		auto const &face_model =
-		    production_context->face_model.emplace(config.face, howdy::native::ResolveModelsDir());
+		const auto models_path = howdy::native::ResolveModelsDir();
+		if (!models_path) {
+			return howdy::native::add_internal::AddPreflightResult{
+			    .status        = howdy::native::add_internal::AddPreflightStatus::kFaceModelError,
+			    .error_message = howdy::native::kFaceModelNotReadyMessage,
+			};
+		}
+		auto assets = howdy::native::LoadVerifiedModelAssets(*models_path, {.owner = 0});
+		if (!assets) {
+			return howdy::native::add_internal::AddPreflightResult{
+			    .status        = howdy::native::add_internal::AddPreflightStatus::kFaceModelError,
+			    .error_message = howdy::native::kFaceModelNotReadyMessage,
+			};
+		}
+		auto const &face_model = production_context->face_model.emplace(
+		    howdy::native::FaceModel::Create(config.face, std::move(*assets)));
 		if (!face_model.Ok()) {
 			return howdy::native::add_internal::AddPreflightResult{
 			    .status        = howdy::native::add_internal::AddPreflightStatus::kFaceModelError,
@@ -82,8 +105,13 @@ namespace {
 			};
 		}
 
-		const auto entries = production_context->store.ListEntries(
-		    user, howdy::native::FaceModel::kBackendName, howdy::native::FaceModel::kSfaceModel);
+		const auto entries = howdy::native::WithModelUser(
+		    user,
+		    [&](const howdy::native::ModelUserName &name) -> howdy::native::UserModelListResult {
+			    return production_context->store.ListEntries(name,
+				                                             howdy::native::FaceModel::kBackendName,
+				                                             howdy::native::FaceModel::kSfaceModel);
+		    });
 		if (IsExistingModelIncompatibleStatus(entries.status)) {
 			return howdy::native::add_internal::AddPreflightResult{
 			    .status =
@@ -126,7 +154,8 @@ namespace {
 		}
 
 		howdy::native::VideoCapture capture(howdy::native::LoadCaptureSettings(config.video));
-		if (!howdy::native::OpenCaptureWithExposure(capture, config.video.exposure)) {
+		const auto device = howdy::native::ResolveCaptureDevice(capture.ConfiguredDevice());
+		if (!howdy::native::OpenCaptureWithExposure(capture, device, config.video.exposure)) {
 			return howdy::native::add_internal::AddEnrollmentResult{
 			    .status = howdy::native::add_internal::AddEnrollmentStatus::kCaptureOpenError,
 			    .error_message = capture.ErrorMessage(),

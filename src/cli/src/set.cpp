@@ -1,12 +1,12 @@
 #include "set.hpp"
 
+#include "base/absolute_path.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/config_utils.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "set/internal.hpp"
 #include "support/file_security/validation_root.hpp"
 
-#include <filesystem>
 #include <iostream>
 
 namespace {
@@ -15,11 +15,12 @@ namespace {
 	constexpr int kSetExitAbort = 1;
 
 	auto SetCliResolveConfigPathDependency([[maybe_unused]] void *context)
-	    -> std::filesystem::path {
+	    -> howdy::native::RuntimePathResult {
 		return howdy::native::ResolveConfigPath();
 	}
 
-	auto SetCliUpdateConfigValueDependency(void *context, const std::filesystem::path &config_path,
+	auto SetCliUpdateConfigValueDependency(void                                   *context,
+	                                       const howdy::native::AbsolutePath      &config_path,
 	                                       const howdy::native::ConfigValueUpdate &update)
 	    -> howdy::native::ConfigWriteResult {
 		return howdy::native::UpdateConfigValue(
@@ -40,9 +41,13 @@ auto howdy::native::set_internal::SetMainWithDependencies(
 		return kSetExitAbort;
 	}
 
-	const auto &config_path = dependencies.resolve_config_path(dependencies.context);
-	const auto  result      = dependencies.update_config_value(
-	    dependencies.context, config_path,
+	const auto config_path = dependencies.resolve_config_path(dependencies.context);
+	if (!config_path) {
+		std::cout << "Invalid config path: " << config_path.error().string() << "\n";
+		return kSetExitAbort;
+	}
+	const auto result = dependencies.update_config_value(
+	    dependencies.context, *config_path,
 	    {.key = invocation.positionals.at(0), .value = invocation.positionals.at(1)});
 	if (result.status != howdy::native::ConfigWriteStatus::kOk) {
 		std::cout << (result.message.empty() ? "Failed to update config option" : result.message)

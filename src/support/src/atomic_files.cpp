@@ -1,12 +1,15 @@
 #include "support/atomic_files.hpp"
 
+#include "base/absolute_path.hpp"
 #include "base/bit_flags.hpp"
+#include "base/path_component.hpp"
 #include "support/eintr.hpp"
 #include "support/fd_io.hpp"
 #include "support/scoped_fd.hpp"
 #include "syscalls/internal.hpp"
 
 #include <cerrno>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -40,12 +43,42 @@ namespace howdy::native {
 
 	}  // namespace
 
+	auto CreateTemporaryStagedFile(const PathComponent &prefix, std::optional<FileOwner> owner)
+	    -> std::optional<StagedFile> {
+		std::error_code error;
+		const auto      temporary = std::filesystem::temp_directory_path(error);
+		const auto      directory = error ? std::nullopt : AbsolutePath::Parse(temporary.native());
+		if (!directory) {
+			return std::nullopt;
+		}
+		const auto pattern = (directory->Path() / (std::string(prefix.View()) + "XXXXXX")).native();
+		std::vector<char> writable(pattern.begin(), pattern.end());
+		writable.push_back('\0');
+		ScopedFd file(syscalls::Mkostemp(writable.data(), O_CLOEXEC));
+		if (!file.Valid()) {
+			return std::nullopt;
+		}
+		StagedFile staged(std::move(file), std::filesystem::path(writable.data()));
+		if (syscalls::Fchmod(staged.Fd().Get(), S_IRUSR | S_IWUSR) != 0 ||
+		    (owner && syscalls::Fchown(staged.Fd().Get(), owner->user, owner->group) != 0)) {
+			return std::nullopt;
+		}
+		return staged;
+	}
+
 	void StagedFile::Cleanup() noexcept {
 		fd_.Reset();
 		if (!path_.empty()) {
 			(void)syscalls::Unlinkat(AtomicPathAt(path_), 0);
 			path_.clear();
 		}
+	}
+
+	auto UnlinkFile(const AbsolutePath &path) -> std::expected<void, int> {
+		if (syscalls::Unlinkat(AtomicPathAt(path.Path()), 0) != 0) {
+			return std::unexpected(errno);
+		}
+		return {};
 	}
 
 	auto ReplacePath(const RenamePaths &paths) -> bool {

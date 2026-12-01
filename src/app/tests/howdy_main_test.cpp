@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -14,6 +15,11 @@
 #include <stdlib.h>
 
 namespace {
+
+	auto ResolvesTo(const howdy::native::RuntimePathResult &result,
+	                const std::filesystem::path            &expected) -> bool {
+		return result && result->Path() == expected;
+	}
 
 	using howdy::test::Expect;
 
@@ -54,10 +60,11 @@ namespace {
 	}
 
 	auto CheckProductionPaths([[maybe_unused]] int argc, [[maybe_unused]] char **argv) -> int {
-		return howdy::native::ResolveConfigPath() == kConfiguredConfigPath &&
-		               howdy::native::ResolveModelsDir() == kConfiguredModelsDir &&
-		               howdy::native::ResolveUserModelsDir() == kConfiguredUserModelsDir &&
-		               howdy::native::ResolveLogPath() == kConfiguredLogPath &&
+		return ResolvesTo(howdy::native::ResolveConfigPath(), kConfiguredConfigPath) &&
+		               ResolvesTo(howdy::native::ResolveModelsDir(), kConfiguredModelsDir) &&
+		               ResolvesTo(howdy::native::ResolveUserModelsDir(),
+		                          kConfiguredUserModelsDir) &&
+		               ResolvesTo(howdy::native::ResolveLogPath(), kConfiguredLogPath) &&
 		               std::getenv("HOWDY_CONFIG") == nullptr &&
 		               std::getenv("HOWDY_MODELS_DIR") == nullptr &&
 		               std::getenv("HOWDY_USER_MODELS_DIR") == nullptr &&
@@ -123,7 +130,7 @@ auto main() -> int {
 
 	ok &= Expect(setenv("HOWDY_USER_MODELS_DIR", "/tmp/howdy-staged-models", 1) == 0,
 	             "set staged models override after production dispatch");
-	ok &= Expect(howdy::native::ResolveUserModelsDir() == "/tmp/howdy-staged-models",
+	ok &= Expect(ResolvesTo(howdy::native::ResolveUserModelsDir(), "/tmp/howdy-staged-models"),
 	             "internal resolver retains staged override support");
 
 	return ok ? 0 : 1;

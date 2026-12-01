@@ -10,8 +10,7 @@
 
 namespace howdy::native::user_model_store_testing {
 
-	auto MakeUserModelStoreWithFaults(LegacyUserModelLocation location, Hooks hooks)
-	    -> UserModelStore {
+	auto MakeUserModelStoreWithFaults(UserModelLocation location, Hooks hooks) -> UserModelStore {
 		user_model_store_internal::StoreHooks overrides{
 		    .before_read_open             = std::move(hooks.before_read_open),
 		    .before_lock                  = std::move(hooks.before_lock),

@@ -8,7 +8,12 @@
 
 #include <cstdint>
 #include <expected>
+#include <filesystem>
+#include <string>
+#include <string_view>
 #include <utility>
+
+#include <sys/types.h>
 
 namespace howdy::native {
 
@@ -27,9 +32,20 @@ namespace howdy::native {
 	};
 
 	struct SecureOpenError {
-		SecureOpenErrorKind kind         = SecureOpenErrorKind::kInvalidTarget;
-		int                 error_number = 0;
+		SecureOpenErrorKind kind          = SecureOpenErrorKind::kInvalidTarget;
+		int                 error_number  = 0;
+		mode_t              rejected_mode = 0;
 	};
+
+	[[nodiscard]] auto DescribeSecureOpenError(const SecureOpenError &error, std::string_view label,
+	                                           const std::filesystem::path &display_path,
+	                                           uid_t                        owner) -> std::string;
+
+	[[nodiscard]] auto OpenReadOnlyNoFollow(const AbsolutePath &path)
+	    -> std::expected<ScopedFd, int>;
+
+	[[nodiscard]] auto OpenReadWriteNoFollow(const AbsolutePath &path)
+	    -> std::expected<ScopedFd, int>;
 
 	class ValidatedDirFd;
 
@@ -76,6 +92,10 @@ namespace howdy::native {
 			return fd_;
 		}
 
+		[[nodiscard]] auto TakeDescriptor() && noexcept -> ScopedFd {
+			return std::move(fd_);
+		}
+
 	private:
 		friend auto AdoptValidatedFile<access>(ScopedFd &&fd, const TrustPolicy &policy)
 		    -> std::expected<ValidatedFileFd<access>, SecureOpenError>;
@@ -99,6 +119,10 @@ namespace howdy::native {
 
 	class ValidatedLock final {
 	public:
+		[[nodiscard]] auto StillNamedAt(const AbsolutePath  &directory,
+		                                const PathComponent &name) const
+		    -> std::expected<bool, int>;
+
 		[[nodiscard]] auto Get() const noexcept -> int {
 			return fd_.Get();
 		}

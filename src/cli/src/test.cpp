@@ -1,17 +1,21 @@
 #include "test.hpp"
 
+#include "base/user_names.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_defaults/default_runtime_config.hpp"
 #include "config_schema/runtime_config.hpp"
-#include "privilege_drop.hpp"
+#include "model_assets/verified_model_asset.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
+#include "support/capture_device_path.hpp"
+#include "support/credentials.hpp"
+#include "support/environment.hpp"
 #include "support/invoking_user.hpp"
 #include "support/invoking_user_env.hpp"
-#include "test/gui_probe.hpp"
+#include "support/privilege_drop.hpp"
 #include "test/internal.hpp"
 #include "test/preview_renderer.hpp"
 #include "test/preview_session.hpp"
@@ -19,10 +23,9 @@
 #include "vision/face_model.hpp"
 #include "vision/preview_engine.hpp"
 #include "vision/video_capture.hpp"
+#include "with_model_user.hpp"
 
 #include <chrono>
-#include <cstddef>
-#include <cstdlib>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -30,12 +33,7 @@
 #include <thread>
 #include <utility>
 
-#include <grp.h>
-#include <unistd.h>
-
 #include <opencv2/core/mat.hpp>
-
-#include <sys/types.h>
 
 namespace {
 
@@ -52,7 +50,7 @@ namespace {
 	};
 
 	auto DropToInvokingGuiUser() -> bool {
-		if (geteuid() != 0) {
+		if (howdy::native::credentials::EffectiveUid() != 0) {
 			return true;
 		}
 
@@ -63,50 +61,11 @@ namespace {
 		}
 
 		const auto &invoking_user = *invoking_identity.user;
-		if (!howdy::native::cli_internal::DropPrivilegesPermanently(
-		        invoking_user, howdy::native::cli_internal::SystemPrivilegeDropOperations())) {
+		if (!howdy::native::DropPrivilegesPermanently(invoking_user)) {
 			return false;
 		}
 		howdy::native::ResetInvokingUserGuiEnvironment(invoking_user);
 		return true;
-	}
-
-	auto GetenvStringView(const char *name) -> std::string_view {
-		const char *value = std::getenv(name);
-		if (value == nullptr) {
-			return {};
-		}
-		return value;
-	}
-
-	auto ProductionGuiProbeOperations() -> test_cli_internal::GuiProbeOperations {
-		return {
-		    .context   = nullptr,
-		    .getgroups = [](void * /*context*/, int size, gid_t *groups) -> int {
-			    return ::getgroups(size, groups);
-		    },
-		    .setgroups = [](void * /*context*/, std::size_t count, const gid_t *groups) -> int {
-			    return ::setgroups(count, groups);
-		    },
-		    .initgroups = [](void * /*context*/, const char *user, gid_t gid) -> int {
-			    return ::initgroups(user, gid);
-		    },
-		    .getegid = [](void * /*context*/) -> gid_t {
-			    return ::getegid();
-		    },
-		    .geteuid = [](void * /*context*/) -> uid_t {
-			    return ::geteuid();
-		    },
-		    .setegid = [](void * /*context*/, gid_t gid) -> int {
-			    return ::setegid(gid);
-		    },
-		    .seteuid = [](void * /*context*/, uid_t uid) -> int {
-			    return ::seteuid(uid);
-		    },
-		    .probe = [](void * /*context*/, const howdy::native::InvokingUser &user) -> void {
-			    howdy::native::PrepareInvokingUserGuiEnvironment(user);
-		    },
-		};
 	}
 
 	// The display check runs before the permanent drop because the camera must still open
@@ -115,7 +74,7 @@ namespace {
 	// user-controlled symlinks, while the retained saved UID 0 lets preflight continue as
 	// root until DropToInvokingGuiUser. Returns an error message on failure.
 	auto PrepareInvokingGuiEnvironment() -> std::optional<std::string> {
-		if (geteuid() != 0) {
+		if (howdy::native::credentials::EffectiveUid() != 0) {
 			return std::nullopt;
 		}
 
@@ -124,15 +83,32 @@ namespace {
 		    !invoking_identity.user.has_value()) {
 			return std::nullopt;
 		}
-		return test_cli_internal::RunGuiProbeAsInvokingUser(*invoking_identity.user,
-		                                                    ProductionGuiProbeOperations());
+		auto identity = howdy::native::AssumeEffectiveIdentity(*invoking_identity.user);
+		if (!identity) {
+			return "Failed to assume invoking credentials for the GUI probe";
+		}
+		try {
+			howdy::native::PrepareInvokingUserGuiEnvironment(*invoking_identity.user);
+		} catch (...) {
+			if (!identity->Restore()) {
+				std::cerr << "Failed to restore credentials after the GUI probe\n";
+			}
+			throw;
+		}
+		if (!identity->Restore()) {
+			std::cerr << "Failed to restore credentials after the GUI probe\n";
+			return "Failed to restore credentials after the GUI probe";
+		}
+		return std::nullopt;
 	}
 
 	auto HasGraphicalDisplayEnvironment() -> bool {
 		return test_cli_internal::HasGraphicalDisplayEnvironment(
-		    GetenvStringView("DISPLAY"),
-		    GetenvStringView(howdy::native::kWaylandDisplayEnvironmentVariable),
-		    GetenvStringView(howdy::native::kXdgRuntimeDirEnvironmentVariable));
+		    howdy::native::environment::GetEnv("DISPLAY").value_or(""),
+		    howdy::native::environment::GetEnv(howdy::native::kWaylandDisplayEnvironmentVariable)
+		        .value_or(""),
+		    howdy::native::environment::GetEnv(howdy::native::kXdgRuntimeDirEnvironmentVariable)
+		        .value_or(""));
 	}
 
 	auto TestCliLoadRuntimeConfigDependency([[maybe_unused]] void *context)
@@ -150,8 +126,20 @@ namespace {
 			};
 		}
 
-		auto const &face_model =
-		    production_context->face_model.emplace(config.face, howdy::native::ResolveModelsDir());
+		const auto models_path = howdy::native::ResolveModelsDir();
+		if (!models_path) {
+			return test_cli_internal::TestPreflightOperationResult{
+			    .error_message = howdy::native::kFaceModelNotReadyMessage,
+			};
+		}
+		auto assets = howdy::native::LoadVerifiedModelAssets(*models_path, {.owner = 0});
+		if (!assets) {
+			return test_cli_internal::TestPreflightOperationResult{
+			    .error_message = howdy::native::kFaceModelNotReadyMessage,
+			};
+		}
+		auto const &face_model = production_context->face_model.emplace(
+		    howdy::native::FaceModel::Create(config.face, std::move(*assets)));
 		if (!face_model.Ok()) {
 			return test_cli_internal::TestPreflightOperationResult{
 			    .error_message = face_model.ErrorMessage(),
@@ -161,8 +149,13 @@ namespace {
 		production_context->loaded_models = howdy::native::UserModelLoadResult{};
 		if (!user.empty()) {
 			production_context->loaded_models =
-			    production_context->store.LoadModels(user, howdy::native::FaceModel::kBackendName,
+			    howdy::native::WithModelUser(user,
+				                             [&](const howdy::native::ModelUserName &name)
+				                                 -> howdy::native::UserModelLoadResult {
+				                                 return production_context->store.LoadModels(
+				                                     name, howdy::native::FaceModel::kBackendName,
 				                                     howdy::native::FaceModel::kSfaceModel);
+			                                 });
 			const auto warning =
 			    test_cli_internal::UserModelLoadWarning(production_context->loaded_models.status);
 			if (!warning.empty()) {
@@ -193,7 +186,7 @@ namespace {
 		auto settings        = howdy::native::LoadCaptureSettings(config.video);
 		settings.device_path = device_path;
 		auto &capture        = production_context->capture.emplace(settings);
-		if (!capture.Open()) {
+		if (!capture.Open(howdy::native::ResolveCaptureDevice(capture.ConfiguredDevice()))) {
 			return test_cli_internal::TestPreflightOperationResult{
 			    .error_message = capture.ErrorMessage(),
 			};

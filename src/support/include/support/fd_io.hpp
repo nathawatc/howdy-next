@@ -1,6 +1,9 @@
 #pragma once
 
+#include "support/scoped_fd.hpp"
+
 #include <cstddef>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string>
@@ -31,6 +34,8 @@ namespace howdy::native {
 	[[nodiscard]] auto WriteAllToFd(int fd, std::string_view content) -> bool;
 	// fsync, retried on EINTR.
 	[[nodiscard]] auto SyncFd(int fd) -> bool;
+	[[nodiscard]] auto ReadAt(const ScopedFd &file, std::span<std::byte> buffer, off_t offset)
+	    -> std::expected<std::size_t, int>;
 	[[nodiscard]] auto ReadFdToStringBounded(BoundedReadRequest request) -> BoundedReadResult;
 
 }  // namespace howdy::native

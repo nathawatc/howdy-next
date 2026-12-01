@@ -1,3 +1,4 @@
+#include "base/user_names.hpp"
 #include "internal.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_label.hpp"
@@ -89,7 +90,7 @@ namespace howdy::native::user_model_store_internal {
 
 	}  // namespace
 
-	auto AppendEntry(const UserModelStoreConfig &config, const std::string &user,
+	auto AppendEntry(const UserModelStoreConfig &config, const ModelUserName &user,
 	                 const NewUserModelEntry &new_entry) -> UserModelMutationResult {
 		return Mutate(
 		    config, user, {.existence = MutationExistence::kAllowMissing, .load_document = true},
@@ -121,7 +122,7 @@ namespace howdy::native::user_model_store_internal {
 		    });
 	}
 
-	auto RemoveEntryIfMatches(const UserModelStoreConfig &config, const std::string &user,
+	auto RemoveEntryIfMatches(const UserModelStoreConfig &config, const ModelUserName &user,
 	                          const UserModelEntryExpectation &expected)
 	    -> UserModelMutationResult {
 		return Mutate(
@@ -160,7 +161,7 @@ namespace howdy::native::user_model_store_internal {
 		    });
 	}
 
-	auto ClearEntriesIfUnchanged(const UserModelStoreConfig &config, const std::string &user,
+	auto ClearEntriesIfUnchanged(const UserModelStoreConfig &config, const ModelUserName &user,
 	                             const UserModelFileSnapshot &expected_snapshot)
 	    -> UserModelMutationResult {
 		return Mutate(config, user,

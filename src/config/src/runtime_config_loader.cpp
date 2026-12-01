@@ -1,9 +1,10 @@
 #include "config/runtime_config_loader.hpp"
 
-#include "base/error_message.hpp"
+#include "base/absolute_path.hpp"
 #include "base/face_metric.hpp"
 #include "config/config_utils.hpp"
 #include "config_file/secure_config_open.hpp"
+#include "config_file/verified_config_fd.hpp"
 #include "config_reader/internal.hpp"
 #include "config_schema/config_schema.hpp"
 #include "config_schema/runtime_config.hpp"
@@ -113,79 +114,69 @@ namespace howdy::native {
 
 		// Reads, parses, validates and populates from a descriptor whose security checks have
 		// already passed; `config_path` only names the source in results and messages.
-		auto LoadCheckedRuntimeConfig(int fd, const std::filesystem::path &config_path)
+		auto LoadCheckedRuntimeConfig(const ScopedFd &fd, const std::filesystem::path &display_path)
 		    -> RuntimeConfigLoadResult {
 			const auto content = ReadConfigFromFd(fd);
 			if (!content.has_value()) {
 				return FailureResult<RuntimeConfigLoadStatus::kParseError>(
-				    config_path, "Failed to parse config: " + config_path.string() + " (error -1)");
+				    display_path,
+				    "Failed to parse config: " + display_path.string() + " (error -1)");
 			}
 
 			const ConfigReader reader(*content);
 			if (reader.Damage() != ConfigDamage::kNone) {
 				return FailureResult<RuntimeConfigLoadStatus::kParseError>(
-				    config_path,
+				    display_path,
 				    std::format("{} {}: {}; repair it with \"howdy config\"", kConfigFileLabel,
-					            ConfigDamageDescription(reader.Damage()), config_path.string()));
+					            ConfigDamageDescription(reader.Damage()), display_path.string()));
 			}
 			if (!reader.Ok()) {
 				return FailureResult<RuntimeConfigLoadStatus::kParseError>(
-				    config_path, "Failed to parse config: " + config_path.string() + " (error " +
-				                     std::to_string(reader.ParseError()) + ")");
+				    display_path, "Failed to parse config: " + display_path.string() + " (error " +
+				                      std::to_string(reader.ParseError()) + ")");
 			}
 
 			if (const auto validation = ValidateRuntimeConfig(reader)) {
 				return FailureResult<RuntimeConfigLoadStatus::kInvalidRuntimeValue>(
-				    config_path,
-				    "Invalid runtime config in " + config_path.string() + ": " + *validation);
+				    display_path,
+				    "Invalid runtime config in " + display_path.string() + ": " + *validation);
 			}
 
 			auto populated = PopulateRuntimeConfig(reader);
 			if (!populated.has_value()) {
 				return FailureResult<RuntimeConfigLoadStatus::kInvalidRuntimeValue>(
-				    config_path,
-				    "Invalid runtime config in " + config_path.string() + ": unknown face metric");
+				    display_path,
+				    "Invalid runtime config in " + display_path.string() + ": unknown face metric");
 			}
-			return SuccessResult(config_path, std::move(*populated));
+			return SuccessResult(display_path, std::move(*populated));
 		}
 
 	}  // namespace
 
-	auto LoadRuntimeConfig(const std::filesystem::path                  &config_path,
-	                       const std::optional<uid_t>                    owner_uid,
+	auto LoadRuntimeConfig(const AbsolutePath &config_path, const std::optional<uid_t> owner_uid,
 	                       const file_security_internal::ValidationRoot &validation_root)
 	    -> RuntimeConfigLoadResult {
 		const auto opened = OpenSecureConfigForRead(config_path, owner_uid, validation_root);
-		if (!opened.fd.Valid()) {
+		if (!opened) {
+			const auto &failure = opened.error().diagnostic;
 			return FailureResult<RuntimeConfigLoadStatus::kPathError>(
-			    config_path,
-			    "Failed to inspect Config file: " + config_path.string() + " (" +
-			        howdy::native::SystemErrorMessage(opened.open_error) + ")" +
-			        ConfigAccessErrorHint(opened.open_error),
-			    opened.open_error);
+			    config_path.Path(), failure.error_message, failure.error_code);
 		}
-		if (!opened.security.ok) {
-			return FailureResult<RuntimeConfigLoadStatus::kPathError>(
-			    config_path, opened.security.error_message, opened.security.error_code);
-		}
-		return LoadCheckedRuntimeConfig(opened.fd.Get(), config_path);
+		return LoadCheckedRuntimeConfig(opened->Descriptor(), config_path.Path());
 	}
 
-	auto LoadRuntimeConfigFromFd(int config_fd, const std::filesystem::path &display_path,
-	                             uid_t owner_uid) -> RuntimeConfigLoadResult {
-		// The descriptor was opened elsewhere, so there are no directories to walk: the opener
-		// checked them, and an open descriptor keeps naming the inode it was opened on.
-		const auto read_only = CheckReadOnlyFd(config_fd, display_path, kConfigFileLabel);
-		if (!read_only.ok) {
-			return FailureResult<RuntimeConfigLoadStatus::kPathError>(
-			    display_path, read_only.error_message, read_only.error_code);
-		}
-		const auto security =
-		    CheckSecureRootOwnedFd(config_fd, display_path, kConfigFileLabel, owner_uid);
+	auto LoadRuntimeConfigFromFd(const VerifiedConfigFd      &config,
+	                             const std::filesystem::path &display_path)
+	    -> RuntimeConfigLoadResult {
+		const auto &descriptor = config.Descriptor();
+		// An atomic replacement can remove the descriptor's last link between adoption and use.
+		const auto security = CheckSecureRootOwnedFd(descriptor.Get(), display_path,
+		                                             kConfigFileLabel, config.Owner());
 		if (!security.ok) {
 			return FailureResult<RuntimeConfigLoadStatus::kPathError>(
 			    display_path, security.error_message, security.error_code);
 		}
-		return LoadCheckedRuntimeConfig(config_fd, display_path);
+		return LoadCheckedRuntimeConfig(descriptor, display_path);
 	}
+
 }  // namespace howdy::native

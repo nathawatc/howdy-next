@@ -8,21 +8,26 @@
 #include "compare_privileges/privileges.hpp"
 #include "compare_sandbox/sandbox.hpp"
 #include "config/runtime_config_loader.hpp"
+#include "config_file/verified_config_fd.hpp"
 #include "config_schema/runtime_config.hpp"
 #include "engine.hpp"
 #include "entrypoint/dependencies.hpp"
 #include "entrypoint/hardening_states.hpp"
 #include "entrypoint/internal.hpp"
 #include "logic.hpp"
+#include "model_assets/verified_model_asset.hpp"
 #include "processing.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_exit.hpp"
+#include "protocol/compare_verdict.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "storage/user_models.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
+#include "storage_readiness/verified_model_fd.hpp"
 #include "support/cpu_topology.hpp"
 #include "support/scoped_fd.hpp"
+#include "support/secure_open.hpp"
 #include "vision/darkness_report.hpp"
 #include "vision/face_inference.hpp"
 #include "vision/face_model.hpp"
@@ -35,6 +40,7 @@
 #include <cstdio>
 #include <exception>
 #include <expected>
+#include <filesystem>
 #include <functional>
 #include <iostream>
 #include <optional>
@@ -69,8 +75,18 @@ namespace {
 		if (context.dependencies != nullptr) {
 			return howdy::native::FaceInferenceComplete(context.dependencies->inference);
 		}
-		auto const &model = context.face_model.emplace(context.face_config.get(),
-		                                               howdy::native::ResolveModelsDir());
+		const auto models_path = howdy::native::ResolveModelsDir();
+		if (!models_path) {
+			std::cerr << howdy::native::kFaceModelNotReadyMessage << "\n";
+			return false;
+		}
+		auto assets = howdy::native::LoadVerifiedModelAssets(*models_path, {.owner = 0});
+		if (!assets) {
+			std::cerr << howdy::native::kFaceModelNotReadyMessage << "\n";
+			return false;
+		}
+		auto const &model = context.face_model.emplace(
+		    howdy::native::FaceModel::Create(context.face_config.get(), std::move(*assets)));
 		if (!model.Ok()) {
 			std::cerr << model.ErrorMessage() << "\n";
 			return false;
@@ -309,13 +325,20 @@ namespace {
 	auto LoadCompareConfig([[maybe_unused]] const howdy::native::TracingDisabledProof &tracing,
 	                       entrypoint_private::RuntimeDescriptors                     &descriptors,
 	                       const uid_t owner_uid) -> howdy::native::RuntimeConfigLoadResult {
-		auto result = howdy::native::LoadRuntimeConfigFromFd(
-		    descriptors.config.Get(),
-		    std::string("config descriptor ") +
-		        howdy::native::compare_descriptors::kConfigEnvironmentValue,
-		    owner_uid);
-		descriptors.config.Reset();
-		return result;
+		const auto display =
+		    std::filesystem::path(std::string("config descriptor ") +
+			                      howdy::native::compare_descriptors::kConfigEnvironmentValue);
+		const auto config =
+		    howdy::native::VerifyInheritedConfigFd(std::move(descriptors.config), owner_uid);
+		if (!config) {
+			return {
+			    .path          = display,
+			    .error_message = howdy::native::DescribeSecureOpenError(
+			        config.error(), "Config file", display, owner_uid),
+			    .error_code = config.error().error_number,
+			};
+		}
+		return howdy::native::LoadRuntimeConfigFromFd(*config, display);
 	}
 
 	// Loads the user's models from their descriptor and closes it.
@@ -323,14 +346,21 @@ namespace {
 	                       [[maybe_unused]] const howdy::native::SandboxLimitsProof   &limits,
 	                       entrypoint_private::RuntimeDescriptors                     &descriptors,
 	                       const uid_t owner_uid) -> howdy::native::UserModelLoadResult {
-		auto result = howdy::native::LoadUserModelsFromFd(
-		    descriptors.model.Get(),
-		    std::string("user model descriptor ") +
-		        howdy::native::compare_descriptors::kModelEnvironmentValue,
-		    howdy::native::FaceModel::kBackendName, howdy::native::FaceModel::kSfaceModel,
-		    owner_uid);
-		descriptors.model.Reset();
-		return result;
+		const auto display =
+		    std::filesystem::path(std::string("user model descriptor ") +
+			                      howdy::native::compare_descriptors::kModelEnvironmentValue);
+		const auto model =
+		    howdy::native::VerifyInheritedModelFd(std::move(descriptors.model), owner_uid);
+		if (!model) {
+			return {
+			    .status        = howdy::native::UserModelStatus::kInsecurePath,
+			    .error_message = howdy::native::DescribeSecureOpenError(
+			        model.error(), "User model file", display, owner_uid),
+			};
+		}
+		return howdy::native::LoadUserModelsFromFd(*model, display,
+		                                           howdy::native::FaceModel::kBackendName,
+		                                           howdy::native::FaceModel::kSfaceModel);
 	}
 
 	// Returns an early exit code for --help or parse errors, or nullopt to continue the scan.
@@ -513,9 +543,9 @@ namespace {
 	auto RunCompareEntrypointImpl(int argc, char **argv, const uid_t trusted_owner_uid,
 	                              const howdy::native::CompareEntrypointDependencies *dependencies)
 	    -> int {
-		const entrypoint_private::VerdictSocket socket = entrypoint_private::FindVerdictSocket();
-		entrypoint_private::RuntimeDescriptors  descriptors =
-		    entrypoint_private::TakeRuntimeDescriptors(socket.announced);
+		const auto socket = howdy::native::compare_verdict::FindVerdictSocket();
+		entrypoint_private::RuntimeDescriptors descriptors =
+		    entrypoint_private::TakeRuntimeDescriptors(socket.IsAnnounced());
 		const int exit_code =
 		    RunCompareEntrypointBody(argc, argv, trusted_owner_uid, dependencies, descriptors);
 		// A body that returned early leaves them open; close them before the verdict.
@@ -526,7 +556,7 @@ namespace {
 		std::cout.flush();
 		std::cerr.flush();
 		(void)std::fflush(nullptr);
-		return entrypoint_private::ReportVerdict(socket, exit_code);
+		return socket.Report(exit_code);
 	}
 
 }  // namespace

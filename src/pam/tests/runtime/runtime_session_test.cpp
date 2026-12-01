@@ -1,4 +1,5 @@
 #include "config/runtime_config_loader.hpp"
+#include "config_file/verified_config_fd.hpp"
 #include "config_schema/runtime_config.hpp"
 #include "pam_test/runtime/runtime_session_test_groups.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
@@ -87,13 +88,14 @@ namespace {
 		return Fill(fake, descriptors);
 	}
 
-	auto LoadConfig(void *context, int config_fd, const std::filesystem::path &display_path,
-	                uid_t owner_uid) -> howdy::native::RuntimeConfigLoadResult {
+	auto LoadConfig(void *context, const howdy::native::VerifiedConfigFd &config,
+	                const std::filesystem::path &display_path)
+	    -> howdy::native::RuntimeConfigLoadResult {
 		auto &fake = *static_cast<FakeContext *>(context);
 		++fake.load_calls;
-		fake.loaded_fd      = config_fd;
+		fake.loaded_fd      = config.Descriptor().Get();
 		fake.loaded_display = display_path;
-		fake.loaded_owner   = owner_uid;
+		fake.loaded_owner   = config.Owner().value_or(0);
 		if (!fake.config_loads) {
 			return {
 			    .ok            = false,

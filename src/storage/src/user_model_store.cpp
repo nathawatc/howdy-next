@@ -1,5 +1,7 @@
 #include "storage/user_model_store.hpp"
 
+#include "base/absolute_path.hpp"
+#include "base/user_names.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "storage_readiness/user_model_descriptor.hpp"
 #include "storage_readiness/user_model_descriptor/file_checks.hpp"
@@ -8,7 +10,9 @@
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
 #include "support/fd_io.hpp"
+#include "support/file_metadata.hpp"
 #include "support/scoped_fd.hpp"
+#include "support/secure_open.hpp"
 #include "user_model_codec/internal.hpp"
 #include "user_model_store/internal.hpp"
 
@@ -16,10 +20,9 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
-
-#include <fcntl.h>
 
 #include <sys/types.h>
 
@@ -47,13 +50,12 @@ namespace howdy::native {
 			};
 		}
 
-		auto LoadDocumentFromPath(const std::filesystem::path &path,
+		auto LoadDocumentFromPath(const AbsolutePath          &path,
 		                          const UserModelExpectations &expectations, uid_t owner_uid)
 		    -> user_model_codec::Document {
-			ScopedFd const input(
-			    open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
-			if (input.Get() < 0) {
-				const int error_number = errno;
+			const auto input = OpenReadOnlyNoFollow(path);
+			if (!input) {
+				const int error_number = input.error();
 				if (error_number == ENOENT) {
 					return user_model_codec::Document(
 					    UserModelListResult{.status = UserModelStatus::kNoModel});
@@ -62,31 +64,35 @@ namespace howdy::native {
 					return user_model_codec::Document{
 					    StoreListFailure(UserModelStatus::kInsecurePath,
 						                 user_model_store_internal::NotRegularFileMessage(
-					                         kUserModelFileLabel, path)),
+					                         kUserModelFileLabel, path.Path())),
 					};
 				}
 				return user_model_codec::Document{
-				    StoreListFailure(
-				        UserModelStatus::kParseError,
-				        user_model_store_internal::WithErrno(
-				            "Failed to open user model file: " + path.string(), error_number)),
+				    StoreListFailure(UserModelStatus::kParseError,
+					                 user_model_store_internal::WithErrno(
+				                         "Failed to open user model file: " + path.Path().string(),
+				                         error_number)),
 				};
 			}
-			return user_model_store_internal::LoadDocumentFromFd(input.Get(), path, expectations,
+			return user_model_store_internal::LoadDocumentFromFd(*input, path.Path(), expectations,
 			                                                     owner_uid);
 		}
 
-		auto LoadDocument(const UserModelStoreConfig &config, const std::string &user,
+		auto LoadDocument(const UserModelStoreConfig &config, const ModelUserName &user,
 		                  const UserModelExpectations &expectations) -> user_model_codec::Document {
 			const auto path_result = user_model_store_internal::CheckReadiness(config, user);
 			if (path_result.status != UserModelStatus::kOk) {
 				return user_model_codec::Document(
 				    StoreListFailure(path_result.status, path_result.error_message));
 			}
-			if (config.hooks.before_read_open) {
-				config.hooks.before_read_open(path_result.path);
+			if (!path_result.path) {
+				return user_model_codec::Document(
+				    StoreListFailure(UserModelStatus::kInsecurePath, "Invalid model path"));
 			}
-			return LoadDocumentFromPath(path_result.path, expectations, config.owner_uid);
+			if (config.hooks.before_read_open) {
+				config.hooks.before_read_open(path_result.path->Path());
+			}
+			return LoadDocumentFromPath(*path_result.path, expectations, config.owner_uid);
 		}
 
 		auto RemapLoadStatus(UserModelStatus status) -> UserModelStatus {
@@ -103,28 +109,27 @@ namespace howdy::native {
 
 	namespace user_model_store_internal {
 
-		auto LoadDocumentFromFd(int fd, const std::filesystem::path &path,
+		auto LoadDocumentFromFd(const ScopedFd &file, const std::filesystem::path &path,
 		                        const UserModelExpectations &expectations, uid_t owner_uid)
 		    -> user_model_codec::Document {
 			const auto validated =
-			    ValidateOpenedModelFd(fd, path, owner_uid, EmptyModelPolicy::kReject);
-			if (validated.status != UserModelStatus::kOk) {
+			    ValidateOpenedModelFd(file, path, owner_uid, EmptyModelPolicy::kReject);
+			if (!validated) {
 				return user_model_codec::Document{
-				    StoreListFailure(validated.status, validated.error_message),
+				    StoreListFailure(validated.error().status, validated.error().error_message),
 				};
 			}
-			const auto &opened_file = validated.file_stat;
-			if (opened_file.st_size < 0 ||
-			    std::cmp_greater(opened_file.st_size, user_model_limits::kMaxUserModelFileBytes)) {
+			if (validated->Size() < 0 ||
+			    std::cmp_greater(validated->Size(), user_model_limits::kMaxUserModelFileBytes)) {
 				return user_model_codec::Document(
 				    StoreListFailure(UserModelStatus::kOversized,
 					                 std::string(kUserModelFileTooLargeMessage) + path.string()));
 			}
 			// Read positionally from the start: the offset of an inherited descriptor is shared.
 			const auto content = ReadFdToStringBounded({
-			    .fd            = fd,
+			    .fd            = file.Get(),
 			    .max_bytes     = user_model_limits::kMaxUserModelFileBytes + 1,
-			    .reserve_bytes = static_cast<std::size_t>(opened_file.st_size),
+			    .reserve_bytes = static_cast<std::size_t>(validated->Size()),
 			    .offset        = off_t{0},
 			});
 			if (content.read_error) {
@@ -176,32 +181,34 @@ namespace howdy::native {
 	}  // namespace user_model_store_internal
 
 	UserModelStore::UserModelStore(UserModelLocation location)
-	    : UserModelStore(LegacyUserModelLocation{
-	          .models_dir      = location.models_dir.Path(),
-	          .owner_uid       = location.owner_uid,
-	          .validation_root = std::move(location.validation_root),
-	      }) {}
-
-	UserModelStore::UserModelStore(LegacyUserModelLocation location)
 	    : config_(std::make_shared<const UserModelStoreConfig>(
 	          UserModelStoreConfig{std::move(location), {}})) {}
 
 	UserModelStore::UserModelStore(std::shared_ptr<const UserModelStoreConfig> config)
 	    : config_(std::move(config)) {}
 
-	auto UserModelStore::OpenRuntimeDescriptor(const std::string &user) const
+	auto UserModelStore::OpenRuntimeDescriptor(const ModelUserName &user) const
 	    -> UserModelDescriptorResult {
-		return OpenUserModelDescriptor(*config_, user);
+		auto model = OpenUserModelDescriptor(*config_, user);
+		if (!model) {
+			return {
+			    .status        = model.error().status,
+			    .error_message = std::move(model.error().error_message),
+			};
+		}
+		return {.status = UserModelDescriptorStatus::kReady, .fd = std::move(*model)};
 	}
 
 	auto UserModelStore::Production() -> UserModelStore {
-		return UserModelStore({
-		    .models_dir = ResolveUserModelsDir(),
-		    .owner_uid  = 0,
-		});
+		auto models_dir = ResolveUserModelsDir();
+		if (!models_dir) {
+			throw std::invalid_argument(
+			    "User-model directory must be an absolute path without dot components");
+		}
+		return UserModelStore({.models_dir = std::move(*models_dir), .owner_uid = 0});
 	}
 
-	auto UserModelStore::ListEntries(const std::string &user, const std::string &expected_backend,
+	auto UserModelStore::ListEntries(const ModelUserName &user, const std::string &expected_backend,
 	                                 const std::string &expected_model) const
 	    -> UserModelListResult {
 		const auto  document = LoadDocument(*config_, user,
@@ -218,43 +225,48 @@ namespace howdy::native {
 		return entries;
 	}
 
-	auto UserModelStore::InspectFile(const std::string &user) const -> UserModelInspectResult {
+	auto UserModelStore::InspectFile(const ModelUserName &user) const -> UserModelInspectResult {
 		const auto path_result = user_model_store_internal::CheckReadiness(*config_, user);
 		if (path_result.status != UserModelStatus::kOk) {
 			return InspectFailure(path_result.status, path_result.error_message);
 		}
-		if (config_->hooks.before_read_open) {
-			config_->hooks.before_read_open(path_result.path);
+		if (!path_result.path) {
+			return InspectFailure(UserModelStatus::kInsecurePath, "Invalid model path");
 		}
-		ScopedFd const input(
-		    open(path_result.path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
-		if (!input.Valid()) {
-			const int error_number = errno;
+		const auto &target       = *path_result.path;
+		const auto &display_path = target.Path();
+		if (config_->hooks.before_read_open) {
+			config_->hooks.before_read_open(display_path);
+		}
+		const auto input = OpenReadOnlyNoFollow(target);
+		if (!input) {
+			const int error_number = input.error();
 			if (error_number == ENOENT) {
 				return InspectFailure(UserModelStatus::kNoModel, {});
 			}
 			if (user_model_store_internal::OpenErrorMeansNotRegularFile(error_number)) {
 				return InspectFailure(UserModelStatus::kInsecurePath,
 				                      user_model_store_internal::NotRegularFileMessage(
-				                          kUserModelFileLabel, path_result.path));
+				                          kUserModelFileLabel, display_path));
 			}
 			return InspectFailure(UserModelStatus::kParseError,
 			                      user_model_store_internal::UserModelInspectionFailedMessage(
-			                          path_result.path, error_number));
+			                          display_path, error_number));
 		}
 		auto validated = user_model_store_internal::ValidateOpenedModelFd(
-		    input.Get(), path_result.path, config_->owner_uid,
+		    *input, display_path, config_->owner_uid,
 		    user_model_store_internal::EmptyModelPolicy::kAccept);
-		if (validated.status != UserModelStatus::kOk) {
-			return InspectFailure(validated.status, std::move(validated.error_message));
+		if (!validated) {
+			return InspectFailure(validated.error().status,
+			                      std::move(validated.error().error_message));
 		}
 		return UserModelInspectResult{
 		    .status   = UserModelStatus::kOk,
-		    .snapshot = user_model_store_internal::SnapshotFromStat(validated.file_stat),
+		    .snapshot = user_model_store_internal::SnapshotFromMetadata(*validated),
 		};
 	}
 
-	auto UserModelStore::LoadModels(const std::string &user, const std::string &expected_backend,
+	auto UserModelStore::LoadModels(const ModelUserName &user, const std::string &expected_backend,
 	                                const std::string &expected_model) const
 	    -> UserModelLoadResult {
 		auto document = LoadDocument(
@@ -263,20 +275,20 @@ namespace howdy::native {
 		return user_model_store_internal::FlattenLoadedModels(document);
 	}
 
-	auto UserModelStore::AppendEntry(const std::string       &user,
+	auto UserModelStore::AppendEntry(const ModelUserName     &user,
 	                                 const NewUserModelEntry &new_entry) const
 	    -> UserModelMutationResult {
 		return user_model_store_internal::AppendEntry(*config_, user, new_entry);
 	}
 
-	auto UserModelStore::RemoveEntryIfMatches(const std::string               &user,
+	auto UserModelStore::RemoveEntryIfMatches(const ModelUserName             &user,
 	                                          const UserModelEntryExpectation &expected) const
 	    -> UserModelMutationResult {
 		return user_model_store_internal::RemoveEntryIfMatches(*config_, user, expected);
 	}
 
 	auto
-	UserModelStore::ClearEntriesIfUnchanged(const std::string           &user,
+	UserModelStore::ClearEntriesIfUnchanged(const ModelUserName         &user,
 	                                        const UserModelFileSnapshot &expected_snapshot) const
 	    -> UserModelMutationResult {
 		return user_model_store_internal::ClearEntriesIfUnchanged(*config_, user,

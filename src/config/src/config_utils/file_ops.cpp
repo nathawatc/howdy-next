@@ -1,5 +1,7 @@
+#include "base/absolute_path.hpp"
 #include "base/bit_flags.hpp"
 #include "base/error_message.hpp"
+#include "base/path_component.hpp"
 #include "base/state_trace.hpp"
 #include "config/config_utils.hpp"
 #include "config_file/secure_config_open.hpp"
@@ -9,14 +11,12 @@
 #include "config_validation/internal.hpp"
 #include "internal.hpp"
 #include "support/atomic_files.hpp"
-#include "support/eintr.hpp"
 #include "support/fd_io.hpp"
 #include "support/file_lock.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"
-#include "support/scoped_fd.hpp"
+#include "support/secure_open.hpp"
 
-#include <cerrno>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -25,10 +25,7 @@
 #include <string_view>
 #include <utility>
 
-#include <fcntl.h>
-
-#include <sys/file.h>
-#include <sys/stat.h>
+#include <sys/types.h>
 
 namespace howdy::native::config_utils_internal {
 
@@ -45,74 +42,59 @@ namespace howdy::native::config_utils_internal {
 		return sink;
 	}
 
-	auto AcquireConfigLock(const std::filesystem::path &config_path)
-	    -> std::expected<ScopedFileLock, std::string> {
-		// Carry the specific rejection so an admin can tell a lock file with the wrong
-		// owner/mode apart from an I/O failure; both still fail closed.
+	auto AcquireConfigLock(const AbsolutePath                           &config_path,
+	                       const file_security_internal::ValidationRoot &validation_root)
+	    -> std::expected<ValidatedLock, std::string> {
 		const auto fail = [](std::string_view reason) -> std::unexpected<std::string> {
 			return std::unexpected(std::string(kConfigFileLockFailureMessage) + ": " +
 			                       std::string(reason));
 		};
-		const auto lock_path = LockFilePath(config_path);
-		ScopedFd   fd(
-		    open(lock_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR));
-		if (!fd.Valid()) {
-			return fail(SystemErrorMessageWithNumber(errno));
+		const auto lock_path = LockFilePath(config_path.Path());
+		const auto parent    = AbsolutePath::Parse(lock_path.parent_path().native());
+		const auto leaf      = PathComponent::Parse(lock_path.filename().native());
+		if (!parent || !leaf) {
+			return fail("invalid config lock path");
 		}
-		struct stat lock_stat{};
-		if (fstat(fd.Get(), &lock_stat) != 0) {
-			return fail(SystemErrorMessageWithNumber(errno));
+		const auto owner     = DefaultSecureOwnerUid();
+		const auto directory = OpenValidatedDirectory(*parent, {.owner = owner}, validation_root);
+		if (!directory) {
+			return fail(DescribeSecureOpenError(directory.error(), "Config lock directory",
+			                                    parent->Path(), owner.value_or(0)));
 		}
-		if (lock_stat.st_nlink == 0) {
+		constexpr mode_t owner_only_forbidden = 0077;
+		auto lock = AcquireValidatedLock(*directory, *leaf,
+		                                 {.owner = owner, .forbidden_mode = owner_only_forbidden});
+		if (lock) {
+			return std::move(*lock);
+		}
+		const auto error = lock.error();
+		using enum SecureOpenErrorKind;
+		if (error.kind == kUnlinked || error.kind == kPathReplaced) {
 			return fail(kLockReplacedMessage);
 		}
-		// Checked before CheckSecurePathStat, whose write-bit rejection lacks the mode and remedy.
-		// Read access alone is enough to open the lock and hold flock(LOCK_EX), letting an
-		// unprivileged user block every config write, so read bits are rejected too rather
-		// than silently repaired. chmod would not revoke a descriptor opened earlier, so the
-		// hint is to remove the file and let O_CREAT make a fresh 0600 inode.
-		if (S_ISREG(lock_stat.st_mode) && HasAnyBits(lock_stat.st_mode, S_IRWXG, S_IRWXO)) {
+		if (error.kind == kForbiddenMode) {
+			// A reader can also take flock. Changing permissions cannot revoke an open fd.
 			return fail(std::format("Config lock file must not be accessible by group or others "
 			                        "(mode {:04o}, expected 0600; remove {} while no howdy config "
 			                        "write is running)",
-			                        lock_stat.st_mode & 07777U, lock_path.string()));
+			                        MaskedBits(error.rejected_mode, 07777U), lock_path.string()));
 		}
-		const auto security =
-		    CheckSecurePathStat(lock_stat, SecurePathKind::kRegularFile, lock_path,
-			                    "Config lock file", DefaultSecureOwnerUid());
-		if (!security.ok) {
-			return fail(security.error_message);
+		if (error.kind == kSystem) {
+			return fail(SystemErrorMessageWithNumber(error.error_number));
 		}
-		if (RetryOnEintr([&] -> int {
-			    return flock(fd.Get(), LOCK_EX);
-		    }) != 0) {
-			return fail(SystemErrorMessageWithNumber(errno));
-		}
-		// The lock serializes writers only while its path still names the locked file: one
-		// removed or replaced during the wait leaves the next writer locking another inode.
-		struct stat path_stat{};
-		if (lstat(lock_path.c_str(), &path_stat) != 0) {
-			return fail(errno == ENOENT ? std::string(kLockReplacedMessage)
-			                            : SystemErrorMessageWithNumber(errno));
-		}
-		if (path_stat.st_dev != lock_stat.st_dev || path_stat.st_ino != lock_stat.st_ino) {
-			return fail(kLockReplacedMessage);
-		}
-		return ScopedFileLock(std::move(fd));
+		return fail(
+		    DescribeSecureOpenError(error, "Config lock file", lock_path, owner.value_or(0)));
 	}
 
-	auto CheckExpectedContent(const std::filesystem::path &config_path, const std::string &expected,
+	auto CheckExpectedContent(const AbsolutePath &config_path, const std::string &expected,
 	                          const file_security_internal::ValidationRoot &validation_root)
 	    -> ConfigWriteResult {
-		const auto opened =
+		auto opened =
 		    OpenSecureConfigForRead(config_path, DefaultSecureOwnerUid(), validation_root);
-		if (!opened.fd.Valid()) {
-			return OpenFailure(opened.open_error);
+		if (!opened) {
+			return ConfigOpenFailure(std::move(opened.error()));
 		}
-		if (!opened.security.ok) {
-			return PathFailure(opened.security);
-		}
-		const auto current_content = ReadConfigFromFd(opened.fd.Get());
+		const auto current_content = ReadConfigFromFd(opened->Descriptor());
 		if (!current_content.has_value()) {
 			return {
 			    .status  = ConfigWriteStatus::kReadFailed,
@@ -128,12 +110,12 @@ namespace howdy::native::config_utils_internal {
 		return {.status = ConfigWriteStatus::kOk};
 	}
 
-	auto InstallConfigContent(const std::filesystem::path &config_path, const std::string &content,
+	auto InstallConfigContent(const AbsolutePath &config_path, const std::string &content,
 	                          SyncParentDirectoryFn sync_parent)
 	    -> std::optional<AtomicFileCommitResult> {
-		auto staged = PrepareStagedFile(config_path, kConfigTempPrefix, kDefaultAtomicFileMode,
-		                                StagedFileMetadataPolicy::kPreserveExisting,
-		                                StagedFileParentPolicy::kRequireExisting);
+		auto staged = PrepareStagedFile(
+		    config_path.Path(), kConfigTempPrefix, kDefaultAtomicFileMode,
+		    StagedFileMetadataPolicy::kPreserveExisting, StagedFileParentPolicy::kRequireExisting);
 		if (!staged.has_value()) {
 			TraceConfigWrite<kReadyToStage, kRefused>();
 			return std::nullopt;
@@ -146,7 +128,7 @@ namespace howdy::native::config_utils_internal {
 		}
 
 		TraceConfigWrite<kStaged, kWritten>();
-		const auto result = InstallStagedFile(*staged, config_path, sync_parent);
+		const auto result = InstallStagedFile(*staged, config_path.Path(), sync_parent);
 		if (AtomicFileCommitIsDurable(result)) {
 			TraceConfigWrite<kWritten, kDurable>();
 		} else if (AtomicFileMayHaveCommitted(result)) {

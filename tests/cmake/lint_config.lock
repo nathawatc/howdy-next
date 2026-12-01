@@ -1,6 +1,32 @@
 # sha256 of every .clang-tidy (TIDY-LOCK). Update with cmake -E sha256sum <path>; any change
 # here is a Tier 2 change. Checked by native-howdy-module-boundaries.
 451a64e1d83cb8b984e734feb103a1f4fb0474570657f711d6386d506e56a182  .clang-tidy
-2c75068fe165606bac978c9297950cf515bdb665c04ce114270685437336bbe4  src/command_catalog/src/.clang-tidy
-2c75068fe165606bac978c9297950cf515bdb665c04ce114270685437336bbe4  src/config_schema/src/.clang-tidy
-2c75068fe165606bac978c9297950cf515bdb665c04ce114270685437336bbe4  src/pam_catalog/src/.clang-tidy
+d62402af83e3358f719a4c8ae399b5c510cbfadeef781c48a067e2ac79f931d0  src/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/app/tests/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/auth_helper/tests/.clang-tidy
+5d62442c64bff85fd8279150f1927dc0d5475cb0314701f715c5b54d5b51b924  src/base/.clang-tidy
+4324a919711b417541a0f7297b0115b8a4824c0de6dedab1bc4c75cf8fc6bb47  src/base/tests/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/cli/tests/.clang-tidy
+2c75068fe165606bac978c9297950cf515bdb665c04ce114270685437336bbe4  src/command_catalog/.clang-tidy
+4324a919711b417541a0f7297b0115b8a4824c0de6dedab1bc4c75cf8fc6bb47  src/command_catalog/tests/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/compare/tests/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/compare_privileges/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/compare_sandbox/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/config/testing/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/config/tests/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/config_file/testing/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/config_file/tests/.clang-tidy
+2c75068fe165606bac978c9297950cf515bdb665c04ce114270685437336bbe4  src/config_schema/.clang-tidy
+4324a919711b417541a0f7297b0115b8a4824c0de6dedab1bc4c75cf8fc6bb47  src/config_schema/tests/.clang-tidy
+5d62442c64bff85fd8279150f1927dc0d5475cb0314701f715c5b54d5b51b924  src/docs/.clang-tidy
+4324a919711b417541a0f7297b0115b8a4824c0de6dedab1bc4c75cf8fc6bb47  src/docs/tests/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/model_assets/tests/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/pam/.clang-tidy
+2c75068fe165606bac978c9297950cf515bdb665c04ce114270685437336bbe4  src/pam_catalog/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/protocol/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/runtime_paths/tests/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/storage/testing/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/storage/tests/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/storage_readiness/tests/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/support/.clang-tidy
+e4350869fc908a0ccce4cc50b93a374ce955a4c944d287c45f640a01e343f86a  src/vision/tests/.clang-tidy

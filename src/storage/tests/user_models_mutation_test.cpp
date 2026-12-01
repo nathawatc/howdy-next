@@ -1,3 +1,4 @@
+#include "base/absolute_path.hpp"
 #include "base/bit_flags.hpp"
 #include "base/face_metric.hpp"
 #include "storage/user_model_store.hpp"
@@ -8,6 +9,7 @@
 #include "storage_test/user_models_test_support.hpp"
 #include "storage_testing/user_model_store_faults.hpp"
 #include "test_support.hpp"
+#include "validated_test_values.hpp"
 
 #include <cstddef>
 #include <cstdio>
@@ -43,7 +45,8 @@ namespace howdy::test::user_models {
 			const pid_t            writer              = fork();
 			if (writer == 0) {
 				alarm(write_alarm_seconds);
-				const auto appended = store.AppendEntry("alice", entry);
+				const auto appended =
+				    store.AppendEntry(howdy::test::RequireModelUser("alice"), entry);
 				_exit(appended.status == howdy::native::UserModelStatus::kOk ? EXIT_SUCCESS
 				                                                             : EXIT_FAILURE);
 			}
@@ -78,7 +81,8 @@ namespace howdy::test::user_models {
 
 			const auto expect_rejected = [&](std::string_view description) -> void {
 				const auto current = ReadFile(model_path);
-				const auto result  = store.AppendEntry("alice", entry);
+				const auto result =
+				    store.AppendEntry(howdy::test::RequireModelUser("alice"), entry);
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath &&
 				                 result.error_message.contains("User model lock file") &&
 				                 result.error_message.contains(lock_path.string()),
@@ -115,9 +119,9 @@ namespace howdy::test::user_models {
 
 		// The open reports what failed, not a lock failure. The before_lock hook runs after the
 		// path checks and before the open, where only the open itself can notice a change.
-		auto ExpectOpenFailureCauses(const howdy::native::LegacyUserModelLocation &store_config,
-		                             const std::filesystem::path                  &model_path,
-		                             const howdy::native::NewUserModelEntry       &entry) -> bool {
+		auto ExpectOpenFailureCauses(const howdy::native::UserModelLocation &store_config,
+		                             const std::filesystem::path            &model_path,
+		                             const howdy::native::NewUserModelEntry &entry) -> bool {
 			namespace fs = std::filesystem;
 			using howdy::native::UserModelStatus;
 			using howdy::native::user_model_store_testing::Hooks;
@@ -140,7 +144,8 @@ namespace howdy::test::user_models {
 			};
 			const auto append_mutation =
 			    [&](const howdy::native::UserModelStore &target_store) -> Outcome {
-				const auto result = target_store.AppendEntry("alice", entry);
+				const auto result =
+				    target_store.AppendEntry(howdy::test::RequireModelUser("alice"), entry);
 				return {.status = result.status, .message = result.error_message};
 			};
 			const auto clear_mutation =
@@ -148,7 +153,8 @@ namespace howdy::test::user_models {
 				const auto snapshot = RequireSnapshot(store, "alice");
 				ok &= Expect(snapshot.has_value(), "capture snapshot before clear open check");
 				const auto result = snapshot.has_value()
-				                        ? target_store.ClearEntriesIfUnchanged("alice", *snapshot)
+				                        ? target_store.ClearEntriesIfUnchanged(
+				                              howdy::test::RequireModelUser("alice"), *snapshot)
 				                        : howdy::native::UserModelMutationResult{
 				                              .status = UserModelStatus::kNoModel,
 				                          };
@@ -202,17 +208,21 @@ namespace howdy::test::user_models {
 			const auto remove_on_lock =
 			    WithTestHooks(store_config, Hooks{.before_lock = remove_model});
 			{
-				const auto inspection = store.InspectFile("alice");
-				ok &=
-				    Expect(inspection.snapshot.has_value() &&
-					           remove_on_lock.ClearEntriesIfUnchanged("alice", *inspection.snapshot)
-					                   .status == UserModelStatus::kModelChanged,
-					       "clear reports a model removed before the open as changed");
+				const auto inspection = store.InspectFile(howdy::test::RequireModelUser("alice"));
+				ok &= Expect(
+				    inspection.snapshot.has_value() &&
+				        remove_on_lock
+				                .ClearEntriesIfUnchanged(howdy::test::RequireModelUser("alice"),
+								                         *inspection.snapshot)
+				                .status == UserModelStatus::kModelChanged,
+				    "clear reports a model removed before the open as changed");
 			}
 			restore("removed-model clear check");
 			{
-				const auto appended = remove_on_lock.AppendEntry("alice", entry);
-				const auto listed   = store.ListEntries("alice", entry.backend, entry.model);
+				const auto appended =
+				    remove_on_lock.AppendEntry(howdy::test::RequireModelUser("alice"), entry);
+				const auto listed = store.ListEntries(howdy::test::RequireModelUser("alice"),
+				                                      entry.backend, entry.model);
 				ok &=
 				    Expect(appended.status == UserModelStatus::kOk &&
 					           listed.status == UserModelStatus::kOk && listed.entries.size() == 1,
@@ -248,8 +258,8 @@ namespace howdy::test::user_models {
 		// Anything put at a free model path between the open and the commit is a taken path,
 		// however late it appears: staging refuses a symlink there, and RENAME_NOREPLACE refuses
 		// whatever is there once staged.
-		auto ExpectFirstModelPathTaken(const howdy::native::LegacyUserModelLocation &store_config,
-		                               const std::filesystem::path                  &model_path,
+		auto ExpectFirstModelPathTaken(const howdy::native::UserModelLocation &store_config,
+		                               const std::filesystem::path            &model_path,
 		                               const howdy::native::NewUserModelEntry &entry) -> bool {
 			namespace fs = std::filesystem;
 			using howdy::native::UserModelStatus;
@@ -285,7 +295,8 @@ namespace howdy::test::user_models {
 						hooks.before_write_commit = take_path;
 					}
 					const auto hooked_store = WithTestHooks(store_config, std::move(hooks));
-					const auto result       = hooked_store.AppendEntry("bob", entry);
+					const auto result =
+					    hooked_store.AppendEntry(howdy::test::RequireModelUser("bob"), entry);
 					ok &= Expect(taken, name + ": take the free model path after the open");
 					ok &= Expect(result.status == UserModelStatus::kModelChanged,
 					             name + ": a first model refuses a taken path");
@@ -313,8 +324,8 @@ namespace howdy::test::user_models {
 
 		// An existing model replaced between the open and the commit is a changed model, for an
 		// update and for a removal alike.
-		auto ExpectExistingModelReplaced(const howdy::native::LegacyUserModelLocation &store_config,
-		                                 const std::filesystem::path                  &model_path,
+		auto ExpectExistingModelReplaced(const howdy::native::UserModelLocation &store_config,
+		                                 const std::filesystem::path            &model_path,
 		                                 const howdy::native::NewUserModelEntry &entry) -> bool {
 			namespace fs = std::filesystem;
 			using howdy::native::UserModelStatus;
@@ -346,8 +357,8 @@ namespace howdy::test::user_models {
 							             "replace the model with a symlink after the open");
 				        },
 				    });
-				ok &= Expect(hooked_store.AppendEntry("alice", entry).status ==
-				                 UserModelStatus::kModelChanged,
+				ok &= Expect(hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), entry)
+				                     .status == UserModelStatus::kModelChanged,
 				             "an update refuses a model a symlink replaced after the open");
 			}
 			struct stat path_stat{};
@@ -371,8 +382,10 @@ namespace howdy::test::user_models {
 				        },
 				    });
 				if (snapshot.has_value()) {
-					ok &= Expect(hooked_store.ClearEntriesIfUnchanged("alice", *snapshot).status ==
-					                 UserModelStatus::kModelChanged,
+					ok &= Expect(hooked_store
+					                     .ClearEntriesIfUnchanged(
+					                         howdy::test::RequireModelUser("alice"), *snapshot)
+					                     .status == UserModelStatus::kModelChanged,
 					             "a removal refuses a model replaced after the open");
 				}
 			}
@@ -430,7 +443,8 @@ namespace howdy::test::user_models {
 				                      ReplaceWithVictimSymlinkAfterLock(&hook, path);
 			                      },
 			                  });
-			const auto result = hooked_store.AppendEntry("alice", first_entry);
+			const auto result =
+			    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
 			ok &=
 			    Expect(hook.calls == 1, "append post-lock revalidation hook executes exactly once");
 			ok &= Expect(hook.swapped,
@@ -469,7 +483,8 @@ namespace howdy::test::user_models {
 			                      },
 			                  });
 			if (snapshot.has_value()) {
-				const auto result = hooked_store.ClearEntriesIfUnchanged("alice", *snapshot);
+				const auto result = hooked_store.ClearEntriesIfUnchanged(
+				    howdy::test::RequireModelUser("alice"), *snapshot);
 				ok &= Expect(hook.calls == 1,
 				             "clear post-lock revalidation hook executes exactly once");
 				ok &= Expect(hook.swapped,
@@ -514,7 +529,8 @@ namespace howdy::test::user_models {
 				        staged = true;
 			        },
 			    });
-			const auto result = hooked_store.AppendEntry("alice", first_entry);
+			const auto result =
+			    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
 			ok &= Expect(!staged, "the post-lock recheck rejects the swap before staging");
 			ok &= Expect(hook.calls == 1, "append regular-file swap hook executes exactly once");
 			ok &= Expect(hook.swapped, "append hook atomically replaces model with regular file");
@@ -547,7 +563,8 @@ namespace howdy::test::user_models {
 			                      },
 			                  });
 			if (snapshot.has_value()) {
-				const auto result = hooked_store.ClearEntriesIfUnchanged("alice", *snapshot);
+				const auto result = hooked_store.ClearEntriesIfUnchanged(
+				    howdy::test::RequireModelUser("alice"), *snapshot);
 				ok &= Expect(hook.calls == 1, "clear regular-file swap hook executes exactly once");
 				ok &=
 				    Expect(hook.swapped, "clear hook atomically replaces model with regular file");
@@ -584,7 +601,8 @@ namespace howdy::test::user_models {
 				        RestoreOriginalAfterLock(&hook, path);
 			        },
 			    });
-			const auto result = hooked_store.AppendEntry("alice", first_entry);
+			const auto result =
+			    hooked_store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
 			ok &= Expect(hook.before_lock_calls == 1 && hook.after_lock_calls == 1,
 			             "append ABA hooks execute exactly once");
 			ok &= Expect(hook.installed_b && hook.restored_a && !hook.rollback_failed,
@@ -628,7 +646,8 @@ namespace howdy::test::user_models {
 			        },
 			    });
 			if (snapshot.has_value()) {
-				const auto result = hooked_store.ClearEntriesIfUnchanged("alice", *snapshot);
+				const auto result = hooked_store.ClearEntriesIfUnchanged(
+				    howdy::test::RequireModelUser("alice"), *snapshot);
 				ok &= Expect(hook.before_lock_calls == 1 && hook.after_lock_calls == 1,
 				             "clear ABA hooks execute exactly once");
 				ok &= Expect(hook.installed_b && hook.restored_a && !hook.rollback_failed,
@@ -648,7 +667,8 @@ namespace howdy::test::user_models {
 		{
 			// `howdy remove` lists before it removes, so a model gone by the removal changed.
 			const auto missing_path = model_path.parent_path() / "carol.dat";
-			const auto result       = store.RemoveEntryIfMatches("carol", first_entry_expectation);
+			const auto result = store.RemoveEntryIfMatches(howdy::test::RequireModelUser("carol"),
+			                                               first_entry_expectation);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kModelChanged,
 			             "remove reports a missing model as changed");
 			ok &= Expect(!fs::exists(missing_path), "remove of a missing model creates no file");
@@ -656,24 +676,20 @@ namespace howdy::test::user_models {
 		{
 			const auto absent_models_dir = temp_root / "absent-remove-models";
 			auto       absent_config     = store_config;
-			absent_config.models_dir     = absent_models_dir;
+			absent_config.models_dir =
+			    howdy::test::RequireAbsoluteTestPath(absent_models_dir.native());
 			const auto result = howdy::native::UserModelStore(absent_config)
-			                        .RemoveEntryIfMatches("alice", first_entry_expectation);
+			                        .RemoveEntryIfMatches(howdy::test::RequireModelUser("alice"),
+			                                              first_entry_expectation);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kModelChanged,
 			             "remove reports a missing models directory as changed");
 			ok &= Expect(!fs::exists(absent_models_dir),
 			             "remove does not create a missing models directory");
 		}
 		{
-			// A '..' models_dir must be refused as a policy failure with its reason, not reported
-			// as a generic create failure, and nothing may be created at its normalized path.
-			auto dotdot_config       = store_config;
-			dotdot_config.models_dir = temp_root / "dotdot-sub" / ".." / "dotdot-models";
-			const auto result =
-			    howdy::native::UserModelStore(dotdot_config).AppendEntry("alice", first_entry);
-			ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath &&
-			                 result.error_message.contains("must not contain '..'"),
-			             "append rejects a '..' models directory as an insecure path");
+			const auto malformed = temp_root / "dotdot-sub" / ".." / "dotdot-models";
+			ok &= Expect(!howdy::native::AbsolutePath::Parse(malformed.native()),
+			             "a dot-dot path cannot construct a model-store location");
 			ok &= Expect(!fs::exists(temp_root / "dotdot-models", ec) && !ec,
 			             "rejected '..' models directory is not created");
 		}
@@ -693,7 +709,8 @@ namespace howdy::test::user_models {
 							        (!recreate || mkdir(locked_models_dir.c_str(), 0750) == 0);
 				        },
 				    });
-				const auto result = hooked.AppendEntry("dave", first_entry);
+				const auto result =
+				    hooked.AppendEntry(howdy::test::RequireModelUser("dave"), first_entry);
 				ok &= Expect(moved, name + " models dir: move the directory after the lock");
 				ok &= Expect(result.status == howdy::native::UserModelStatus::kModelChanged,
 				             name + " models dir: append under a stale lock reports changed");
@@ -719,7 +736,8 @@ namespace howdy::test::user_models {
 													               aside_dir.c_str()) == 0;
 			                                    },
 			                                });
-			const auto result = hooked.AppendEntry("erin", first_entry);
+			const auto result =
+			    hooked.AppendEntry(howdy::test::RequireModelUser("erin"), first_entry);
 			ok &= Expect(moved, "move the models directory before the lock");
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kModelChanged,
 			             "a models directory removed before the lock reports changed");
@@ -732,14 +750,16 @@ namespace howdy::test::user_models {
 		             "write malformed existing file before mutations");
 		const auto malformed_before_mutation = ReadFile(model_path);
 		{
-			const auto result = store.AppendEntry("alice", first_entry);
+			const auto result =
+			    store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kParseError,
 			             "append rejects malformed existing file");
 			ok &= Expect(ReadFile(model_path) == malformed_before_mutation,
 			             "failed append leaves malformed existing file unchanged");
 		}
 		{
-			const auto result = store.RemoveEntryIfMatches("alice", first_entry_expectation);
+			const auto result = store.RemoveEntryIfMatches(howdy::test::RequireModelUser("alice"),
+			                                               first_entry_expectation);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kParseError,
 			             "remove rejects malformed existing file");
 			ok &= Expect(ReadFile(model_path) == malformed_before_mutation,
@@ -749,14 +769,16 @@ namespace howdy::test::user_models {
 		             "write invalid-shape existing file before mutations");
 		const auto invalid_shape_before_mutation = ReadFile(model_path);
 		{
-			const auto result = store.AppendEntry("alice", first_entry);
+			const auto result =
+			    store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "append rejects invalid-shape existing file");
 			ok &= Expect(ReadFile(model_path) == invalid_shape_before_mutation,
 			             "failed append leaves invalid-shape existing file unchanged");
 		}
 		{
-			const auto result = store.RemoveEntryIfMatches("alice", first_entry_expectation);
+			const auto result = store.RemoveEntryIfMatches(howdy::test::RequireModelUser("alice"),
+			                                               first_entry_expectation);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "remove rejects invalid-shape existing file");
 			ok &= Expect(ReadFile(model_path) == invalid_shape_before_mutation,
@@ -769,14 +791,16 @@ namespace howdy::test::user_models {
 		             "write deeply nested unknown field before mutations");
 		const auto deeply_nested_before_mutation = ReadFile(model_path);
 		{
-			const auto result = store.AppendEntry("alice", first_entry);
+			const auto result =
+			    store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kOversized,
 			             "append rejects deeply nested unknown field");
 			ok &= Expect(ReadFile(model_path) == deeply_nested_before_mutation,
 			             "deep nesting append failure leaves model file unchanged");
 		}
 		{
-			const auto result = store.RemoveEntryIfMatches("alice", first_entry_expectation);
+			const auto result = store.RemoveEntryIfMatches(howdy::test::RequireModelUser("alice"),
+			                                               first_entry_expectation);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kOversized,
 			             "remove rejects deeply nested unknown field");
 			ok &= Expect(ReadFile(model_path) == deeply_nested_before_mutation,
@@ -784,7 +808,8 @@ namespace howdy::test::user_models {
 		}
 		fs::remove(model_path, ec);
 		ec.clear();
-		const auto first_append = store.AppendEntry("alice", first_entry);
+		const auto first_append =
+		    store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
 		ok &= Expect(first_append.status == howdy::native::UserModelStatus::kOk,
 		             "append creates first model entry");
 		ok &= Expect(first_append.entry.id == 0, "append allocates first model ID");
@@ -799,7 +824,8 @@ namespace howdy::test::user_models {
 			    .model     = "sface.onnx",
 			    .encodings = {{0.3F, 0.4F}},
 			};
-			const auto result = store.AppendEntry("alice", oversized_entry);
+			const auto result =
+			    store.AppendEntry(howdy::test::RequireModelUser("alice"), oversized_entry);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kWriteFailed,
 			             "append rejects serialized model larger than read limit");
 			ok &= Expect(ReadFile(model_path) == before_oversized_append,
@@ -826,7 +852,8 @@ namespace howdy::test::user_models {
 		    .encodings = {{std::numeric_limits<float>::infinity()}},
 		};
 		{
-			const auto result = store.AppendEntry("alice", invalid_encoding_entry);
+			const auto result =
+			    store.AppendEntry(howdy::test::RequireModelUser("alice"), invalid_encoding_entry);
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kInvalidShape,
 			             "append rejects invalid new-entry encodings before writing");
 			std::ifstream     persisted(model_path);
@@ -835,12 +862,14 @@ namespace howdy::test::user_models {
 			ok &= Expect(!persisted_text.contains("invalid"),
 			             "append does not write invalid new-entry encodings");
 		}
-		const auto second_append = store.AppendEntry("alice", second_entry);
+		const auto second_append =
+		    store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
 		ok &= Expect(second_append.status == howdy::native::UserModelStatus::kOk,
 		             "append adds second model entry");
 		ok &= Expect(second_append.entry.id == 1, "append allocates next model ID");
 		{
-			const auto result = store.ListEntries("alice", backend, "sface.onnx");
+			const auto result =
+			    store.ListEntries(howdy::test::RequireModelUser("alice"), backend, "sface.onnx");
 			ok &= Expect(result.status == howdy::native::UserModelStatus::kOk,
 			             "lifecycle listing loads appended entries");
 			ok &= Expect(result.entries.size() == 2, "append preserves existing entries");
