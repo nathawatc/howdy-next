@@ -20,7 +20,7 @@ Iterate with focused builds and tests, then finish with the single entrypoint,
    ctest --preset debug -R <regex>
    ```
 
-   `cmake -DSCOPE=module:<howdy/compare|pam/runtime|...> -P cmake/verify.cmake` runs the debug
+   `cmake -DSCOPE=module:<compare|pam|...> -P cmake/verify.cmake` runs the debug
    build and suites, incremental clang-tidy, the module's fuzzers, goldens, and repository rules.
 
 2. **Golden artifacts** — when a golden fails because of an intended change, regenerate and review
@@ -32,9 +32,11 @@ Iterate with focused builds and tests, then finish with the single entrypoint,
    ```
 
 3. **Repository rules** — after editing comments, suppressions, CMake flags, `.clang-tidy`, or
-   `docs/INVARIANTS.md`, run the rule and registry checks and follow each finding's `fix:` line:
+   `docs/INVARIANTS.md`, run the rule and registry checks and follow each finding's `fix:` line.
+   Reconfigure debug whenever module dependencies change so the checks read the current graph:
 
    ```sh
+   cmake --preset debug
    cmake -DGATES=G8,G9 -P cmake/verify.cmake
    ```
 

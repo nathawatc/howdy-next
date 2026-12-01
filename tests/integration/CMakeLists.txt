@@ -1,6 +1,6 @@
 if(NOT CMAKE_CROSSCOMPILING)
   add_executable(howdy_nonroot_launcher nonroot_launcher.cpp)
-  howdy_configure_native_test_target(howdy_nonroot_launcher)
+  howdy_configure_test_target(howdy_nonroot_launcher)
 endif()
 
 
@@ -13,7 +13,8 @@ howdy_assert_binary_result_nonroot(native-howdy-nonroot-path howdy 1
 add_test(NAME native-howdy-empty COMMAND howdy)
 add_executable(howdy_bash_completion_integration_test
                bash_completion_test.cpp)
-howdy_configure_native_test_target(howdy_bash_completion_integration_test)
+target_link_libraries(howdy_bash_completion_integration_test PRIVATE howdy_support)
+howdy_configure_test_target(howdy_bash_completion_integration_test)
 add_test(
  NAME native-howdy-bash-completion
  COMMAND
@@ -32,7 +33,8 @@ endif()
 
 add_executable(howdy_install_layout_integration_test
                install_layout_test.cpp)
-howdy_configure_native_test_target(howdy_install_layout_integration_test)
+target_link_libraries(howdy_install_layout_integration_test PRIVATE howdy_support)
+howdy_configure_test_target(howdy_install_layout_integration_test)
 add_test(
  NAME native-howdy-install-layout
  COMMAND
@@ -55,7 +57,8 @@ add_test(
 )
 add_executable(howdy_install_preflight_integration_test
                install_preflight_test.cpp)
-howdy_configure_native_test_target(howdy_install_preflight_integration_test)
+target_link_libraries(howdy_install_preflight_integration_test PRIVATE howdy_support)
+howdy_configure_test_target(howdy_install_preflight_integration_test)
 add_dependencies(howdy_install_preflight_integration_test howdy_install_preflight)
 add_test(
  NAME native-howdy-install-preflight
@@ -67,7 +70,8 @@ add_test(
 )
 add_executable(howdy_docs_generator_integration_test
               docs_generator_test.cpp)
-howdy_configure_native_test_target(howdy_docs_generator_integration_test)
+target_link_libraries(howdy_docs_generator_integration_test PRIVATE howdy_support)
+howdy_configure_test_target(howdy_docs_generator_integration_test)
 add_test(
  NAME native-howdy-docs-generator
  COMMAND
@@ -77,7 +81,8 @@ add_test(
   ${howdy_test_emulator}
 )
 add_executable(howdy_docs_integration_test docs_test.cpp)
-howdy_configure_native_test_target(howdy_docs_integration_test)
+target_link_libraries(howdy_docs_integration_test PRIVATE howdy_support)
+howdy_configure_test_target(howdy_docs_integration_test)
 add_test(
  NAME native-howdy-docs
  COMMAND

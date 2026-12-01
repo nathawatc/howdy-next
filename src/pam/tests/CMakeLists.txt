@@ -185,7 +185,7 @@ target_link_options(
 )
 
 add_executable(howdy_pam_state_diagram state_diagram.cpp)
-howdy_configure_native_test_target(howdy_pam_state_diagram)
+howdy_configure_test_target(howdy_pam_state_diagram)
 target_include_directories(howdy_pam_state_diagram PRIVATE ../src)
 target_link_libraries(howdy_pam_state_diagram PRIVATE howdy_base)
 howdy_add_golden_test(

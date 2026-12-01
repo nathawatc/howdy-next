@@ -1,12 +1,12 @@
 cmake_minimum_required(VERSION 3.31)
 
 # Repository-wide escape-hatch and comment rules (native-howdy-module-boundaries).
-#   cmake -DSOURCE_DIR=<repository root> -P cmake/module_boundaries.cmake
+#   cmake -DSOURCE_DIR=<root> -DMODULE_GRAPH=<graph> -P cmake/module_boundaries.cmake
 # Prints every finding in the HOWDY-<RULE> why/fix/docs format and exits 1 if there is any.
 #
 # Configuration, all under <root>/tests/cmake/:
 #   lint_suppressions.txt       <RULE>|<path>|<exact trimmed line>|<INV-/UPS- tag>, one entry per
-#                               allowed line (SUP-PROD, CMAKE-HATCH, DECL-HATCH)
+#                               allowed repo-wide CMAKE-HATCH or DECL-HATCH
 #   test_suppression_budget.txt <test directory> <count>, the SUP-TEST ratchet
 #   lint_config.lock            <sha256>  <path> for every .clang-tidy (TIDY-LOCK)
 #
@@ -19,8 +19,6 @@ include("${CMAKE_CURRENT_LIST_DIR}/repository_scan.cmake")
 file(REAL_PATH "${SOURCE_DIR}" root)
 
 set(findings 0)
-# Rules that report without failing until the module restructure makes them enforceable.
-set(reports 0)
 set(registry_docs "docs/INVARIANTS.md")
 set(config_dir "tests/cmake")
 set(allowlist_path "${config_dir}/lint_suppressions.txt")
@@ -70,6 +68,8 @@ function(docs_for id output)
 endfunction()
 
 howdy_registry_ids("${root}" registry_ids)
+include("${CMAKE_CURRENT_LIST_DIR}/module_include_rules.cmake")
+howdy_load_module_graph()
 
 # ---- Allowlist ---------------------------------------------------------------------------------
 set(allow_entries)
@@ -117,6 +117,14 @@ function(consume_allowed rule path line output)
   if(index EQUAL -1)
     set(${output} FALSE PARENT_SCOPE)
     return()
+  endif()
+  if(ARGC EQUAL 5)
+    list(GET allow_origins ${index} origin)
+    string(REGEX REPLACE ":[0-9]+$" "" origin_path "${origin}")
+    if(NOT origin_path STREQUAL ARGV4)
+      set(${output} FALSE PARENT_SCOPE)
+      return()
+    endif()
   endif()
   list(REMOVE_AT allow_entries ${index})
   list(REMOVE_AT allow_origins ${index})
@@ -169,27 +177,30 @@ foreach(path IN LISTS files)
   if(path MATCHES "^src/[^/]+/include/.*(internal\\.hpp|test_hooks|_testing|_test\\.hpp)")
     docs_for(INV-MOD-001 docs)
     howdy_scan_report(
-      reports PUB-INTERNAL "${path}:1" "internal or test seam in a public include directory"
+      findings PUB-INTERNAL "${path}:1" "internal or test seam in a public include directory"
       "INV-MOD-001: a module's include/ holds only its public interface"
       "move it to src/<module>/src (private) or src/<module>/testing/include (test seam)"
       "${docs}")
   endif()
   howdy_scan_read("${root}/${path}" text)
 
+  if(kind STREQUAL "prod" AND path MATCHES "^src/([^/]+)/(src|include)/")
+    howdy_check_module_includes("${path}" "${text}" "${CMAKE_MATCH_1}")
+  endif()
   if(kind STREQUAL "prod" OR kind STREQUAL "test")
-    # INC-RELATIVE (report-only): reaching another directory by a relative include.
+    # External headers enter through their owner's include directory.
     howdy_scan_lines("${text}" "#[ \t]*include[ \t]+\"\\.\\./" relative_hits)
     foreach(hit IN LISTS relative_hits)
       string(REGEX REPLACE "^([0-9]+):.*$" "\\1" line_number "${hit}")
       docs_for(INV-MOD-001 docs)
       howdy_scan_report(
-        reports INC-RELATIVE "${path}:${line_number}" "relative include out of its directory"
+        findings INC-RELATIVE "${path}:${line_number}" "relative include out of its directory"
         "INV-MOD-001: modules reach each other only through include directories"
         "include the header through its module's include/ or the module's private src/"
         "${docs}")
     endforeach()
 
-    # SUP-BARE, SUP-PROD, SUP-TEST
+    # SUP-BARE, SUP-PURE, SUP-OSB, SUP-NEVER, SUP-TEST
     if(text MATCHES "${nolint}")
       howdy_scan_lines("${text}" "${nolint}" hits)
       foreach(hit IN LISTS hits)
@@ -207,14 +218,41 @@ foreach(path IN LISTS files)
           endif()
         endforeach()
         if(kind STREQUAL "prod")
-          consume_allowed(SUP-PROD "${path}" "${line}" allowed)
-          if(NOT allowed)
-            docs_for(INV-LINT-002 docs)
+          set(local_allowlist "")
+          if(path MATCHES "^bin/pam_howdy/")
+            set(local_allowlist "bin/pam_howdy/lint_suppressions.txt")
+          elseif(path MATCHES "^src/([^/]+)/(src|include)/")
+            set(module "${CMAKE_MATCH_1}")
+            if(module_kind_${module} STREQUAL "os_boundary")
+              set(local_allowlist "src/${module}/lint_suppressions.txt")
+            endif()
+          endif()
+          docs_for(INV-LINT-002 docs)
+          if(local_allowlist STREQUAL "")
             howdy_scan_report(
-              findings SUP-PROD "${path}:${line_number}" "production clang-tidy suppression"
-              "INV-LINT-002: production code passes clang-tidy without suppressions"
-              "${fix_sup_prod}"
-              "${docs}")
+              findings SUP-PURE "${path}:${line_number}" "production clang-tidy suppression"
+              "INV-LINT-002: suppressions are limited to OS and PAM ABI boundaries"
+              "${fix_sup_prod}" "${docs}")
+            string(CONCAT forbidden_check "cppcoreguidelines-pro-type-(const-cast|"
+                          "reinterpret-cast|cstyle-cast)|google-readability-casting|"
+                          "bugprone-unsafe-functions|portability-restrict-system-includes|"
+                          "misc-include-cleaner")
+            if(markers MATCHES "[,(][ \t]*(${forbidden_check})[ \t]*[,)]")
+              howdy_scan_report(
+                findings SUP-NEVER "${path}:${line_number}"
+                "production suppression of a boundary or cast check"
+                "INV-LINT-002: boundary and cast checks always run in pure and domain modules"
+                "fix the checked code or use an existing boundary API" "${docs}")
+            endif()
+          else()
+            consume_allowed(SUP-OSB "${path}" "${line}" allowed "${local_allowlist}")
+            if(NOT allowed)
+              howdy_scan_report(
+                findings SUP-OSB "${path}:${line_number}" "unlisted production suppression"
+                "INV-LINT-002: each OS or PAM ABI suppression matches a reviewed constraint"
+                "fix the code or record the exact line and invariant in ${local_allowlist}"
+                "${docs}")
+            endif()
           endif()
         endif()
       endforeach()
@@ -454,9 +492,6 @@ foreach(tidy_file IN LISTS tidy_files)
   endif()
 endforeach()
 
-if(reports GREATER 0)
-  message(NOTICE "module_boundaries: ${reports} report-only finding(s), not yet enforced")
-endif()
 if(findings GREATER 0)
   message(NOTICE "module_boundaries: ${findings} finding(s)")
   cmake_language(EXIT 1)

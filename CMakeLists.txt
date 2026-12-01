@@ -418,33 +418,12 @@ function(howdy_configure_common_target target)
   howdy_defer_compile_commands_mirror(${target})
 endfunction()
 
-# Transitional include roots while modules still share one include space: every module's public
-# include/ and private src/ directory, and its tests/include for test targets. Each module gets
-# its own PUBLIC/PRIVATE include directories when it moves to howdy_add_module().
-file(GLOB HOWDY_LEGACY_INCLUDE_DIRS LIST_DIRECTORIES true "${PROJECT_SOURCE_DIR}/src/*/include"
-     "${PROJECT_SOURCE_DIR}/src/*/src")
-file(GLOB HOWDY_LEGACY_TEST_INCLUDE_DIRS LIST_DIRECTORIES true
-     "${PROJECT_SOURCE_DIR}/src/*/tests/include")
-list(APPEND HOWDY_LEGACY_TEST_INCLUDE_DIRS "${PROJECT_SOURCE_DIR}/tests/include")
-
-function(howdy_configure_native_target target)
+function(howdy_configure_test_target target)
   howdy_configure_common_target(${target})
-  set_target_properties(${target} PROPERTIES HOWDY_LEGACY_TARGET TRUE)
-  target_include_directories(${target} PRIVATE ${HOWDY_LEGACY_INCLUDE_DIRS})
-endfunction()
-
-function(howdy_configure_pam_target target)
-  howdy_configure_native_target(${target})
-endfunction()
-
-function(howdy_configure_native_test_target target)
-  howdy_configure_native_target(${target})
-  target_include_directories(${target} PRIVATE ${HOWDY_LEGACY_TEST_INCLUDE_DIRS})
-  target_link_libraries(${target} PRIVATE howdy_support)
-endfunction()
-
-function(howdy_configure_pam_test_target target)
-  howdy_configure_native_test_target(${target})
+  target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/tests/include")
+  if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+  endif()
 endfunction()
 
 function(howdy_assert_binary_result test_name target status stdout stderr)

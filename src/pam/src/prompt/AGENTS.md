@@ -12,8 +12,6 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Related: [`../module/AGENTS.md`](.
 
 ## Invariants
 
-- Conversation install and restore and token retrieval require `CallerThreadToken`. The
-  compare worker owns one child lifecycle (INV-PAM-THREAD-001).
 - `PromptCoordinator` owns the child's pidfd and verdict socket returned by spawn until the run
   ends; wait and cancel only borrow them. If a failing or throwing spawn still returned a child with
   a pidfd, stop and reap it through that pidfd; without a pidfd, leave cleanup to spawn.

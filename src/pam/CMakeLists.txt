@@ -67,7 +67,7 @@ if(BUILD_TESTING)
 
   function(howdy_add_pam_test target test_name)
     add_executable(${target} ${ARGN})
-    howdy_configure_native_test_target(${target})
+    howdy_configure_test_target(${target})
     target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/src/pam/src")
     target_link_libraries(
       ${target} PRIVATE howdy_pam_testing howdy_config howdy_config_schema howdy_install_paths

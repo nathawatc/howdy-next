@@ -7,7 +7,9 @@ howdy_add_native_test(
  config_path_security_test.cpp
 )
 target_link_libraries(howdy_config_utils_test PRIVATE howdy_config
-                      PkgConfig::INIREADER Threads::Threads)
+                      PkgConfig::INIREADER Threads::Threads
+  howdy_base howdy_config_file howdy_config_schema howdy_support
+)
 
 # The fuzz entry, run over fixed inputs so every build exercises it.
 howdy_add_native_test(
@@ -17,8 +19,8 @@ howdy_add_native_test(
  config_key_file_fuzz_replay.cpp
 )
 target_link_libraries(
- howdy_config_key_file_fuzz_replay
- PRIVATE howdy_config howdy_config_schema PkgConfig::INIREADER
+  howdy_config_key_file_fuzz_replay PRIVATE
+    howdy_config howdy_config_schema PkgConfig::INIREADER howdy_support
 )
 
 if(HOWDY_BUILD_FUZZERS)
@@ -33,7 +35,8 @@ endif()
 add_executable(
  howdy_config_generator_test config_generator_test.cpp
 )
-howdy_configure_native_test_target(howdy_config_generator_test)
+target_link_libraries(howdy_config_generator_test PRIVATE howdy_support)
+howdy_configure_test_target(howdy_config_generator_test)
 add_dependencies(howdy_config_generator_test howdy_config_generator)
 
 add_test(
@@ -53,8 +56,8 @@ target_compile_definitions(
 )
 add_dependencies(howdy_config_validation_test howdy_packaged_config)
 target_link_libraries(
- howdy_config_validation_test
- PRIVATE howdy_config PkgConfig::INIREADER
+  howdy_config_validation_test PRIVATE
+    howdy_config PkgConfig::INIREADER howdy_base howdy_config_schema howdy_support
 )
 
 howdy_add_native_test(
@@ -63,9 +66,9 @@ howdy_add_native_test(
  runtime_config_load_test.cpp
 )
 target_link_libraries(
- howdy_runtime_config_load_test
- PRIVATE howdy_config howdy_config_defaults howdy_runtime_paths
-         howdy_config_file_testing
+  howdy_runtime_config_load_test PRIVATE
+    howdy_config howdy_config_defaults howdy_runtime_paths howdy_config_file_testing
+    howdy_config_file howdy_config_schema howdy_support
 )
 
 howdy_add_native_test(
@@ -74,8 +77,8 @@ howdy_add_native_test(
  runtime_config_test.cpp
 )
 target_link_libraries(
- howdy_runtime_config_test
- PRIVATE howdy_config
+  howdy_runtime_config_test PRIVATE
+    howdy_config howdy_base howdy_config_schema howdy_support
 )
 
 howdy_add_native_test(
@@ -84,14 +87,16 @@ howdy_add_native_test(
  config_reader_test.cpp
 )
 target_link_libraries(
- howdy_config_reader_test
- PRIVATE howdy_config PkgConfig::INIREADER
+  howdy_config_reader_test PRIVATE
+    howdy_config PkgConfig::INIREADER howdy_base howdy_config_schema howdy_support
 )
 
 add_executable(howdy_config_fault_matrix_test config_fault_matrix_test.cpp)
-howdy_configure_native_test_target(howdy_config_fault_matrix_test)
+howdy_configure_test_target(howdy_config_fault_matrix_test)
 target_link_libraries(howdy_config_fault_matrix_test PRIVATE howdy_config_testing
-                      howdy_support_testing)
+                      howdy_support_testing
+  howdy_base howdy_config howdy_config_schema howdy_support
+)
 add_test(NAME native-config-fault-matrix
          COMMAND howdy_config_fault_matrix_test
            "${CMAKE_CURRENT_SOURCE_DIR}/fault_matrix.tsv"
@@ -99,3 +104,22 @@ add_test(NAME native-config-fault-matrix
 set_tests_properties(native-config-fault-matrix PROPERTIES FIXTURES_SETUP howdy_config_trace)
 howdy_add_golden_test(native-config-write-state-diagram GOLDEN golden/config_write_states.mmd
                      COMMAND ${howdy_test_emulator} "$<TARGET_FILE:howdy_config_fault_matrix_test>")
+
+howdy_add_native_test(
+ howdy_config_template_test
+ native-config-template
+ config_template_test.cpp
+)
+target_link_libraries(
+  howdy_config_template_test PRIVATE
+    howdy_config_schema howdy_config howdy_support PkgConfig::INIREADER
+)
+foreach(target IN ITEMS howdy_config_utils_test howdy_config_key_file_fuzz_replay
+                        howdy_config_validation_test howdy_config_reader_test
+                        howdy_config_template_test)
+  target_include_directories(${target} PRIVATE ../src)
+endforeach()
+
+foreach(target IN ITEMS howdy_config_fault_matrix_test)
+  target_include_directories(${target} PRIVATE ../src)
+endforeach()

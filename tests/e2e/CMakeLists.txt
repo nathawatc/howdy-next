@@ -1,11 +1,14 @@
 set(pam_integration_dir "${CMAKE_CURRENT_SOURCE_DIR}")
 add_executable(pam_installed_path_validator
                installed_pam_path_validator.cpp)
-howdy_configure_pam_test_target(pam_installed_path_validator)
+howdy_configure_test_target(pam_installed_path_validator)
 add_executable(pam_installed_state_verifier
                installed_pam_state_verifier.cpp)
-howdy_configure_pam_test_target(pam_installed_state_verifier)
-target_link_libraries(pam_installed_state_verifier PRIVATE howdy_protocol)
+howdy_configure_test_target(pam_installed_state_verifier)
+target_link_libraries(pam_installed_path_validator PRIVATE howdy_support)
+target_link_libraries(
+  pam_installed_state_verifier PRIVATE howdy_protocol howdy_model_assets howdy_base howdy_support
+)
 add_test(
  NAME pam-installed-setuid-path-validation
  COMMAND pam_installed_path_validator --self-test
@@ -31,24 +34,29 @@ if(HOWDY_ENABLE_PRIVILEGED_TESTS)
    pam_installed_e2e_driver
    installed_pam_driver.cpp
   )
-    howdy_configure_pam_target(pam_installed_e2e_driver)
+    howdy_configure_common_target(pam_installed_e2e_driver)
     target_link_libraries(pam_installed_e2e_driver PRIVATE PAM::PAM)
     add_executable(
    pam_installed_compare_e2e_probe
    installed_compare_e2e_probe.cpp
   )
-    howdy_configure_pam_target(pam_installed_compare_e2e_probe)
+    howdy_configure_common_target(pam_installed_compare_e2e_probe)
+    target_link_libraries(pam_installed_compare_e2e_probe PRIVATE howdy_protocol)
     add_executable(
    pam_installed_runtime_e2e_driver
    installed_runtime_e2e_driver.cpp
   )
-    howdy_configure_pam_target(pam_installed_runtime_e2e_driver)
+    howdy_configure_common_target(pam_installed_runtime_e2e_driver)
     add_executable(pam_installed_install_environment_test
    installed_pam_install_environment_test.cpp)
-    howdy_configure_pam_test_target(pam_installed_install_environment_test)
+    howdy_configure_test_target(pam_installed_install_environment_test)
     target_link_libraries(
    pam_installed_runtime_e2e_driver
-   PRIVATE howdy_pam howdy_storage howdy_protocol howdy_install_paths howdy_config
+   PRIVATE howdy_pam_testing howdy_storage howdy_storage_readiness howdy_protocol
+           howdy_model_assets howdy_base howdy_support howdy_config
+    )
+    target_link_libraries(
+      pam_installed_install_environment_test PRIVATE howdy_support
   )
     list(
      APPEND pam_e2e_artifact_targets

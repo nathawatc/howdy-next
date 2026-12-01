@@ -12,9 +12,8 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../config/AGENTS.md`](../conf
 
 ## Security Invariants
 
-- Trust only the real UID: `argv` user must match the `getuid()` passwd entry. Validate the username
-  and descriptor 3 through `protocol::ValidateHelperChannel` before issuing an `AuthorizedRequest`.
-  The descriptor opener requires that request (INV-AUTH-001, INV-PROTO-002).
+- `AuthorizedRequest` carries the real-UID and descriptor 3 contract (INV-AUTH-001,
+  INV-PROTO-002).
 - Rely on `runtime_paths` to ignore environment overrides while setuid so only installed paths
   open (INV-PATHS-002).
 - Send strictly one `protocol/runtime_descriptor_message.hpp` message on fd 3 (send nothing when

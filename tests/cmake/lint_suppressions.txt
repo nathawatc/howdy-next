@@ -3,10 +3,6 @@
 # Checked by native-howdy-module-boundaries (cmake/module_boundaries.cmake): a line not listed
 # here fails, and so does an entry that matches no line. Editing this file is a Tier 2 change.
 
-# The ioctl request macros resolve through UAPI sub-headers that include-cleaner ignores.
-SUP-PROD|src/compare_privileges/src/seccomp/seccomp.cpp|#include <sys/ioctl.h>  // NOLINT(misc-include-cleaner)|UPS-003
-SUP-PROD|src/compare_privileges/src/seccomp/seccomp.cpp|#include <linux/ioctl.h>  // NOLINT(misc-include-cleaner)|UPS-003
-
 # Partial aggregate initialization is project policy.
 CMAKE-HATCH|CMakeLists.txt|"$<${howdy_cxx_compiler}:-Wno-missing-field-initializers>"|INV-BUILD-001
 

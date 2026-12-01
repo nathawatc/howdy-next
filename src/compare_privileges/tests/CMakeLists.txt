@@ -7,7 +7,8 @@ howdy_add_native_test(
  compare_privileges_fatal_test.cpp
 )
 target_link_libraries(
- howdy_compare_privileges_test PRIVATE howdy_compare_privileges
+  howdy_compare_privileges_test PRIVATE
+    howdy_compare_privileges howdy_base howdy_compare_sandbox
 )
 
 howdy_add_native_test(
@@ -18,12 +19,13 @@ howdy_add_native_test(
  compare_sandbox_seccomp_exec_test.cpp
 )
 target_link_libraries(
-  howdy_compare_seccomp_test PRIVATE howdy_compare_privileges_testing
-                                   howdy_compare_sandbox_testing howdy_support
+  howdy_compare_seccomp_test PRIVATE
+    howdy_compare_privileges_testing howdy_compare_sandbox_testing howdy_support howdy_base
+    howdy_compare_privileges howdy_compare_sandbox
 )
 
 add_executable(howdy_seccomp_allowlist_dump seccomp_allowlist_dump.cpp)
-howdy_configure_native_test_target(howdy_seccomp_allowlist_dump)
+howdy_configure_test_target(howdy_seccomp_allowlist_dump)
 target_link_libraries(howdy_seccomp_allowlist_dump PRIVATE howdy_compare_privileges)
 set(howdy_seccomp_arch "${CMAKE_SYSTEM_PROCESSOR}")
 if(howdy_seccomp_arch MATCHES "^(AMD64|amd64)$")
@@ -74,8 +76,9 @@ target_link_libraries(
   howdy_compare_privileges_test PRIVATE howdy_compare_sandbox_testing howdy_support howdy_protocol
 )
 target_link_libraries(
-  howdy_compare_sandbox_unsupported_arch_test
-  PRIVATE howdy_compare_privileges_testing howdy_compare_sandbox_testing howdy_support
+  howdy_compare_sandbox_unsupported_arch_test PRIVATE
+    howdy_compare_privileges_testing howdy_compare_sandbox_testing howdy_support howdy_base
+    howdy_compare_privileges howdy_compare_sandbox
 )
 # Both probes apply real address-space limits and can load a live seccomp filter.
 set_tests_properties(native-compare-seccomp native-compare-sandbox-unsupported-arch

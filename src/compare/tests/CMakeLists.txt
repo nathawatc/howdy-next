@@ -34,7 +34,11 @@ target_compile_definitions(
   "HOWDY_COMPARE_NO_MODEL_ROOT=\"${compare_no_model_root}\""
 )
 target_link_libraries(howdy_compare_entrypoint_test PRIVATE
-                      howdy_compare_core howdy_opencv)
+                      howdy_compare_core howdy_opencv
+  howdy_base howdy_compare_privileges howdy_compare_privileges_testing howdy_compare_sandbox
+  howdy_compare_sandbox_testing howdy_config_schema howdy_model_assets howdy_protocol
+  howdy_support howdy_vision
+)
 add_dependencies(howdy_compare_entrypoint_test howdy_packaged_config)
 
 set(compare_success_root "${CMAKE_CURRENT_BINARY_DIR}/compare-success-test")
@@ -52,7 +56,11 @@ target_compile_definitions(
   "HOWDY_COMPARE_SUCCESS_ROOT=\"${compare_success_root}\""
 )
 target_link_libraries(howdy_compare_entrypoint_success_test PRIVATE
-                      howdy_compare_core howdy_opencv)
+                      howdy_compare_core howdy_opencv
+  howdy_base howdy_compare_privileges howdy_compare_privileges_testing howdy_compare_sandbox
+  howdy_compare_sandbox_testing howdy_config_schema howdy_model_assets howdy_protocol
+  howdy_support howdy_vision
+)
 add_dependencies(howdy_compare_entrypoint_success_test howdy_packaged_config)
 # The entrypoint applies the 2.5 GiB address-space limit in this process. Pin the same threads the
 # PAM module passes to compare so an OpenMP-built OpenBLAS does not reserve the limit at load.
@@ -68,7 +76,9 @@ howdy_add_native_test(
  native-compare-args
  compare_args_test.cpp
 )
-target_link_libraries(howdy_compare_args_test PRIVATE howdy_compare_core)
+target_link_libraries(howdy_compare_args_test PRIVATE howdy_compare_core
+  howdy_base howdy_protocol howdy_support
+)
 
 howdy_add_native_test(
  howdy_compare_logic_test
@@ -76,7 +86,8 @@ howdy_add_native_test(
  compare_logic_test.cpp
 )
 target_link_libraries(
- howdy_compare_logic_test PRIVATE howdy_compare_core howdy_opencv
+  howdy_compare_logic_test PRIVATE
+    howdy_compare_core howdy_opencv howdy_protocol howdy_support
 )
 
 howdy_add_native_test(
@@ -87,10 +98,9 @@ howdy_add_native_test(
  compare_engine_inference_test.cpp
 )
 target_link_libraries(
- howdy_compare_engine_test
- PRIVATE
-  howdy_compare_core
-  howdy_opencv
+  howdy_compare_engine_test PRIVATE
+    howdy_compare_core howdy_opencv howdy_base howdy_compare_privileges
+    howdy_compare_privileges_testing howdy_config_schema howdy_support howdy_vision
 )
 
 howdy_add_native_test(
@@ -99,8 +109,8 @@ howdy_add_native_test(
  compare_capture_session_test.cpp
 )
 target_link_libraries(
- howdy_compare_capture_session_test
- PRIVATE howdy_compare_core
+  howdy_compare_capture_session_test PRIVATE
+    howdy_compare_core howdy_config_schema howdy_support howdy_vision
 )
 
 howdy_add_native_test(
@@ -109,7 +119,10 @@ howdy_add_native_test(
  compare_processing_test.cpp
 )
 target_link_libraries(
- howdy_compare_processing_test PRIVATE howdy_compare_core
+  howdy_compare_processing_test PRIVATE
+    howdy_compare_core howdy_base howdy_compare_privileges howdy_compare_privileges_testing
+    howdy_compare_sandbox howdy_compare_sandbox_testing howdy_config_schema howdy_protocol
+    howdy_support howdy_vision
 )
 
 # ASan reserves far more address space than the sandbox's RLIMIT_AS allows and slows compare past
@@ -131,7 +144,7 @@ foreach(compare_test IN ITEMS howdy_compare_entrypoint_test howdy_compare_entryp
 endforeach()
 
 add_executable(howdy_compare_hardening_diagram hardening_diagram.cpp)
-howdy_configure_native_test_target(howdy_compare_hardening_diagram)
+howdy_configure_test_target(howdy_compare_hardening_diagram)
 target_include_directories(howdy_compare_hardening_diagram PRIVATE ../src)
 target_link_libraries(howdy_compare_hardening_diagram PRIVATE howdy_base)
 howdy_add_golden_test(

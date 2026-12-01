@@ -17,13 +17,14 @@ howdy_add_native_test(
  auth_helper_descriptors_test.cpp
 )
 target_link_libraries(
-  howdy_auth_helper_test PRIVATE howdy_auth_helper_core howdy_config_file_testing
-                                 howdy_runtime_descriptors howdy_protocol
+  howdy_auth_helper_test PRIVATE
+    howdy_auth_helper_core howdy_config_file_testing howdy_runtime_descriptors howdy_protocol
+    howdy_base howdy_config_file howdy_storage_readiness howdy_support
 )
 target_include_directories(howdy_auth_helper_test PRIVATE ../src)
 
 add_executable(howdy_auth_helper_request_diagram request_diagram.cpp)
-howdy_configure_native_test_target(howdy_auth_helper_request_diagram)
+howdy_configure_test_target(howdy_auth_helper_request_diagram)
 target_include_directories(howdy_auth_helper_request_diagram PRIVATE ../src)
 target_link_libraries(howdy_auth_helper_request_diagram PRIVATE howdy_base)
 howdy_add_golden_test(

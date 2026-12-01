@@ -5,6 +5,9 @@ local guides add detail without relaxing these invariants.
 
 ## Map
 
+- [`bin/AGENTS.md`](bin/AGENTS.md): executable and PAM entrypoints
+- [`docs/AGENTS.md`](docs/AGENTS.md): generated man pages and the invariant registry
+- [`tests/AGENTS.md`](tests/AGENTS.md): test targets, fixtures, and integration checks
 - [`src/AGENTS.md`](src/AGENTS.md): native CLI, helpers, config, storage, vision, compare, and
   tests
 - [`src/pam/AGENTS.md`](src/pam/AGENTS.md): PAM module, prompt handling, process runtime, translations, and
@@ -48,31 +51,20 @@ local guides add detail without relaxing these invariants.
   identifiers (`CamelCase` functions/methods/types, `kCamelCase` non-local/enum constants,
   `lower_case` variables/parameters/local constants with trailing `_` on private/protected members,
   `UPPER_CASE` macros); preserve tabs in C/C++ (`.clang-format`, `.editorconfig`).
-- A converted module is one folder and one target: `howdy_add_module()` (`cmake/howdy_module.cmake`)
-  with `KIND` (pure, domain, os_boundary, interface) and `TIER`; `include/` is public and `src/`
-  private, so modules see each other only by linking. `howdy_finalize_modules()` fails configuration
-  on unmanaged targets, cycles, impure dependencies of pure modules, OpenCV outside vision/cli
-  (compare uses vision's interface), and non-PIC code in PAM. It writes `module_graph.json`,
-  which `verify.cmake` reads for review tiers.
-  Unconverted targets still use `HOWDY_LEGACY_INCLUDE_DIRS`.
-- Expose one module-level pair per production component (`src/<module>/<component>.cpp` +
-  `include/<module>/<component>.hpp`). Place subordinate implementation under
-  `src/<module>/<component>/`, private cross-TU contracts at
-  `src/<module>/<component>/internal.hpp`, and shared/test-facing contracts under
-  `include/<module>/<component>/` only when external or test consumers need them. Omit empty mirror
-  directories. `src/bin/` and `src/tools/` are entrypoint/tool exceptions.
-- Keep test-only shared headers under `tests/include/` (package-local or repo-root); keep test
-  include roots out of production targets.
+- Define each module with one `howdy_add_module()` target. Its `src/` is private and
+  `include/<module>/` is public. Declare direct includes through `PUBLIC_DEPS` for public
+  headers or `PRIVATE_DEPS` for implementation. See INV-MOD-001–004 in the registry.
+- Put each production component's implementation in `src/<module>/src/`. Keep subordinate
+  files and private cross-TU contracts in `src/<module>/src/<component>/`. See
+  [the entrypoint guide](bin/AGENTS.md) for executables and tools.
+- Keep shared test headers in `src/<module>/tests/include/<module>_test/` or `tests/include/`.
+  Use `howdy_add_module_testing` for explicit test-only seams that cross module boundaries.
 - Prefer explicit dependency tables and callback structs over registries, DI containers, or
   virtual-interface frameworks.
-- Fix `clang-tidy` findings in production code instead of adding `NOLINT`. Route tolerated
-  exceptions through `base/best_effort.hpp`, and give same-typed adjacent parameters named struct
-  fields or `base/strong_types.hpp` types. `native-howdy-module-boundaries`
-  (`cmake/module_boundaries.cmake`) fails on any production suppression, diagnostic pragma,
-  `extern "C"`/`asm`/weak symbol, or CMake check-disabling flag that is not an exact line in
-  `tests/cmake/lint_suppressions.txt`; on a bare or globbed `NOLINT`; on test suppressions above
-  `tests/cmake/test_suppression_budget.txt` (lower it when one goes); and on a `.clang-tidy` change
-  missing from `tests/cmake/lint_config.lock`. Editing those three files is a Tier 2 change.
+- Fix `clang-tidy` findings in production. Use `base/best_effort.hpp` for tolerated exceptions
+  and named fields or `base/strong_types.hpp` types for same-typed adjacent parameters.
+  The repository checks allow exact suppressions at OS and ABI boundaries with an invariant tag.
+  Review changes to suppression lists, the test budget, and the clang-tidy lock as Tier 2.
 - Comment non-obvious *why* inline next to the code (rejected alternatives, security/ordering
   constraints, upstream workarounds) instead of narrating *what* code does or duplicating code-local
   rationale in `AGENTS.md`. A comment naming a workaround, temporary state, or known limitation

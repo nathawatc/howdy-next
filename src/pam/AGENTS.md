@@ -26,14 +26,7 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md).
 - The `Workaround` modes and the option catalog (`workaround=` values, defaults) live in
   `src/pam_catalog`, shared with the manual generator; the module keeps parsing and
   `ShouldAskForPassword`.
-- PAM loads the config only from its configured path (INV-PAM-CFG-001): `pam_howdy`'s closure
-  excludes `howdy_config_defaults` and `howdy_runtime_paths`, and `howdy_pam`
-  (`HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY`) makes `config_defaults/default_runtime_config.hpp`
-  fail to compile in any PAM target.
-- `pam_howdy` must not link vision, OpenCV, `howdy_storage`/codec, yyjson, the CLI, libcurl,
-  OpenSSL, compare, or model assets: `howdy_check_forbidden_closure(pam_howdy ...)` in
-  `bin/pam_howdy/CMakeLists.txt` fails configuration, and `pam-module-needed-libraries` and
-  `pam-module-exports` lock `DT_NEEDED` and the six `pam_sm_*` exports as goldens.
+- See INV-PAM-CFG-001 and INV-PAM-ISO-001 for the configured-path and link-closure contracts.
 - `src/pam/CMakeLists.txt` owns the PIC `howdy_pam` library.
   `bin/pam_howdy/CMakeLists.txt` owns the module and its install rule. `src/pam/po/` owns the
   gettext catalogs (`POTFILES` and `LINGUAS`, validated by `pam-translation-catalogs`).

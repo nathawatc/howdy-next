@@ -54,8 +54,13 @@ if(NOT CMAKE_CROSSCOMPILING)
 endif()
 
 if(NOT CMAKE_CROSSCOMPILING)
-  string(JOIN "|" howdy_guard_include_dirs ${HOWDY_LEGACY_INCLUDE_DIRS}
-              "${HOWDY_GENERATED_INSTALL_PATHS_DIR}")
+  string(JOIN "|" howdy_guard_include_dirs
+    "$<TARGET_PROPERTY:howdy_config_defaults,INTERFACE_INCLUDE_DIRECTORIES>"
+    "$<TARGET_PROPERTY:howdy_config,INTERFACE_INCLUDE_DIRECTORIES>"
+    "$<TARGET_PROPERTY:howdy_config_schema,INTERFACE_INCLUDE_DIRECTORIES>"
+    "$<TARGET_PROPERTY:howdy_config_file,INTERFACE_INCLUDE_DIRECTORIES>"
+    "$<TARGET_PROPERTY:howdy_support,INTERFACE_INCLUDE_DIRECTORIES>"
+    "$<TARGET_PROPERTY:howdy_base,INTERFACE_INCLUDE_DIRECTORIES>")
   add_test(
     NAME native-pam-explicit-config-guard
     COMMAND
@@ -82,6 +87,7 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_test(
     NAME native-howdy-module-boundaries
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            "-DMODULE_GRAPH=${PROJECT_BINARY_DIR}/module_graph.json"
             -P "${PROJECT_SOURCE_DIR}/cmake/module_boundaries.cmake"
   )
   add_test(

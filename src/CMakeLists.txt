@@ -13,7 +13,7 @@ endforeach()
 if(BUILD_TESTING)
   function(howdy_add_native_test target test_name)
     add_executable(${target} ${ARGN})
-    howdy_configure_native_test_target(${target})
+    howdy_configure_test_target(${target})
     add_test(NAME ${test_name} COMMAND ${target})
   endfunction()
 

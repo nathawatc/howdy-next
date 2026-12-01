@@ -1,0 +1,1 @@
+SUP-OSB|src/demo/src/allowed.cpp|int Allowed();  // NOLINT(misc-use-internal-linkage)|INV-NOPE-001

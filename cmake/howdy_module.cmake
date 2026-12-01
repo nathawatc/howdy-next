@@ -19,8 +19,6 @@
 #   Builds the entry and production units together for coverage, separate from the module archive.
 #   The replay test and module cover ordinary linting (INV-TIDY-001).
 #
-# Targets that still use the transitional include roots (howdy_configure_native_target) are marked
-# HOWDY_LEGACY_TARGET until their module is converted.
 
 function(howdy_add_module name)
   cmake_parse_arguments(
@@ -153,16 +151,55 @@ function(howdy_targets_below directory output)
   set(${output} "${targets}" PARENT_SCOPE)
 endfunction()
 
+# A plain target cannot expose another module's private directories through its own include path.
+function(howdy_check_module_include_roots module target)
+  foreach(property IN ITEMS INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES)
+    get_target_property(directories ${target} ${property})
+    foreach(directory IN LISTS directories)
+      string(REGEX REPLACE "^[$]<BUILD_INTERFACE:(.*)>$" "\\1" directory "${directory}")
+      cmake_path(NORMAL_PATH directory)
+      cmake_path(IS_PREFIX PROJECT_SOURCE_DIR "${directory}" NORMALIZE in_source)
+      if(NOT in_source)
+        continue()
+      endif()
+      file(RELATIVE_PATH relative "${PROJECT_SOURCE_DIR}" "${directory}")
+      if(relative STREQUAL "src/${module}/include" OR
+         (property STREQUAL "INCLUDE_DIRECTORIES" AND relative STREQUAL "src/${module}/src"))
+        continue()
+      endif()
+      cmake_path(IS_PREFIX PROJECT_BINARY_DIR "${directory}" NORMALIZE in_build)
+      if(in_build AND module MATCHES "^(install_paths|version)$")
+        continue()
+      endif()
+      howdy_module_finding(
+        INC-CLOSURE "src/${module}/CMakeLists.txt:1" "foreign or private include root ${relative}"
+        "INV-MOD-001: managed targets see peer interfaces only by linking them"
+        "declare a module dependency or keep the private include under src/${module}/src"
+        "docs/INVARIANTS.md (INV-MOD-001)")
+    endforeach()
+  endforeach()
+endfunction()
+
 # Checks the module graph once every target exists, and writes module_graph.json.
 function(howdy_finalize_modules)
   get_property(modules GLOBAL PROPERTY HOWDY_MODULES)
+  list(LENGTH modules module_count)
+  list(REMOVE_DUPLICATES modules)
+  list(LENGTH modules unique_count)
+  if(NOT module_count EQUAL unique_count)
+    howdy_module_finding(
+      UNMANAGED-TARGET "src/CMakeLists.txt:1" "a module name is registered more than once"
+      "INV-MOD-002: each src/ folder has one module target"
+      "register one target with howdy_add_module in each folder"
+      "docs/INVARIANTS.md (INV-MOD-002)")
+  endif()
   set(module_targets)
   foreach(module IN LISTS modules)
     get_property(target GLOBAL PROPERTY "HOWDY_MODULE_TARGET_${module}")
     list(APPEND module_targets "${target}")
   endforeach()
 
-  # (a) Every library under src/ outside a tests/ directory is a module or a marked legacy target.
+  # (a) Every library under src/ outside a tests/ directory is owned by a module.
   set(src_targets)
   get_property(top_directories DIRECTORY "${PROJECT_SOURCE_DIR}" PROPERTY SUBDIRECTORIES)
   if("${PROJECT_SOURCE_DIR}/src" IN_LIST top_directories)
@@ -174,12 +211,11 @@ function(howdy_finalize_modules)
     get_target_property(type ${target} TYPE)
     file(RELATIVE_PATH relative_dir "${PROJECT_SOURCE_DIR}" "${target_dir}")
     # Test seams (<module>_testing) and compile_commands mirrors belong to their module.
-    if(NOT type MATCHES "^(STATIC_LIBRARY|OBJECT_LIBRARY|INTERFACE_LIBRARY|MODULE_LIBRARY)$"
+    if(NOT type MATCHES "^(STATIC|SHARED|OBJECT|INTERFACE|MODULE)_LIBRARY$"
        OR relative_dir MATCHES "/tests(/|$)" OR target MATCHES "(_testing|__compile_commands)$")
       continue()
     endif()
-    get_target_property(legacy ${target} HOWDY_LEGACY_TARGET)
-    if(NOT target IN_LIST module_targets AND NOT legacy)
+    if(NOT target IN_LIST module_targets)
       howdy_module_finding(
         UNMANAGED-TARGET "${relative_dir}/CMakeLists.txt:1" "${target} is not a module"
         "INV-MOD-002: each src/ folder is one module target made by howdy_add_module"
@@ -191,9 +227,11 @@ function(howdy_finalize_modules)
   # Direct module dependencies, for the cycle and purity checks and the graph.
   foreach(module IN LISTS modules)
     get_property(target GLOBAL PROPERTY "HOWDY_MODULE_TARGET_${module}")
+    howdy_check_module_include_roots("${module}" "${target}")
     howdy_link_closure(${target} closure)
     set(closure_${module} "${closure}")
     set(direct)
+    set(public_direct)
     get_target_property(type ${target} TYPE)
     set(link_properties INTERFACE_LINK_LIBRARIES)
     if(NOT type STREQUAL "INTERFACE_LIBRARY")
@@ -202,17 +240,26 @@ function(howdy_finalize_modules)
     foreach(property IN LISTS link_properties)
       get_target_property(items ${target} ${property})
       foreach(item IN LISTS items)
-        string(REGEX REPLACE "^\\$<LINK_ONLY:(.*)>$" "\\1" item "${item}")
+        set(link_only FALSE)
+        if(item MATCHES "^[$]<LINK_ONLY:(.*)>$")
+          set(item "${CMAKE_MATCH_1}")
+          set(link_only TRUE)
+        endif()
         if(TARGET "${item}")
           get_target_property(dependency_module "${item}" HOWDY_MODULE)
           if(dependency_module AND NOT dependency_module STREQUAL module)
             list(APPEND direct "${dependency_module}")
+            if(property STREQUAL "INTERFACE_LINK_LIBRARIES" AND NOT link_only)
+              list(APPEND public_direct "${dependency_module}")
+            endif()
           endif()
         endif()
       endforeach()
     endforeach()
     list(REMOVE_DUPLICATES direct)
+    list(REMOVE_DUPLICATES public_direct)
     set(deps_${module} "${direct}")
+    set(public_deps_${module} "${public_direct}")
   endforeach()
 
   foreach(module IN LISTS modules)
@@ -235,15 +282,14 @@ function(howdy_finalize_modules)
           "docs/INVARIANTS.md (INV-MOD-002)")
       endif()
     endforeach()
-    # (f) A pure or interface module links only pure and interface modules, and no legacy target.
+    # (f) A pure or interface module links only pure and interface modules.
     if(kind MATCHES "^(pure|interface)$")
       foreach(item IN LISTS closure_${module})
         if(NOT TARGET "${item}" OR item STREQUAL target)
           continue()
         endif()
         get_target_property(item_kind "${item}" HOWDY_MODULE_KIND)
-        get_target_property(item_legacy "${item}" HOWDY_LEGACY_TARGET)
-        if(item_legacy OR (item_kind AND NOT item_kind MATCHES "^(pure|interface)$"))
+        if(item_kind AND NOT item_kind MATCHES "^(pure|interface)$")
           howdy_module_finding(
             LAYER "src/${module}/CMakeLists.txt:1"
             "${kind} module ${module} links ${item} (${item_kind})"
@@ -265,6 +311,25 @@ function(howdy_finalize_modules)
         "INV-MOD-004: Vision and cli own the OpenCV dependency. Compare reaches it through vision"
         "move the OpenCV-facing code into vision" "docs/INVARIANTS.md (INV-MOD-004)")
     endif()
+  endforeach()
+
+  foreach(folder IN ITEMS bin tools)
+    if(NOT "${PROJECT_SOURCE_DIR}/${folder}" IN_LIST top_directories)
+      continue()
+    endif()
+    howdy_targets_below("${PROJECT_SOURCE_DIR}/${folder}" artifact_targets)
+    foreach(entry IN LISTS artifact_targets)
+      string(REGEX REPLACE "\\|.*$" "" artifact "${entry}")
+      if(artifact MATCHES "__compile_commands$")
+        continue()
+      endif()
+      howdy_check_forbidden_closure(
+        ${artifact} RULE TESTING-LINK
+        INVARIANT "INV-TEST-001: production targets never link a *_testing seam"
+        FIX "link the *_testing target only from tests" DOCS "docs/INVARIANTS.md (INV-TEST-001)"
+        FORBIDDEN_REGEX "_testing$"
+      )
+    endforeach()
   endforeach()
 
   # (d) Everything linked into the PAM module is position-independent.
@@ -308,13 +373,15 @@ function(howdy_finalize_modules)
       math(EXPR path_index "${path_index} + 1")
     endforeach()
     string(JSON entry SET "${entry}" tier2_paths "${paths_json}")
-    set(deps_json "[]")
-    set(dep_index 0)
-    foreach(dependency IN LISTS deps_${module})
-      string(JSON deps_json SET "${deps_json}" ${dep_index} "\"${dependency}\"")
-      math(EXPR dep_index "${dep_index} + 1")
+    foreach(graph_key IN ITEMS deps public_deps)
+      set(deps_json "[]")
+      set(dep_index 0)
+      foreach(dependency IN LISTS ${graph_key}_${module})
+        string(JSON deps_json SET "${deps_json}" ${dep_index} "\"${dependency}\"")
+        math(EXPR dep_index "${dep_index} + 1")
+      endforeach()
+      string(JSON entry SET "${entry}" ${graph_key} "${deps_json}")
     endforeach()
-    string(JSON entry SET "${entry}" deps "${deps_json}")
     string(JSON json SET "${json}" modules ${index} "${entry}")
     math(EXPR index "${index} + 1")
   endforeach()

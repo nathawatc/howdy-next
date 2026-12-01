@@ -4,8 +4,8 @@ howdy_add_native_test(
  runtime_descriptor_message_test.cpp
 )
 target_link_libraries(
- howdy_runtime_descriptor_message_test
- PRIVATE howdy_protocol
+  howdy_runtime_descriptor_message_test PRIVATE
+    howdy_protocol howdy_base howdy_support
 )
 
 # The fuzz entry, run over fixed inputs so every build exercises it.
@@ -16,8 +16,8 @@ howdy_add_native_test(
  runtime_descriptor_message_fuzz_replay.cpp
 )
 target_link_libraries(
- howdy_runtime_descriptor_message_fuzz_replay
- PRIVATE howdy_protocol
+  howdy_runtime_descriptor_message_fuzz_replay PRIVATE
+    howdy_protocol howdy_base howdy_support
 )
 
 if(HOWDY_BUILD_FUZZERS)
@@ -29,4 +29,6 @@ if(HOWDY_BUILD_FUZZERS)
 endif()
 
 howdy_add_native_test(howdy_helper_channel_test native-helper-channel helper_channel_test.cpp)
-target_link_libraries(howdy_helper_channel_test PRIVATE howdy_protocol)
+target_link_libraries(howdy_helper_channel_test PRIVATE howdy_protocol
+  howdy_base howdy_support
+)

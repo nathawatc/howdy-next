@@ -7,7 +7,9 @@ howdy_add_native_test(
  user_models_failure_test.cpp
  user_models_verified_ops_test.cpp
 )
-target_link_libraries(howdy_user_models_test PRIVATE howdy_storage howdy_storage_testing)
+target_link_libraries(howdy_user_models_test PRIVATE howdy_storage howdy_storage_testing
+  howdy_base howdy_storage_readiness howdy_support
+)
 
 howdy_add_native_test(
  howdy_user_model_codec_test
@@ -18,13 +20,16 @@ howdy_add_native_test(
  user_model_codec_limits_test.cpp
 )
 target_link_libraries(
- howdy_user_model_codec_test PRIVATE howdy_storage PkgConfig::YYJSON
+  howdy_user_model_codec_test PRIVATE
+    howdy_storage PkgConfig::YYJSON howdy_base howdy_storage_readiness howdy_support
 )
 
 add_executable(howdy_storage_fault_matrix_test storage_fault_matrix_test.cpp)
-howdy_configure_native_test_target(howdy_storage_fault_matrix_test)
+howdy_configure_test_target(howdy_storage_fault_matrix_test)
 target_link_libraries(howdy_storage_fault_matrix_test PRIVATE howdy_storage_testing
-                      howdy_support_testing)
+                      howdy_support_testing
+  howdy_base howdy_storage howdy_storage_readiness howdy_support
+)
 add_test(NAME native-storage-fault-matrix
          COMMAND howdy_storage_fault_matrix_test
            "${CMAKE_CURRENT_SOURCE_DIR}/fault_matrix.tsv"
@@ -50,3 +55,7 @@ howdy_add_golden_test(
   native-storage-transaction-state-diagram GOLDEN golden/transaction_states.mmd
   COMMAND ${howdy_test_emulator} "$<TARGET_FILE:howdy_storage_fault_matrix_test>"
 )
+
+foreach(target IN ITEMS howdy_user_model_codec_test howdy_storage_fault_matrix_test)
+  target_include_directories(${target} PRIVATE ../src)
+endforeach()

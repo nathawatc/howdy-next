@@ -21,10 +21,6 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 
 ## Package Invariants
 
-- `howdy` is the sole installed user-facing CLI; install privileged helpers (`howdy-compare`, setuid
-  `howdy-auth-helper`) under `<libexecdir>/howdy`.
-- Keep shared face and lexical capture policy in `base/` so config, storage, compare, and CLI
-  can link it without linking vision.
 - Reuse `support/fd_io.hpp`, `support/atomic_files.hpp`, and `support/file_security.hpp` for bounded
   I/O, staged files, and secure paths.
 - Pass paths unnormalized into `file_security.hpp` public entry points (`*DirectoryTree`,
@@ -40,19 +36,9 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
   embedded `\0`, symlink root/ancestor/leaf, and out-of-root targets).
 - Run shared model readiness/integrity checks (`model_assets/model_file.hpp`) before inference or
   authentication.
-- Expose OpenCV headers as system includes through `howdy_opencv`.
-- Generated headers are reached only by linking their INTERFACE target: `howdy_install_paths`
-  (`install_paths/install_paths.hpp`) and `howdy_version` (`howdy/version.hpp`).
 - Cross-process wire formats live in `include/protocol/` (`runtime_descriptor_message.hpp`,
   `compare_descriptors.hpp`, `compare_verdict.hpp`); use their shared constants/codec and reject any
   deviation.
-- `src/<module>/CMakeLists.txt` for converted modules, `src/CMakeLists.txt` for legacy targets,
-  `bin/*/CMakeLists.txt`, `tools/*/CMakeLists.txt`, and
-  `src/<module>/tests/CMakeLists.txt` own target membership: keep each translation unit in one
-  intended target. The exceptions rebuild units in another configuration: fuzzers, for coverage,
-  and `howdy_compare_sandbox_unsupported_arch_test`. `HOWDY_LEGACY_INCLUDE_DIRS` (root
-  `CMakeLists.txt`) still puts every module's `include/` and `src/` on each target's path; include
-  another module's private `src/` headers only where the code already did.
 - `config_schema` owns the typed config values and defaults. `runtime_paths` owns environment
   overrides and installed-path fallback (INV-PATHS-002).
 - The pure `howdy_docs_reference` library in `src/docs` renders the command and configuration
