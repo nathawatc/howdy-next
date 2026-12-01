@@ -6,7 +6,8 @@
 
 set(HOWDY_TIER2_PATH_REGEXES
   # OS-facing and security-boundary modules.
-  "^src/(auth_helper|compare|install_paths|model_assets|pam|protocol|runtime_descriptors|support)/"
+  "^src/(auth_helper|compare(_sandbox|_privileges)?|install_paths|model_assets|pam|protocol)/"
+  "^src/(runtime_descriptors|support)/"
   "^src/config/src/(config_utils/file_ops\\.cpp|runtime_config_loader|runtime_paths)"
   "^src/storage/src/user_model_store/(mutations\\.cpp|readiness|transaction\\.cpp)"
   "^bin/"
@@ -31,7 +32,7 @@ set(HOWDY_TIER2_PATH_REGEXES
 
 # Changes that need the privileged installed end-to-end suite (G10).
 set(HOWDY_E2E_PATH_REGEXES
-  "^src/(auth_helper|compare|pam|runtime_descriptors)/"
+  "^src/(auth_helper|compare(_sandbox|_privileges)?|pam|runtime_descriptors)/"
   "^bin/"
   "^tests/e2e/"
   "^cmake/install_"

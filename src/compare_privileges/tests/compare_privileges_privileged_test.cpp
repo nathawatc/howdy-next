@@ -1,5 +1,5 @@
 #include "base/error_message.hpp"
-#include "compare/privileges.hpp"
+#include "compare_privileges/privileges.hpp"
 #include "compare_test/compare_privileges_test_groups.hpp"
 #include "compare_test/compare_privileges_test_support.hpp"
 

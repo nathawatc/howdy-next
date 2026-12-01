@@ -1,6 +1,6 @@
 #include "compare/entrypoint.hpp"
 #include "compare/entrypoint/dependencies.hpp"
-#include "compare/sandbox.hpp"
+#include "compare_sandbox/sandbox.hpp"
 #include "compare_test/compare_descriptor_test_support.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
 #include "protocol/compare_descriptors.hpp"

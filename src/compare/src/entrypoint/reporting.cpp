@@ -1,5 +1,6 @@
 #include "base/error_message.hpp"
-#include "compare/sandbox.hpp"
+#include "compare_privileges/hardening_proofs.hpp"
+#include "compare_sandbox/sandbox.hpp"
 #include "internal.hpp"
 
 #include <iostream>

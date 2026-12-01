@@ -5,9 +5,10 @@
 #include "compare/engine.hpp"
 #include "compare/entrypoint/dependencies.hpp"
 #include "compare/logic.hpp"
-#include "compare/privileges.hpp"
 #include "compare/processing.hpp"
-#include "compare/sandbox.hpp"
+#include "compare_privileges/hardening_proofs.hpp"
+#include "compare_privileges/privileges.hpp"
+#include "compare_sandbox/sandbox.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_schema/runtime_config.hpp"
 #include "entrypoint/internal.hpp"
@@ -81,7 +82,7 @@ namespace {
 	auto DisableTracing(const howdy::native::CompareEntrypointDependencies *dependencies)
 	    -> howdy::native::CompareSandboxResult {
 		if (dependencies == nullptr) {
-			return howdy::native::DisableCompareTracing();
+			return howdy::native::CheckCompareTracing();
 		}
 		if (dependencies->disable_tracing != nullptr) {
 			return dependencies->disable_tracing(dependencies->context);

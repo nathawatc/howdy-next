@@ -1,6 +1,6 @@
-#include "compare/sandbox.hpp"
-#include "compare/sandbox/internal.hpp"
-#include "compare_test/compare_sandbox_test_groups.hpp"
+#include "compare_sandbox/sandbox.hpp"
+#include "compare_sandbox_test_groups.hpp"
+#include "sandbox/internal.hpp"
 #include "support/prctl_types.hpp"
 #include "test_support.hpp"
 

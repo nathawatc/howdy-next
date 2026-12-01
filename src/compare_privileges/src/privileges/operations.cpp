@@ -1,7 +1,7 @@
 #include "base/error_message.hpp"
-#include "compare/privileges.hpp"
-#include "compare/privileges/internal.hpp"
+#include "compare_privileges/privileges.hpp"
 #include "internal.hpp"
+#include "privileges/dependencies.hpp"
 #include "support/prctl_types.hpp"
 
 #include <algorithm>

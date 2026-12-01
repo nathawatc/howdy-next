@@ -1,7 +1,7 @@
 #pragma once
 
-#include "compare/privileges.hpp"
-#include "compare/privileges/internal.hpp"
+#include "compare_privileges/privileges.hpp"
+#include "privileges/dependencies.hpp"
 
 #include <expected>
 #include <optional>

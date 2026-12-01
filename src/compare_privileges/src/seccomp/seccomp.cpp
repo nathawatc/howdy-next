@@ -1,11 +1,13 @@
-#include "compare/sandbox.hpp"
-#include "compare/sandbox/internal.hpp"
+#include "compare_privileges/hardening_proofs.hpp"
+#include "compare_privileges/privileges.hpp"
+#include "seccomp/internal.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cerrno>
 #include <cstddef>
+#include <expected>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -29,7 +31,7 @@ namespace {
 
 	using howdy::native::CompareSeccompResult;
 	using howdy::native::CompareSeccompStatus;
-	using howdy::native::compare_sandbox_internal::CompareSeccompDependencies;
+	using howdy::native::compare_privileges_internal::CompareSeccompDependencies;
 
 #ifdef HOWDY_SECCOMP_UNSUPPORTED_ARCH
 	// Set by the build, which tests this path where the architecture does have a filter.
@@ -106,15 +108,15 @@ namespace {
 	    -> bool {
 		errno            = 0;
 		const int probed = dependencies.seccomp(
-		    dependencies.context, howdy::native::compare_sandbox_internal::kSeccompSetModeFilter, 0,
-		    nullptr);
+		    dependencies.context, howdy::native::compare_privileges_internal::kSeccompSetModeFilter,
+		    0, nullptr);
 		return probed >= 0 || errno != EINVAL;
 	}
 #endif
 
 }  // namespace
 
-namespace howdy::native::compare_sandbox_internal {
+namespace howdy::native::compare_privileges_internal {
 
 	auto BuildCompareSeccompFilter() -> std::vector<struct sock_filter> {
 #ifdef HOWDY_SECCOMP_UNSUPPORTED_ARCH
@@ -448,15 +450,38 @@ namespace howdy::native::compare_sandbox_internal {
 #endif
 	}
 
-}  // namespace howdy::native::compare_sandbox_internal
+}  // namespace howdy::native::compare_privileges_internal
 
 namespace howdy::native {
 
 	auto ApplyCompareSeccompFilter() -> CompareSeccompResult {
-		return compare_sandbox_internal::ApplyCompareSeccompFilter({
+		return compare_privileges_internal::ApplyCompareSeccompFilter({
 		    .context = nullptr,
 		    .seccomp = SystemSeccomp,
 		});
+	}
+
+	auto InstallCompareSeccomp(DroppedPrivilegesProof &&dropped)
+	    -> std::expected<LockedDownProof, CompareSeccompResult> {
+		const auto consumed = std::move(dropped);
+		if (!consumed.valid_) {
+			return std::unexpected(CompareSeccompResult{
+			    .status       = CompareSeccompStatus::kInvalidDependencies,
+			    .error_number = EINVAL,
+			});
+		}
+		const auto result = ApplyCompareSeccompFilter();
+		switch (result.status) {
+			case CompareSeccompStatus::kOk:
+			case CompareSeccompStatus::kUnsupported:
+			case CompareSeccompStatus::kUnsupportedArchitecture:
+				return LockedDownProof{result};
+			case CompareSeccompStatus::kFilterConstructionFailure:
+			case CompareSeccompStatus::kInstallationFailure:
+			case CompareSeccompStatus::kInvalidDependencies:
+				break;
+		}
+		return std::unexpected(result);
 	}
 
 }  // namespace howdy::native

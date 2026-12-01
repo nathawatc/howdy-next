@@ -1,6 +1,6 @@
 #pragma once
-
-#include "compare/sandbox.hpp"
+#include "compare_privileges/hardening_proofs.hpp"
+#include "compare_sandbox/sandbox.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <cstdint>

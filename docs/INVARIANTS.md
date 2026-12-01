@@ -34,6 +34,8 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | cli                 | 1    | `src/cli`                 |
 | command_catalog     | 1    | `src/command_catalog`     |
 | compare             | 2    | `src/compare`             |
+| compare_privileges  | 2    | `src/compare_privileges`  |
+| compare_sandbox     | 2    | `src/compare_sandbox`     |
 | config              | 2    | `src/config`              |
 | config_defaults     | 1    | `src/config_defaults`     |
 | config_file         | 2    | `src/config_file`         |
@@ -89,7 +91,8 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | INV-PAM-CHILD-001 | Children are signalled and reaped through a spawn-time pidfd; ECHILD or ESRCH marks a child reaped elsewhere, and it is never touched again | pam | 2 | `pam-child-spawn`, `pam-process-wait`, `pam-compare-process-runtime` | enforced |
 | INV-SSH-WONTFIX | `abort_if_ssh` reads caller-controlled environment markers; it is a convenience, not a security boundary, and its bypass is a settled contract | pam | 2 | `pam-session-probe` | judgement |
 | INV-CMP-ORDER-001 | Compare hardens in order: tracing off, sandbox limits, privilege drop, seccomp, then engine and threads | compare | 2 | `native-compare-processing`, `native-compare-sandbox`, `native-compare-privileges` | enforced |
-| INV-CMP-SECCOMP-001 | The compare seccomp filter changes only through its reviewed golden listing | compare | 2 | `native-compare-seccomp-allowlist`, `native-compare-sandbox-unsupported-arch` | enforced |
+| INV-CMP-SANDBOX-001 | Tracer inspection and all sandbox limits must succeed before the corresponding proof is issued | compare_sandbox | 2 | `native-compare-sandbox` | enforced |
+| INV-CMP-SECCOMP-001 | The compare seccomp filter changes only through its reviewed golden listing | compare_privileges | 2 | `native-compare-seccomp-allowlist`, `native-compare-sandbox-unsupported-arch` | enforced |
 | INV-AUTH-001 | The setuid helper validates the username and descriptor 3 before opening any file, and fails closed | auth_helper | 2 | `native-auth-helper`, `native-auth-helper-open-guard` | enforced |
 | INV-PROTO-001 | Cross-process wire formats go through the shared codec and reject any deviation | protocol | 2 | `native-runtime-descriptor-message`, `native-runtime-descriptor-message-fuzz-replay` | enforced |
 | INV-PROTO-002 | The helper validates and pins an AF_UNIX SOCK_SEQPACKET socket before opening any runtime file | protocol | 2 | `native-helper-channel`, `native-auth-helper-open-guard` | enforced |
@@ -115,7 +118,7 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | INV-BIN-001 | The installed binaries' linked libraries change only through reviewed goldens | bin | 2 | `native-howdy-needed-libraries`, `native-howdy-compare-needed-libraries`, `native-howdy-auth-helper-needed-libraries` | enforced |
 | UPS-001 | OpenCV 5.0.0 through 5.1.0 log a false-positive DNN target warning; Howdy filters exactly that record | vision | 1 | `native-face-model` | enforced |
 | UPS-002 | glibc's `<sys/pidfd.h>` lacks include and C++ linkage guards, so one translation unit includes it inside `extern "C"` | pam | 2 | `pam-child-spawn` | judgement |
-| UPS-003 | Kernel UAPI ioctl macros resolve through sub-headers misc-include-cleaner ignores, so `seccomp.cpp` keeps two suppressed includes | compare | 2 | `native-compare-sandbox` | judgement |
+| UPS-003 | Kernel UAPI ioctl macros resolve through sub-headers misc-include-cleaner ignores, so `seccomp.cpp` keeps two suppressed includes | compare_privileges | 2 | `native-compare-seccomp` | judgement |
 | UPS-004 | GCC's UBSan null-pointer checks make comparing a constexpr array element's address with `nullptr` non-constant, so the asan preset drops those three checks under GCC | repository | 2 | the asan preset build (G5) | judgement |
 | UPS-005 | Nix links yyjson statically while Arch links it dynamically, so the `DT_NEEDED` goldens leave `libyyjson.so` out | repository | 2 | `native-howdy-needed-libraries` | judgement |
 

@@ -2,7 +2,7 @@
 
 #include "base/best_effort.hpp"
 #include "compare/capture_session.hpp"
-#include "compare/privileges.hpp"
+#include "compare_privileges/privileges.hpp"
 #include "protocol/compare_exit.hpp"
 
 #include <exception>

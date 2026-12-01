@@ -5,7 +5,7 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 foreach(module IN ITEMS base version install_paths command_catalog pam_catalog support
                         protocol runtime_paths config_schema model_assets config_file
                         storage_readiness config runtime_descriptors config_defaults
-                        storage vision)
+                        storage vision compare_sandbox compare_privileges)
   add_subdirectory(${module})
 endforeach()
 
@@ -37,24 +37,6 @@ target_link_libraries(
  PUBLIC howdy_opencv
  PRIVATE howdy_vision
 )
-
-add_library(
- howdy_compare_privileges STATIC
- compare/src/privileges.cpp
- compare/src/privileges/internal.hpp
- compare/src/privileges/operations.cpp
- compare/src/privileges/verification.cpp
-)
-howdy_configure_native_target(howdy_compare_privileges)
-target_link_libraries(howdy_compare_privileges PRIVATE howdy_support)
-
-add_library(
- howdy_compare_sandbox STATIC
- compare/src/sandbox.cpp
- compare/src/sandbox/seccomp.cpp
-)
-howdy_configure_native_target(howdy_compare_sandbox)
-target_link_libraries(howdy_compare_sandbox PRIVATE howdy_support)
 
 add_library(howdy_compare_processing STATIC compare/src/processing.cpp)
 howdy_configure_native_target(howdy_compare_processing)
@@ -169,7 +151,7 @@ if(BUILD_TESTING)
   set(native_test_modules
       base command_catalog config_file app auth_helper compare config
       storage vision cli protocol runtime_paths config_schema model_assets support
-      storage_readiness)
+      storage_readiness compare_sandbox compare_privileges)
   foreach(module IN LISTS native_test_modules)
     add_subdirectory(${module}/tests)
   endforeach()

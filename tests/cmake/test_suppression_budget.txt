@@ -3,7 +3,8 @@
 # a Tier 2 change. Checked by native-howdy-module-boundaries.
 src/auth_helper/tests 1
 src/cli/tests 2
-src/compare/tests 6
+src/compare/tests 4
+src/compare_privileges/tests 2
 src/config/tests 2
 src/pam/tests 12
 src/protocol/tests 3

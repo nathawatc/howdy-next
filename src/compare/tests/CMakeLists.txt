@@ -100,18 +100,6 @@ target_link_libraries(
 )
 
 howdy_add_native_test(
- howdy_compare_privileges_test
- native-compare-privileges
- compare_privileges_test.cpp
- compare_privileges_non_root_test.cpp
- compare_privileges_privileged_test.cpp
- compare_privileges_fatal_test.cpp
-)
-target_link_libraries(
- howdy_compare_privileges_test PRIVATE howdy_compare_privileges
-)
-
-howdy_add_native_test(
  howdy_compare_processing_test
  native-compare-processing
  compare_processing_test.cpp
@@ -120,67 +108,10 @@ target_link_libraries(
  howdy_compare_processing_test PRIVATE howdy_compare_processing
 )
 
-howdy_add_native_test(
- howdy_compare_sandbox_test
- native-compare-sandbox
- compare_sandbox_test.cpp
- compare_sandbox_limit_test.cpp
- compare_sandbox_tracing_test.cpp
- compare_sandbox_seccomp_test.cpp
- compare_sandbox_seccomp_exec_test.cpp
-)
-target_link_libraries(howdy_compare_sandbox_test PRIVATE howdy_compare_sandbox)
-
-add_executable(howdy_seccomp_allowlist_dump seccomp_allowlist_dump.cpp)
-howdy_configure_native_test_target(howdy_seccomp_allowlist_dump)
-target_link_libraries(howdy_seccomp_allowlist_dump PRIVATE howdy_compare_sandbox)
-set(howdy_seccomp_arch "${CMAKE_SYSTEM_PROCESSOR}")
-if(howdy_seccomp_arch MATCHES "^(AMD64|amd64)$")
-  set(howdy_seccomp_arch x86_64)
-elseif(howdy_seccomp_arch STREQUAL "arm64")
-  set(howdy_seccomp_arch aarch64)
-endif()
-set(howdy_seccomp_golden
-    "${CMAKE_CURRENT_SOURCE_DIR}/golden/seccomp_allowlist-${howdy_seccomp_arch}.txt")
-# Each architecture has its own syscall table and needs its own reviewed golden. To add one, create
-# the empty file, reconfigure, and run the test with HOWDY_UPDATE_GOLDENS=1.
-if(EXISTS "${howdy_seccomp_golden}")
-  howdy_add_golden_test(
-    native-compare-seccomp-allowlist
-    GOLDEN "${howdy_seccomp_golden}"
-    COMMAND ${howdy_test_emulator} "$<TARGET_FILE:howdy_seccomp_allowlist_dump>"
-  )
-else()
-  message(STATUS "No seccomp allowlist golden for ${howdy_seccomp_arch}; "
-                 "native-compare-seccomp-allowlist is not registered")
-endif()
-
-# Big-endian and other targets without a filter, on any build: the sandbox is compiled in with the
-# filter left out. howdy_compare_sandbox owns these sources for clang-tidy (INV-TIDY-001).
-howdy_add_native_test(
- howdy_compare_sandbox_unsupported_arch_test
- native-compare-sandbox-unsupported-arch
- compare_sandbox_test.cpp
- compare_sandbox_limit_test.cpp
- compare_sandbox_tracing_test.cpp
- compare_sandbox_seccomp_test.cpp
- compare_sandbox_seccomp_exec_test.cpp
- ${PROJECT_SOURCE_DIR}/src/compare/src/sandbox.cpp
- ${PROJECT_SOURCE_DIR}/src/compare/src/sandbox/seccomp.cpp
-)
-target_compile_definitions(
- howdy_compare_sandbox_unsupported_arch_test
- PRIVATE HOWDY_SECCOMP_UNSUPPORTED_ARCH=1
-)
-set_target_properties(
- howdy_compare_sandbox_unsupported_arch_test
- PROPERTIES HOWDY_SKIP_COMPILE_COMMANDS ON
-)
-
 # ASan reserves far more address space than the sandbox's RLIMIT_AS allows and slows compare past
 # its RLIMIT_CPU, so tests that apply the real limits or filter run only uninstrumented.
 set_property(
-  TEST native-compare-sandbox native-compare-sandbox-unsupported-arch native-compare-no-model
+  TEST native-compare-no-model
        native-compare-entrypoint-success
   APPEND PROPERTY LABELS no-sanitizer
 )

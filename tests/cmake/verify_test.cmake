@@ -18,7 +18,7 @@ set(tier_cases
   "1|src/cli/tests/add_test.cpp"
   "1|README.md"
   "1|AGENTS.md"
-  "2|src/compare/src/sandbox/seccomp.cpp"
+  "2|src/compare_privileges/src/seccomp/seccomp.cpp"
   "2|src/support/include/support/file_security.hpp"
   "2|src/storage/src/user_model_store/transaction.cpp"
   "2|src/storage/src/user_model_store/mutations.cpp"

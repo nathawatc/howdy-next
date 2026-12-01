@@ -1,6 +1,7 @@
-#include "compare/sandbox.hpp"
+#include "compare_sandbox/sandbox.hpp"
 
-#include "compare/sandbox/internal.hpp"
+#include "base/strong_types.hpp"
+#include "sandbox/internal.hpp"
 #include "support/eintr.hpp"
 #include "support/prctl_types.hpp"
 #include "support/scoped_fd.hpp"
@@ -10,6 +11,7 @@
 #include <cerrno>
 #include <charconv>
 #include <cstddef>
+#include <expected>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -369,7 +371,7 @@ namespace howdy::native::compare_sandbox_internal {
 
 namespace howdy::native {
 
-	auto DisableCompareTracing() -> CompareSandboxResult {
+	auto CheckCompareTracing() -> CompareSandboxResult {
 		return compare_sandbox_internal::DisableCompareTracing({
 		    .context         = nullptr,
 		    .prctl           = howdy::native::SystemPrctl,
@@ -385,6 +387,29 @@ namespace howdy::native {
 		                         .setrlimit = SystemSetrlimit,
 		                         .prctl     = howdy::native::SystemPrctl,
 		                     });
+	}
+
+	auto DisableCompareTracing() -> std::expected<TracingDisabledProof, CompareSandboxResult> {
+		const auto result = CheckCompareTracing();
+		if (result.status != CompareSandboxStatus::kOk) {
+			return std::unexpected(result);
+		}
+		return TracingDisabledProof{};
+	}
+
+	auto ApplyCompareSandbox(const TracingDisabledProof &tracing, TimeoutSeconds timeout)
+	    -> std::expected<SandboxLimitsProof, CompareSandboxResult> {
+		if (!tracing.valid_) {
+			return std::unexpected(CompareSandboxResult{
+			    .status       = CompareSandboxStatus::kInvalidDependencies,
+			    .error_number = EINVAL,
+			});
+		}
+		const auto result = ApplyCompareSandbox(timeout.Get());
+		if (result.status != CompareSandboxStatus::kOk) {
+			return std::unexpected(result);
+		}
+		return SandboxLimitsProof{};
 	}
 
 }  // namespace howdy::native

@@ -1,7 +1,7 @@
 // Prints the compare seccomp filter as a reviewable artifact: a per-syscall verdict summary and an
 // annotated listing of every BPF instruction. native-compare-seccomp-allowlist compares the output
 // with the committed golden for the build architecture, so any filter change is a reviewed diff.
-#include "compare/sandbox/internal.hpp"
+#include "seccomp/internal.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -26,10 +26,10 @@
 
 namespace {
 
-	using howdy::native::compare_sandbox_internal::BuildCompareSeccompFilter;
-	using howdy::native::compare_sandbox_internal::kSeccompRetData;
-	using howdy::native::compare_sandbox_internal::kSeccompRetErrno;
-	using howdy::native::compare_sandbox_internal::kSeccompRetKillProcess;
+	using howdy::native::compare_privileges_internal::BuildCompareSeccompFilter;
+	using howdy::native::compare_privileges_internal::kSeccompRetData;
+	using howdy::native::compare_privileges_internal::kSeccompRetErrno;
+	using howdy::native::compare_privileges_internal::kSeccompRetKillProcess;
 
 	struct NamedValue {
 		std::int64_t     number = 0;

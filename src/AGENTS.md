@@ -8,7 +8,9 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 - [`auth_helper/AGENTS.md`](auth_helper/AGENTS.md): setuid helper that opens runtime
   descriptors
 - [`cli/AGENTS.md`](cli/AGENTS.md): user-facing subcommands
-- [`compare/AGENTS.md`](compare/AGENTS.md): compare process, privilege drop, sandbox
+- [`compare/AGENTS.md`](compare/AGENTS.md): compare process orchestration
+- [`compare_sandbox/AGENTS.md`](compare_sandbox/AGENTS.md): tracing and resource limits
+- [`compare_privileges/AGENTS.md`](compare_privileges/AGENTS.md): credentials and seccomp
 - [`config/AGENTS.md`](config/AGENTS.md): config schema, loader, secure writes
 - [`config_file/AGENTS.md`](config_file/AGENTS.md): verified config opens and descriptor adoption
 - [`runtime_descriptors/AGENTS.md`](runtime_descriptors/AGENTS.md): shared runtime file opener

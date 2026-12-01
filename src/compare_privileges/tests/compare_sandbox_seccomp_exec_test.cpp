@@ -1,6 +1,10 @@
-#include "compare/sandbox.hpp"
-#include "compare/sandbox/internal.hpp"
+#include "base/strong_types.hpp"
+#include "compare_privileges/hardening_proofs.hpp"
+#include "compare_privileges_testing/forge_proofs.hpp"
+#include "compare_sandbox/sandbox.hpp"
+#include "compare_sandbox_testing/forge_proofs.hpp"
 #include "compare_test/compare_sandbox_test_groups.hpp"
+#include "seccomp/internal.hpp"
 #include "support/eintr.hpp"
 #include "test_support.hpp"
 
@@ -10,12 +14,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <iostream>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 #include <fcntl.h>
 #include <signal.h>
@@ -124,9 +130,26 @@ namespace {
 	// under strace or a debugger, where the tracer check would fail it.
 	auto ApplyNonDumpableSandbox() -> bool {
 		return prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0 &&
-		       howdy::native::ApplyCompareSandbox(1).status ==
-		           howdy::native::CompareSandboxStatus::kOk &&
+		       howdy::native::ApplyCompareSandbox(
+		           howdy::native::CompareSandboxProofTestAccess::ForgeForTest(),
+		           howdy::native::TimeoutSeconds{1})
+		           .has_value() &&
 		       prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) == 0;
+	}
+
+	auto InstallSeccompForProbe() -> howdy::native::CompareSeccompStatus {
+		auto       dropped = howdy::native::ComparePrivilegeProofTestAccess::ForgeForTest();
+		const auto install = [&]
+		    -> std::expected<howdy::native::LockedDownProof, howdy::native::CompareSeccompResult> {
+			return howdy::native::InstallCompareSeccomp(std::move(dropped));
+		};
+		const auto proof    = install();
+		const auto repeated = install();
+		if (repeated ||
+		    repeated.error().status != howdy::native::CompareSeccompStatus::kInvalidDependencies) {
+			return howdy::native::CompareSeccompStatus::kInvalidDependencies;
+		}
+		return proof ? proof->Result().status : proof.error().status;
 	}
 
 	auto RunSeccompChildProbe(std::string_view action) -> int {
@@ -154,12 +177,12 @@ namespace {
 			free(non_main_arena_block);
 			return 1;
 		}
-		const auto seccomp_result = howdy::native::ApplyCompareSeccompFilter();
-		if (SeccompUnavailable(seccomp_result.status)) {
+		const auto seccomp_status = InstallSeccompForProbe();
+		if (SeccompUnavailable(seccomp_status)) {
 			free(non_main_arena_block);
 			return 77;
 		}
-		if (seccomp_result.status != howdy::native::CompareSeccompStatus::kOk) {
+		if (seccomp_status != howdy::native::CompareSeccompStatus::kOk) {
 			free(non_main_arena_block);
 			return 2;
 		}
@@ -334,7 +357,7 @@ namespace {
 		    prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program, 0, 0) != 0) {
 			_exit(kOuterFilterUnavailable);
 		}
-		_exit(static_cast<int>(howdy::native::ApplyCompareSeccompFilter().status));
+		_exit(static_cast<int>(InstallSeccompForProbe()));
 	}
 
 	auto ExpectEmulatedSeccomp(const EmulatedSeccomp              &emulated,
@@ -361,7 +384,7 @@ namespace {
 	// Only a kernel that has no seccomp, or no filter mode, may run compare unfiltered.
 	auto TestInstallOnEmulatedKernels() -> bool {
 		using howdy::native::CompareSeccompStatus;
-		if (howdy::native::compare_sandbox_internal::BuildCompareSeccompFilter().empty()) {
+		if (howdy::native::compare_privileges_internal::BuildCompareSeccompFilter().empty()) {
 			return Expect(true, "emulated kernels skipped on a build without a filter");
 		}
 		bool ok = true;

@@ -24,7 +24,10 @@ namespace howdy::native {
 
 	struct ErrorNumberTag {};
 
+	struct TimeoutSecondsTag {};
+
 	// An errno value.
-	using ErrorNumber = StrongInt<ErrorNumberTag, int>;
+	using ErrorNumber    = StrongInt<ErrorNumberTag, int>;
+	using TimeoutSeconds = StrongInt<TimeoutSecondsTag, int>;
 
 }  // namespace howdy::native

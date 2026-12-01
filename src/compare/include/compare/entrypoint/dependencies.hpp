@@ -1,8 +1,9 @@
 #pragma once
 
 #include "compare/capture_session.hpp"
-#include "compare/privileges.hpp"
-#include "compare/sandbox.hpp"
+#include "compare_privileges/hardening_proofs.hpp"
+#include "compare_privileges/privileges.hpp"
+#include "compare_sandbox/sandbox.hpp"
 #include "vision/face_inference.hpp"
 
 namespace howdy::native {

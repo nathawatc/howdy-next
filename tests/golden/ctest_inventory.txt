@@ -26,6 +26,7 @@ native-compare-privileges
 native-compare-processing
 native-compare-sandbox labels=no-sanitizer
 native-compare-sandbox-unsupported-arch labels=no-sanitizer
+native-compare-seccomp labels=no-sanitizer
 native-compare-seccomp-allowlist labels=golden
 native-compare-trailing-help
 native-compare-unknown-arg

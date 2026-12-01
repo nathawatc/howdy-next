@@ -1,6 +1,6 @@
-#include "compare/sandbox.hpp"
-#include "compare/sandbox/internal.hpp"
+#include "compare_privileges/hardening_proofs.hpp"
 #include "compare_test/compare_sandbox_test_groups.hpp"
+#include "seccomp/internal.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>
@@ -24,11 +24,11 @@ namespace {
 	using howdy::test::Expect;
 
 	using howdy::native::CompareSeccompStatus;
-	using howdy::native::compare_sandbox_internal::kSeccompFilterFlagTsync;
-	using howdy::native::compare_sandbox_internal::kSeccompRetData;
-	using howdy::native::compare_sandbox_internal::kSeccompRetErrno;
-	using howdy::native::compare_sandbox_internal::kSeccompRetKillProcess;
-	using howdy::native::compare_sandbox_internal::kSeccompSetModeFilter;
+	using howdy::native::compare_privileges_internal::kSeccompFilterFlagTsync;
+	using howdy::native::compare_privileges_internal::kSeccompRetData;
+	using howdy::native::compare_privileges_internal::kSeccompRetErrno;
+	using howdy::native::compare_privileges_internal::kSeccompRetKillProcess;
+	using howdy::native::compare_privileges_internal::kSeccompSetModeFilter;
 
 #ifdef HOWDY_SECCOMP_UNSUPPORTED_ARCH
 	// Set by the build.
@@ -91,7 +91,7 @@ namespace {
 	}
 
 	auto TestFilterContainsArchitectureCheck() -> bool {
-		const auto filter = howdy::native::compare_sandbox_internal::BuildCompareSeccompFilter();
+		const auto filter = howdy::native::compare_privileges_internal::BuildCompareSeccompFilter();
 #ifdef HOWDY_SECCOMP_UNSUPPORTED_ARCH
 		return Expect(filter.empty(), "unsupported architecture constructs empty filter");
 #else
@@ -121,7 +121,7 @@ namespace {
 	}
 
 	auto TestFilterSyscallAllowlistContents() -> bool {
-		const auto filter = howdy::native::compare_sandbox_internal::BuildCompareSeccompFilter();
+		const auto filter = howdy::native::compare_privileges_internal::BuildCompareSeccompFilter();
 #ifdef HOWDY_SECCOMP_UNSUPPORTED_ARCH
 		return Expect(filter.empty(), "unsupported architecture has no allowlist rules");
 #else
@@ -347,7 +347,7 @@ namespace {
 
 	auto TestFilterPrctlArgumentFiltering() -> bool {
 #if defined(SYS_prctl) && !defined(HOWDY_SECCOMP_UNSUPPORTED_ARCH)
-		const auto  filter = howdy::native::compare_sandbox_internal::BuildCompareSeccompFilter();
+		const auto filter = howdy::native::compare_privileges_internal::BuildCompareSeccompFilter();
 		std::size_t prctl_index = filter.size();
 		for (std::size_t i = 0; i < filter.size(); ++i) {
 			if (filter.at(i).code == (BPF_JMP | BPF_JEQ | BPF_K) &&
@@ -394,7 +394,7 @@ namespace {
 
 	auto TestFilterIoctlArgumentFiltering() -> bool {
 #if defined(SYS_ioctl) && !defined(HOWDY_SECCOMP_UNSUPPORTED_ARCH)
-		const auto  filter = howdy::native::compare_sandbox_internal::BuildCompareSeccompFilter();
+		const auto filter = howdy::native::compare_privileges_internal::BuildCompareSeccompFilter();
 		std::size_t ioctl_index = filter.size();
 		for (std::size_t i = 0; i < filter.size(); ++i) {
 			if (filter.at(i).code == (BPF_JMP | BPF_JEQ | BPF_K) &&
@@ -452,7 +452,7 @@ namespace {
 
 	auto TestFilterCloneArgumentFiltering() -> bool {
 #ifndef HOWDY_SECCOMP_UNSUPPORTED_ARCH
-		const auto filter = howdy::native::compare_sandbox_internal::BuildCompareSeccompFilter();
+		const auto filter = howdy::native::compare_privileges_internal::BuildCompareSeccompFilter();
 		bool       ok     = true;
 
 #	ifdef SYS_clone3
@@ -519,10 +519,11 @@ namespace {
 		for (const int error_code : {0, ENOSYS, EINVAL, EPERM}) {
 			FakeSeccompContext context;
 			context.forced_errno = error_code;
-			const auto result = howdy::native::compare_sandbox_internal::ApplyCompareSeccompFilter({
-			    .context = &context,
-			    .seccomp = FakeSeccomp,
-			});
+			const auto result =
+			    howdy::native::compare_privileges_internal::ApplyCompareSeccompFilter({
+			        .context = &context,
+			        .seccomp = FakeSeccomp,
+			    });
 			ok &= Expect(result.status == CompareSeccompStatus::kUnsupportedArchitecture &&
 			                 result.error_number == 0,
 			             "build without a filter reports kUnsupportedArchitecture");
@@ -534,7 +535,7 @@ namespace {
 #else
 	auto TestApplySeccompSuccess() -> bool {
 		FakeSeccompContext context;
-		const auto result = howdy::native::compare_sandbox_internal::ApplyCompareSeccompFilter({
+		const auto result = howdy::native::compare_privileges_internal::ApplyCompareSeccompFilter({
 		    .context = &context,
 		    .seccomp = FakeSeccomp,
 		});
@@ -556,10 +557,11 @@ namespace {
 		for (const int error_code : {ENOSYS, ENOTSUP, EOPNOTSUPP}) {
 			FakeSeccompContext context;
 			context.forced_errno = error_code;
-			const auto result = howdy::native::compare_sandbox_internal::ApplyCompareSeccompFilter({
-			    .context = &context,
-			    .seccomp = FakeSeccomp,
-			});
+			const auto result =
+			    howdy::native::compare_privileges_internal::ApplyCompareSeccompFilter({
+			        .context = &context,
+			        .seccomp = FakeSeccomp,
+			    });
 			ok &= Expect(result.status == CompareSeccompStatus::kUnsupported,
 			             "unsupported errno maps to kUnsupported");
 			ok &= Expect(result.error_number == error_code, "preserves unsupported errno");
@@ -572,10 +574,11 @@ namespace {
 		for (const int error_code : {EINVAL, EPERM, EACCES, EFAULT}) {
 			FakeSeccompContext context;
 			context.forced_errno = error_code;
-			const auto result = howdy::native::compare_sandbox_internal::ApplyCompareSeccompFilter({
-			    .context = &context,
-			    .seccomp = FakeSeccomp,
-			});
+			const auto result =
+			    howdy::native::compare_privileges_internal::ApplyCompareSeccompFilter({
+			        .context = &context,
+			        .seccomp = FakeSeccomp,
+			    });
 			ok &= Expect(result.status == CompareSeccompStatus::kInstallationFailure,
 			             "installation errno maps to kInstallationFailure");
 			ok &= Expect(result.error_number == error_code, "preserves installation errno");
@@ -584,10 +587,11 @@ namespace {
 			FakeSeccompContext context;
 			context.stale_errno = ENOSYS;
 			context.return_code = 1234;
-			const auto result = howdy::native::compare_sandbox_internal::ApplyCompareSeccompFilter({
-			    .context = &context,
-			    .seccomp = FakeSeccomp,
-			});
+			const auto result =
+			    howdy::native::compare_privileges_internal::ApplyCompareSeccompFilter({
+			        .context = &context,
+			        .seccomp = FakeSeccomp,
+			    });
 			ok &= Expect(result.status == CompareSeccompStatus::kInstallationFailure &&
 			                 result.error_number == EAGAIN,
 			             "positive TSYNC return fails closed with EAGAIN even with stale ENOSYS");
@@ -601,10 +605,11 @@ namespace {
 			FakeSeccompContext context;
 			context.forced_errno = EINVAL;
 			context.probe_errno  = EINVAL;
-			const auto result = howdy::native::compare_sandbox_internal::ApplyCompareSeccompFilter({
-			    .context = &context,
-			    .seccomp = FakeSeccomp,
-			});
+			const auto result =
+			    howdy::native::compare_privileges_internal::ApplyCompareSeccompFilter({
+			        .context = &context,
+			        .seccomp = FakeSeccomp,
+			    });
 			ok &= Expect(result.status == CompareSeccompStatus::kUnsupported &&
 			                 result.error_number == EINVAL && context.probe_calls == 1,
 			             "kernel without CONFIG_SECCOMP_FILTER maps to kUnsupported");
@@ -613,10 +618,11 @@ namespace {
 			FakeSeccompContext context;
 			context.forced_errno = EINVAL;
 			context.probe_errno  = probe_errno;
-			const auto result = howdy::native::compare_sandbox_internal::ApplyCompareSeccompFilter({
-			    .context = &context,
-			    .seccomp = FakeSeccomp,
-			});
+			const auto result =
+			    howdy::native::compare_privileges_internal::ApplyCompareSeccompFilter({
+			        .context = &context,
+			        .seccomp = FakeSeccomp,
+			    });
 			ok &= Expect(result.status == CompareSeccompStatus::kInstallationFailure &&
 			                 result.error_number == EINVAL,
 			             "EINVAL on a filter-capable kernel stays an installation failure");
@@ -625,10 +631,11 @@ namespace {
 			FakeSeccompContext context;
 			context.forced_errno = EPERM;
 			context.probe_errno  = EINVAL;
-			static_cast<void>(howdy::native::compare_sandbox_internal::ApplyCompareSeccompFilter({
-			    .context = &context,
-			    .seccomp = FakeSeccomp,
-			}));
+			static_cast<void>(
+			    howdy::native::compare_privileges_internal::ApplyCompareSeccompFilter({
+			        .context = &context,
+			        .seccomp = FakeSeccomp,
+			    }));
 			ok &= Expect(context.probe_calls == 0,
 			             "filter-support probe only runs after an EINVAL installation failure");
 		}
@@ -638,7 +645,7 @@ namespace {
 #endif
 
 	auto TestApplySeccompNullDependencyFails() -> bool {
-		const auto result = howdy::native::compare_sandbox_internal::ApplyCompareSeccompFilter({
+		const auto result = howdy::native::compare_privileges_internal::ApplyCompareSeccompFilter({
 		    .context = nullptr,
 		    .seccomp = nullptr,
 		});

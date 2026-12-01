@@ -1,6 +1,6 @@
-#include "compare/sandbox.hpp"
-#include "compare/sandbox/internal.hpp"
-#include "compare_test/compare_sandbox_test_groups.hpp"
+#include "compare_sandbox/sandbox.hpp"
+#include "compare_sandbox_test_groups.hpp"
+#include "sandbox/internal.hpp"
 #include "support/prctl_types.hpp"
 #include "test_support.hpp"
 
@@ -211,7 +211,7 @@ namespace howdy::test::compare_sandbox_tracing {
 			bool       ok       = true;
 			const auto expected = ProcessIsTraced() ? CompareSandboxStatus::kTracerAttached
 			                                        : CompareSandboxStatus::kOk;
-			ok &= Expect(result.status == expected,
+			ok &= Expect((result ? CompareSandboxStatus::kOk : result.error().status) == expected,
 			             "real tracing hardening matches whether the test process is traced");
 			ok &= Expect(cleared == 0, "real tracing hardening clears dumpable");
 			return ok;

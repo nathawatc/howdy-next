@@ -35,7 +35,7 @@ local guides add detail without relaxing these invariants.
 
 - `howdy_add_golden_test()` (`cmake/howdy_golden.cmake`, label `golden`) compares a generated
   artifact with a committed file: `DT_NEEDED` lists (`bin/*/golden/`), PAM exports, the compare
-  seccomp listing (`src/compare/tests/golden/`), the staged install tree, and the CTest inventory
+  seccomp listing (`src/compare_privileges/tests/golden/`), the staged install tree, and the CTest inventory
   (`tests/golden/`; superset, so tests may be added but not dropped or relabeled).
 - Never hand-edit a golden. Regenerate with `HOWDY_UPDATE_GOLDENS=1 ctest --preset debug -L golden`
   and commit the diff with the change that caused it; the diff is the review surface.

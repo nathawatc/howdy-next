@@ -1,9 +1,10 @@
 #pragma once
 
-#include "compare/privileges.hpp"
+#include "compare_privileges/privileges.hpp"
 #include "support/prctl_types.hpp"
 
 #include <cstddef>
+#include <expected>
 #include <string_view>
 
 #include <pwd.h>
@@ -76,5 +77,17 @@ namespace howdy::native::compare_privileges_internal {
 
 	[[nodiscard]] auto DropComparePrivileges(const ComparePrivilegeDependencies &dependencies)
 	    -> ComparePrivilegeResult;
+
+	struct PrivilegeTransitionOperations {
+		void *context;
+		ComparePrivilegeResult (*drop)(void *);
+		std::expected<TracingDisabledProof, CompareSandboxResult> (*recheck_tracing)(void *);
+	};
+
+	struct PrivilegeTransition {
+		[[nodiscard]] static auto Run(SandboxLimitsProof                 &&limits,
+		                              const PrivilegeTransitionOperations &operations)
+		    -> std::expected<DroppedPrivilegesProof, ComparePrivilegeError>;
+	};
 
 }  // namespace howdy::native::compare_privileges_internal
