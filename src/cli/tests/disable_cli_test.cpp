@@ -1,8 +1,8 @@
-#include "cli/disable/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/config_utils.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_schema/runtime_config.hpp"
+#include "disable/internal.hpp"
 #include "support/file_lock.hpp"
 #include "test_support.hpp"
 

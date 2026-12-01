@@ -1,10 +1,10 @@
-#include "cli/disable.hpp"
+#include "disable.hpp"
 
-#include "cli/disable/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/config_utils.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_schema/config_schema.hpp"
+#include "disable/internal.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"

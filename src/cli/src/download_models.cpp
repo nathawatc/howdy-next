@@ -1,8 +1,8 @@
-#include "cli/download_models.hpp"
+#include "download_models.hpp"
 
 #include "base/error_message.hpp"
-#include "cli/download_models/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
+#include "download_models/internal.hpp"
 #include "model_assets/model_file.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
 #include "runtime_paths/runtime_paths.hpp"

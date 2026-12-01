@@ -6,52 +6,9 @@ foreach(module IN ITEMS base version install_paths command_catalog pam_catalog s
                         protocol runtime_paths config_schema model_assets config_file
                         storage_readiness config runtime_descriptors config_defaults
                         storage vision compare_sandbox compare_privileges compare auth_helper
-                        app docs)
+                        app docs cli)
   add_subdirectory(${module})
 endforeach()
-
-add_library(
- howdy_cli
- STATIC
- cli/src/command_table.cpp
- cli/src/add.cpp
- cli/src/add/workflow.cpp
- cli/src/clear.cpp
- cli/src/config.cpp
- cli/src/config/edit_session.cpp
- cli/src/config/editor_process.cpp
- cli/src/config/internal.hpp
- cli/src/confirmation_prompt.cpp
- cli/src/disable.cpp
- cli/src/download_models.cpp
- cli/src/list.cpp
- cli/src/privilege_drop.cpp
- cli/src/remove.cpp
- cli/src/set.cpp
- cli/src/snapshot.cpp
- cli/src/snapshot/workflow.cpp
- cli/src/test.cpp
- cli/src/test/gui_probe.cpp
- cli/src/test/preview_renderer.cpp
- cli/src/test/preview_session.cpp
- cli/src/test/workflow.cpp
-)
-howdy_configure_native_target(howdy_cli)
-target_link_libraries(howdy_cli PRIVATE howdy_support)
-target_link_libraries(
- howdy_cli
- PUBLIC howdy_command_catalog
- PRIVATE
-  PkgConfig::LIBCURL
-  howdy_opencv
-  howdy_config
-  howdy_config_defaults
-  howdy_vision
-  howdy_storage
-  howdy_runtime_paths
-  PkgConfig::OPENSSL
-)
-
 
 if(BUILD_TESTING)
   function(howdy_add_native_test target test_name)

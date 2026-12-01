@@ -1,8 +1,8 @@
-#include "cli/clear.hpp"
+#include "clear.hpp"
 
-#include "cli/clear/internal.hpp"
-#include "cli/confirmation_prompt.hpp"
+#include "clear/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
+#include "confirmation_prompt.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"

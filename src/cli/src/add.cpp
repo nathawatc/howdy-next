@@ -1,7 +1,7 @@
-#include "cli/add.hpp"
+#include "add.hpp"
 
-#include "cli/add/enrollment_capture.hpp"
-#include "cli/add/internal.hpp"
+#include "add/enrollment_capture.hpp"
+#include "add/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_defaults/default_runtime_config.hpp"

@@ -1,5 +1,5 @@
 add_executable(howdy_config_generator main.cpp)
-howdy_configure_native_target(howdy_config_generator)
+howdy_configure_common_target(howdy_config_generator)
 target_link_libraries(howdy_config_generator PRIVATE howdy_config_schema howdy_support)
 
 add_custom_command(

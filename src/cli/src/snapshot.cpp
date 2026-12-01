@@ -1,11 +1,11 @@
-#include "cli/snapshot.hpp"
+#include "snapshot.hpp"
 
-#include "cli/snapshot/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_defaults/default_runtime_config.hpp"
 #include "config_schema/runtime_config.hpp"
 #include "runtime_paths/runtime_paths.hpp"
+#include "snapshot/internal.hpp"
 #include "support/atomic_files.hpp"
 #include "vision/capture_exposure.hpp"
 #include "vision/video_capture.hpp"

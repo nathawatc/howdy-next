@@ -1,10 +1,10 @@
-#include "cli/test.hpp"
+#include "test.hpp"
 
-#include "cli/privilege_drop.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_defaults/default_runtime_config.hpp"
 #include "config_schema/runtime_config.hpp"
+#include "privilege_drop.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_status.hpp"

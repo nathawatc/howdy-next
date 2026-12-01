@@ -1,4 +1,4 @@
-#include "cli/confirmation_prompt.hpp"
+#include "confirmation_prompt.hpp"
 
 #include <iostream>
 #include <string>

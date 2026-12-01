@@ -1,6 +1,6 @@
 #pragma once
 
-#include "cli/add/internal.hpp"
+#include "add/internal.hpp"
 #include "test_support.hpp"
 
 #include <sstream>

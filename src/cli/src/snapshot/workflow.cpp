@@ -1,7 +1,7 @@
 #include "base/frame_limits.hpp"
-#include "cli/snapshot/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
+#include "snapshot/internal.hpp"
 #include "support/atomic_files.hpp"
 #include "support/fd_io.hpp"
 #include "support/file_security.hpp"

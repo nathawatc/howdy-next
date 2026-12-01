@@ -2,7 +2,7 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/cmake_install_prefix_guard.cmake")
 install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 
 add_executable(howdy_auth_helper main.cpp)
-howdy_configure_native_target(howdy_auth_helper)
+howdy_configure_common_target(howdy_auth_helper)
 target_link_libraries(howdy_auth_helper PRIVATE howdy_auth_helper_core)
 set_target_properties(
  howdy_auth_helper PROPERTIES OUTPUT_NAME "howdy-auth-helper"

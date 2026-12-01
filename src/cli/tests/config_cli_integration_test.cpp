@@ -1,6 +1,6 @@
-#include "cli/config/edit_session.hpp"
-#include "cli/config/internal.hpp"
 #include "cli_test/config_cli_test_support.hpp"
+#include "config/edit_session.hpp"
+#include "config/workflow.hpp"
 #include "config_file_testing/open_hooks.hpp"
 #include "config_schema/config_limits.hpp"
 #include "support/file_security/validation_root.hpp"

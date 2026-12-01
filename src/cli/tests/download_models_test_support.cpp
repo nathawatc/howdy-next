@@ -1,6 +1,6 @@
 #include "cli_test/download_models_test_support.hpp"
 
-#include "cli/download_models/internal.hpp"
+#include "download_models/internal.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
 #include "support/fd_io.hpp"
 

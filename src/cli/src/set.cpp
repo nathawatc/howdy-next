@@ -1,9 +1,9 @@
-#include "cli/set.hpp"
+#include "set.hpp"
 
-#include "cli/set/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/config_utils.hpp"
 #include "runtime_paths/runtime_paths.hpp"
+#include "set/internal.hpp"
 #include "support/file_security/validation_root.hpp"
 
 #include <filesystem>

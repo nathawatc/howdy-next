@@ -1,4 +1,4 @@
-#include "cli/config/edit_session.hpp"
+#include "config/edit_session.hpp"
 
 #include "base/error_message.hpp"
 #include "config/config_utils.hpp"

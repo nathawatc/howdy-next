@@ -1,6 +1,6 @@
 #pragma once
 
-#include "cli/config/edit_session.hpp"
+#include "config/edit_session.hpp"
 #include "support/invoking_user.hpp"
 
 #include <filesystem>

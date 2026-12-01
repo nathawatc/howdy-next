@@ -1,6 +1,6 @@
-#include "cli/config/edit_session.hpp"
-#include "cli/privilege_drop.hpp"
+#include "config/edit_session.hpp"
 #include "internal.hpp"
+#include "privilege_drop.hpp"
 #include "support/eintr.hpp"
 #include "support/invoking_user.hpp"
 #include "support/invoking_user_env.hpp"

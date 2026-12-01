@@ -1,9 +1,9 @@
-#include "cli/config.hpp"
+#include "config.hpp"
 
-#include "cli/config/edit_session.hpp"
-#include "cli/config/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "config/config_utils.hpp"
+#include "config/edit_session.hpp"
+#include "config/workflow.hpp"
 
 #include <cstddef>
 #include <iostream>

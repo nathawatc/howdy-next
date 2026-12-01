@@ -1,4 +1,4 @@
-#include "cli/clear/internal.hpp"
+#include "clear/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_status.hpp"

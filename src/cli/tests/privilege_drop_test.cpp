@@ -1,4 +1,4 @@
-#include "cli/privilege_drop.hpp"
+#include "privilege_drop.hpp"
 #include "support_testing/forge_capability.hpp"
 #include "test_support.hpp"
 

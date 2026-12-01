@@ -12,7 +12,8 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../app/AGENTS.md`](../app/AGE
   validation.
 - Keep editor, capture, and environment adapters in production code (`add.cpp`,
   `config/editor_process.cpp`, `snapshot.cpp`, `test.cpp`), outside injected workflow policy.
-- `include/cli/<command>/internal.hpp` headers are intentional shared/test injection seams.
+- `include/cli/command_table.hpp` is the public surface. Keep command entrypoints and workflow
+  seams in `src/`. CLI tests include those private headers through their target configuration.
 
 ## Behavior Invariants
 

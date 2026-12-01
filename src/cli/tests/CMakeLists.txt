@@ -1,11 +1,16 @@
-howdy_add_native_test(
+function(howdy_add_cli_test target test_name)
+  howdy_add_native_test(${target} ${test_name} ${ARGN})
+  target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
+endfunction()
+
+howdy_add_cli_test(
  howdy_clear_cli_test
  native-clear-cli
  clear_cli_test.cpp
 )
 target_link_libraries(howdy_clear_cli_test PRIVATE howdy_cli)
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_config_cli_test
  native-config-cli
  config_cli_test.cpp
@@ -17,28 +22,28 @@ target_link_libraries(
   howdy_config_cli_test PRIVATE howdy_cli howdy_config_file_testing howdy_support_testing
 )
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_disable_cli_test
  native-disable-cli
  disable_cli_test.cpp
 )
 target_link_libraries(howdy_disable_cli_test PRIVATE howdy_cli)
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_set_cli_test
  native-set-cli
  set_cli_test.cpp
 )
 target_link_libraries(howdy_set_cli_test PRIVATE howdy_cli)
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_list_cli_test
  native-list-cli
  list_cli_test.cpp
 )
 target_link_libraries(howdy_list_cli_test PRIVATE howdy_cli)
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_add_cli_test
  native-add-cli
  add_cli_test.cpp
@@ -48,7 +53,7 @@ howdy_add_native_test(
 )
 target_link_libraries(howdy_add_cli_test PRIVATE howdy_cli howdy_opencv)
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_enrollment_capture_test
  native-enrollment-capture
  enrollment_capture_test.cpp
@@ -58,35 +63,35 @@ target_link_libraries(
  PRIVATE howdy_vision howdy_opencv
 )
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_remove_cli_test
  native-remove-cli
  remove_cli_test.cpp
 )
 target_link_libraries(howdy_remove_cli_test PRIVATE howdy_cli)
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_test_cli_test
  native-test-cli
  test_cli_test.cpp
 )
 target_link_libraries(howdy_test_cli_test PRIVATE howdy_cli howdy_opencv)
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_test_gui_probe_test
  native-test-gui-probe
  test_gui_probe_test.cpp
 )
 target_link_libraries(howdy_test_gui_probe_test PRIVATE howdy_cli howdy_support_testing)
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_privilege_drop_test
  native-privilege-drop
  privilege_drop_test.cpp
 )
 target_link_libraries(howdy_privilege_drop_test PRIVATE howdy_cli howdy_support_testing)
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_test_preview_session_test
  native-test-preview-session
  test_preview_session_test.cpp
@@ -100,14 +105,14 @@ target_link_libraries(
   howdy_opencv
 )
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_snapshot_cli_test
  native-snapshot-cli
  snapshot_cli_test.cpp
 )
 target_link_libraries(howdy_snapshot_cli_test PRIVATE howdy_cli howdy_opencv)
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_snapshot_writer_test
  native-snapshot-writer
  snapshot_writer_test.cpp
@@ -117,7 +122,7 @@ target_link_libraries(
  howdy_snapshot_writer_test PRIVATE howdy_cli howdy_opencv
 )
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_download_models_test
  native-download-models
  download_models_test.cpp
@@ -132,7 +137,7 @@ target_link_libraries(
                        PkgConfig::LIBCURL Threads::Threads
 )
 
-howdy_add_native_test(
+howdy_add_cli_test(
  howdy_production_bindings_test
  native-howdy-production-bindings
  command_table_test.cpp

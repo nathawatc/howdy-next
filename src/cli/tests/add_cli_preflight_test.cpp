@@ -1,4 +1,4 @@
-#include "cli/add/internal.hpp"
+#include "add/internal.hpp"
 #include "cli_test/add_cli_test_support.hpp"
 #include "config/runtime_config_loader.hpp"
 
