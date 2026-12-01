@@ -1,5 +1,6 @@
 #pragma once
 
+#include "module/caller_thread.hpp"
 #include "pam_catalog/pam_option_catalog.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/native_prompt_conversation.hpp"
@@ -43,11 +44,14 @@ namespace howdy::pam {
 
 	using CreatePromptSubmitterFn = std::unique_ptr<PromptSubmitter> (*)(void *context);
 
-	using CreateNativePromptFn = std::unique_ptr<NativePrompt> (*)(void         *context,
-	                                                               pam_handle_t *pamh);
+	using CreateNativePromptFn = std::unique_ptr<NativePrompt> (*)(void                    *context,
+	                                                               const CallerThreadToken &token,
+	                                                               pam_handle_t            *pamh);
 	using CreateSecretPromptConversationFn = std::unique_ptr<SecretPromptConversation> (*)(
-	    void *context, pam_handle_t *pamh, SecretPromptObserver observer);
-	using RequestAuthTokenFn = int (*)(void *context, pam_handle_t *pamh);
+	    void *context, const CallerThreadToken &token, pam_handle_t *pamh,
+	    SecretPromptObserver observer);
+	using RequestAuthTokenFn = int (*)(void *context, const CallerThreadToken &token,
+	                                   pam_handle_t *pamh);
 
 	class PromptCoordinatorOperations {
 	public:
@@ -102,19 +106,22 @@ namespace howdy::pam {
 			return create_prompt_submitter_(context_);
 		}
 
-		[[nodiscard]] auto CreateNativePrompt(pam_handle_t *pamh) const
+		[[nodiscard]] auto CreateNativePrompt(const CallerThreadToken &token,
+		                                      pam_handle_t            *pamh) const
 		    -> std::unique_ptr<NativePrompt> {
-			return create_native_prompt_(context_, pamh);
+			return create_native_prompt_(context_, token, pamh);
 		}
 
-		[[nodiscard]] auto CreateSecretPromptConversation(pam_handle_t        *pamh,
-		                                                  SecretPromptObserver observer) const
+		[[nodiscard]] auto CreateSecretPromptConversation(const CallerThreadToken &token,
+		                                                  pam_handle_t            *pamh,
+		                                                  SecretPromptObserver     observer) const
 		    -> std::unique_ptr<SecretPromptConversation> {
-			return create_secret_prompt_conversation_(context_, pamh, observer);
+			return create_secret_prompt_conversation_(context_, token, pamh, observer);
 		}
 
-		[[nodiscard]] auto RequestAuthToken(pam_handle_t *pamh) const -> int {
-			return request_auth_token_(context_, pamh);
+		[[nodiscard]] auto RequestAuthToken(const CallerThreadToken &token,
+		                                    pam_handle_t            *pamh) const -> int {
+			return request_auth_token_(context_, token, pamh);
 		}
 
 	private:
@@ -196,7 +203,8 @@ namespace howdy::pam {
 
 		~PromptCoordinator() = default;
 
-		[[nodiscard]] auto Run(const CompareLaunchRequest &request) -> PromptCoordinatorResult;
+		[[nodiscard]] auto Run(const CallerThreadToken &token, const CompareLaunchRequest &request)
+		    -> PromptCoordinatorResult;
 
 	private:
 		friend class PromptCoordinatorTestAccess;
@@ -239,7 +247,7 @@ namespace howdy::pam {
 		};
 
 		// Takes mutex_ when the write fails, so call it without holding mutex_.
-		void        SignalCancellation() noexcept;
+		void        SignalCancellation(const CallerThreadToken &token) noexcept;
 		static auto CancellationRequested(void *context) -> bool;
 		static auto SecretPromptBegin(void *context) noexcept -> SecretPromptGeneration;
 		static void SecretPromptEnd(void *context, SecretPromptGeneration generation) noexcept;
@@ -253,18 +261,19 @@ namespace howdy::pam {
 		void               SubmitPromptForGenerations() noexcept;
 		void CompareWorker(pid_t                                 child_pid,
 		                   std::chrono::steady_clock::time_point compare_deadline) noexcept;
-		void ConfigureNativeWorkaround();
-		void DisableNativeWorkaround(bool unavailable);
-		[[nodiscard]] auto ConfigurePromptWorkaround() -> bool;
-		void               ConfigureInputWorkaround();
+		void ConfigureNativeWorkaround(const CallerThreadToken &token);
+		void DisableNativeWorkaround(const CallerThreadToken &token, bool unavailable);
+		[[nodiscard]] auto ConfigurePromptWorkaround(const CallerThreadToken &token) -> bool;
+		void               ConfigureInputWorkaround(const CallerThreadToken &token);
 		void               InitializeRunState(bool ask_pass);
 		void               PublishPasswordCallEntered();
-		void CleanupSpawnedChild(pid_t                                 child_pid,
+		void CleanupSpawnedChild(const CallerThreadToken &token, pid_t child_pid,
 		                         std::chrono::steady_clock::time_point compare_deadline) noexcept;
-		[[nodiscard]] auto RequestPassword() noexcept -> int;
-		void               PublishPasswordCallReturned();
+		[[nodiscard]] auto RequestPassword(const CallerThreadToken &token) noexcept -> int;
+		void               PublishPasswordCallReturned(const CallerThreadToken &token);
 		[[nodiscard]] auto BuildResult(bool ask_pass, int pam_result) -> PromptCoordinatorResult;
-		[[nodiscard]] auto RestorePromptConversation() noexcept -> ConversationRestoreResult;
+		[[nodiscard]] auto RestorePromptConversation(const CallerThreadToken &token) noexcept
+		    -> ConversationRestoreResult;
 
 		pam_handle_t                             *pamh_                 = nullptr;
 		Workaround                                requested_workaround_ = Workaround::kOff;

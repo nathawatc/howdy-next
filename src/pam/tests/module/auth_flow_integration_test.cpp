@@ -7,6 +7,7 @@
 #include "pam_test/module/auth_flow_test_support.hpp"
 #include "pam_test/prompt/prompt_coordinator_fake.hpp"
 #include "pam_test/support/process_test_support.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/native_prompt_conversation.hpp"
 #include "prompt/observed_prompt_conversation.hpp"
@@ -544,16 +545,16 @@ namespace {
 		                               : *static_cast<const pam_conv *>(original_conv_item);
 
 		auto observed = production_prompt.CreateSecretPromptConversation(
-		    pam_handle.Get(),
+		    howdy::pam::testing::TestThread(), pam_handle.Get(),
 		    {.context = nullptr, .begin = BeginObservedPrompt, .end = EndObservedPrompt});
 		ok &= Expect(dynamic_cast<howdy::pam::ObservedPromptConversation *>(observed.get()) !=
 		                     nullptr &&
 		                 observed->Available(),
 		             "production secret-prompt adapter creates observed conversation");
 		if (observed != nullptr && observed->Available()) {
-			ok &= Expect(observed->Install() == PAM_SUCCESS,
+			ok &= Expect(observed->Install(howdy::pam::testing::TestThread()) == PAM_SUCCESS,
 			             "production observed conversation installs");
-			ok &= Expect(observed->RestoreOriginal() ==
+			ok &= Expect(observed->RestoreOriginal(howdy::pam::testing::TestThread()) ==
 			                 howdy::pam::ConversationRestoreResult::kOriginalRestored,
 			             "production observed conversation restores original callback");
 			const void *restored_conv_item = nullptr;
@@ -569,7 +570,8 @@ namespace {
 			}
 		}
 
-		auto const native_prompt = production_prompt.CreateNativePrompt(pam_handle.Get());
+		auto const native_prompt = production_prompt.CreateNativePrompt(
+		    howdy::pam::testing::TestThread(), pam_handle.Get());
 		ok &= Expect(dynamic_cast<NativePromptConversation *>(native_prompt.get()) != nullptr,
 		             "production native-prompt adapter creates native conversation");
 
@@ -587,7 +589,8 @@ namespace {
 			const int   control_result =
 			    pam_get_authtok(control_handle.Get(), PAM_AUTHTOK, &control_token, nullptr);
 			state.response_mode         = howdy::test::auth_flow::ResponseMode::kSecret;
-			const int production_result = production_prompt.RequestAuthToken(pam_handle.Get());
+			const int production_result = production_prompt.RequestAuthToken(
+			    howdy::pam::testing::TestThread(), pam_handle.Get());
 			ok &= Expect(production_result == control_result,
 			             "production auth-token adapter matches pam_get_authtok semantics");
 			ok &= Expect(state.last_msg_type == control_state.last_msg_type &&

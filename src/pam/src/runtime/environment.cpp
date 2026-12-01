@@ -1,5 +1,7 @@
 #include "runtime/environment.hpp"
 
+#include "module/caller_thread.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -13,10 +15,10 @@ namespace howdy::pam::runtime {
 			return !name.empty() && !name.contains('=') && !name.contains('\0');
 		}
 
-		auto ProductionPamEnvironment(void *context, pam_handle_t *pamh, const char *name) -> const
-		    char * {
+		auto ProductionPamEnvironment(void *context, const CallerThreadToken &token,
+		                              pam_handle_t *pamh, const char *name) -> const char * {
 			(void)context;
-			if (pamh == nullptr) {
+			if (!token.Check() || pamh == nullptr) {
 				return nullptr;
 			}
 			return pam_getenv(pamh, name);
@@ -37,11 +39,12 @@ namespace howdy::pam::runtime {
 		};
 	}
 
-	auto FindEnvironmentVariable(pam_handle_t *pamh, std::string_view name,
+	auto FindEnvironmentVariable(const CallerThreadToken &token, pam_handle_t *pamh,
+	                             std::string_view                     name,
 	                             const EnvironmentLookupDependencies &dependencies)
 	    -> EnvironmentSource {
 		constexpr std::size_t name_buffer_capacity = 64;
-		if (!ValidEnvironmentName(name) || name.size() >= name_buffer_capacity ||
+		if (!token.Check() || !ValidEnvironmentName(name) || name.size() >= name_buffer_capacity ||
 		    (dependencies.pam_environment == nullptr &&
 		     dependencies.process_environment == nullptr)) {
 			return EnvironmentSource::kMissing;
@@ -51,7 +54,7 @@ namespace howdy::pam::runtime {
 		std::ranges::copy(name, name_buffer.begin());
 
 		if (dependencies.pam_environment != nullptr &&
-		    dependencies.pam_environment(dependencies.context, pamh, name_buffer.data()) !=
+		    dependencies.pam_environment(dependencies.context, token, pamh, name_buffer.data()) !=
 		        nullptr) {
 			return EnvironmentSource::kPam;
 		}

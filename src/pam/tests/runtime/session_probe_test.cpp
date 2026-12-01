@@ -1,4 +1,5 @@
 #include "pam_test/runtime/environment_test_support.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "runtime/environment.hpp"
 #include "runtime/session_probe.hpp"
 #include "test_support.hpp"
@@ -21,7 +22,8 @@ namespace {
 		} else {
 			values.process.emplace(marker, "present");
 		}
-		const SessionState result = ProbeSessionState(nullptr, Dependencies(&values));
+		const SessionState result =
+		    ProbeSessionState(howdy::pam::testing::TestThread(), nullptr, Dependencies(&values));
 		return result.ssh_session;
 	}
 
@@ -40,8 +42,10 @@ auto main() -> int {
 	EnvironmentValues values;
 	values.pam["PAM_RHOST"]            = "remote-host";
 	values.pam["SSH_CONNECTION_EXTRA"] = "prefixed";
-	ok &= Expect(!ProbeSessionState(nullptr, Dependencies(&values)).ssh_session,
-	             "non-marker variables do not indicate SSH session");
+	ok &=
+	    Expect(!ProbeSessionState(howdy::pam::testing::TestThread(), nullptr, Dependencies(&values))
+		            .ssh_session,
+		       "non-marker variables do not indicate SSH session");
 
 	values.pam.clear();
 	values.process.clear();
@@ -49,20 +53,26 @@ auto main() -> int {
 	values.process_calls         = 0;
 	values.pam["SSH_CONNECTION"] = "first";
 	values.pam["SSH_CLIENT"]     = "second";
-	ok &= Expect(ProbeSessionState(nullptr, Dependencies(&values)).ssh_session,
-	             "multiple markers are detected");
+	ok &=
+	    Expect(ProbeSessionState(howdy::pam::testing::TestThread(), nullptr, Dependencies(&values))
+		           .ssh_session,
+		       "multiple markers are detected");
 	ok &= Expect(values.pam_calls == 1 && values.process_calls == 0,
 	             "first SSH marker short-circuits later lookups");
 
 	values.pam.clear();
 	values.pam["SSH_CLIENT"] = "";
 	values.pam["SSH_TTY"]    = "tty";
-	ok &= Expect(ProbeSessionState(nullptr, Dependencies(&values)).ssh_session,
-	             "empty and multiple marker values are detected");
+	ok &=
+	    Expect(ProbeSessionState(howdy::pam::testing::TestThread(), nullptr, Dependencies(&values))
+		           .ssh_session,
+		       "empty and multiple marker values are detected");
 
 	const EnvironmentLookupDependencies invalid_dependencies{};
-	ok &= Expect(!ProbeSessionState(nullptr, invalid_dependencies).ssh_session,
-	             "invalid environment dependencies fail safely");
+	ok &=
+	    Expect(!ProbeSessionState(howdy::pam::testing::TestThread(), nullptr, invalid_dependencies)
+		            .ssh_session,
+		       "invalid environment dependencies fail safely");
 
 	return ok ? 0 : 1;
 }

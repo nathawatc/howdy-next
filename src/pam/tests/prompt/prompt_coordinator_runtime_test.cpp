@@ -2,6 +2,7 @@
 #include "pam_test/prompt/prompt_coordinator_fake.hpp"
 #include "pam_test/runtime/compare_process_test_support.hpp"
 #include "pam_test/support/process_test_support.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "prompt/prompt_coordinator.hpp"
 #include "runtime/child_process.hpp"
 #include "runtime/compare_launch.hpp"
@@ -16,10 +17,10 @@
 #include <string>
 
 #include <fcntl.h>
-#include <termios.h>
 #include <unistd.h>
 
 #include <sys/eventfd.h>
+#include <sys/types.h>
 
 namespace {
 	struct EventfdWrapState {
@@ -112,7 +113,8 @@ namespace {
 		const auto ops         = Operations(&context, WatchdogWaitForCompare);
 
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false, ops, Timeout(40ms));
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kPasswordFallback,
 		              "watchdog timeout keeps password fallback") &&
 		       Expect(result.compare_status == TimeoutWaitStatus(),
@@ -132,7 +134,8 @@ namespace {
 		const auto ops         = Operations(&context, WatchdogWaitForCompare);
 
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false, ops, Timeout(1s));
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult,
 		              "PAM success wins before watchdog") &&
 		       Expect(context.terminate_calls == 1, "PAM success terminates compare child") &&
@@ -146,7 +149,8 @@ namespace {
 		PromptCoordinator coordinator(nullptr, Workaround::kOff, false, false,
 		                              Operations(&context, WatchdogWaitForCompare), Timeout(1s));
 		EventfdState().fail_eventfd = true;
-		const auto result           = coordinator.Run(MakeCompareRequest());
+		const auto result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		EventfdState().fail_eventfd = false;
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult &&
 		                  result.pam_status == PAM_SYSTEM_ERR,
@@ -164,7 +168,8 @@ namespace {
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context, WatchdogWaitForCompare), Timeout(40ms));
 		EventfdState().fail_eventfd_write = true;
-		const auto result                 = coordinator.Run(MakeCompareRequest());
+		const auto result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		EventfdState().fail_eventfd_write = false;
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult &&
 		                  result.pam_status == PAM_SYSTEM_ERR,
@@ -190,7 +195,7 @@ namespace {
 		{
 			PromptCoordinator coordinator(nullptr, Workaround::kOff, false, false,
 			                              Operations(&context), Timeout());
-			(void)coordinator.Run(MakeCompareRequest());
+			(void)coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		}
 		errno                     = 0;
 		const bool closed         = fcntl(handed_pidfd, F_GETFD) < 0 && errno == EBADF;
@@ -237,7 +242,8 @@ namespace {
 			PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 			                              Operations(&context, WatchdogWaitForCompare),
 			                              Timeout(1s));
-			const auto        result = coordinator.Run(MakeCompareRequest());
+			const auto        result =
+			    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 
 			errno                     = 0;
 			const bool pidfd_closed   = fcntl(handed_pidfd, F_GETFD) < 0 && errno == EBADF;

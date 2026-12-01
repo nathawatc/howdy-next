@@ -1,6 +1,7 @@
 #pragma once
 
 #include "module/auth_eligibility.hpp"
+#include "module/caller_thread.hpp"
 #include "module/pam_options.hpp"
 #include "prompt/pam_conversation.hpp"
 #include "prompt/prompt_coordinator.hpp"
@@ -26,22 +27,25 @@ namespace howdy::pam::auth_flow {
 	};
 
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
-	IdentifyWithDependencies(pam_handle_t *pamh, PamModuleArguments arguments, bool ask_auth_tok,
+	IdentifyWithDependencies(const CallerThreadToken &token, pam_handle_t *pamh,
+	                         PamModuleArguments arguments, bool ask_auth_tok,
 	                         const IdentifyDependencies &dependencies) -> int;
 
 	__attribute__((visibility("hidden"))) void
-	SendConversationMessage(pam_handle_t *pamh, const ConversationFn &conv_function, int msg_type,
+	SendConversationMessage(const CallerThreadToken &token, pam_handle_t *pamh,
+	                        const ConversationFn &conv_function, int msg_type,
 	                        const std::string &message);
 
-	[[nodiscard]] __attribute__((visibility("hidden"))) auto AuthTokenPresent(pam_handle_t *pamh)
-	    -> bool;
+	[[nodiscard]] __attribute__((visibility("hidden"))) auto
+	AuthTokenPresent(const CallerThreadToken &token, pam_handle_t *pamh) -> bool;
 
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
-	HowdyError(pam_handle_t *pamh, int status, const ConversationFn &conv_function) -> int;
+	HowdyError(const CallerThreadToken &token, pam_handle_t *pamh, int status,
+	           const ConversationFn &conv_function) -> int;
 
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
-	HowdyStatus(pam_handle_t *pamh, const char *username, int status,
-	            const howdy::native::RuntimeConfig &config, const ConversationFn &conv_function)
-	    -> int;
+	HowdyStatus(const CallerThreadToken &token, pam_handle_t *pamh, const char *username,
+	            int status, const howdy::native::RuntimeConfig &config,
+	            const ConversationFn &conv_function) -> int;
 
 }  // namespace howdy::pam::auth_flow

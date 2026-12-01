@@ -5,6 +5,7 @@
 #include "prompt/prompt_coordinator.hpp"
 
 #include "base/error_message.hpp"
+#include "module/caller_thread.hpp"
 #include "pam_catalog/pam_option_catalog.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/internal_fd.hpp"
@@ -27,12 +28,10 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include <termios.h>
-
-#include <security/pam_ext.h>
 
 #include <sys/eventfd.h>
 #include <sys/syslog.h>
+#include <sys/types.h>
 
 namespace {
 
@@ -61,7 +60,7 @@ namespace howdy::pam {
 	    , operations_(operations)
 	    , effective_workaround_(workaround) {}
 
-	void PromptCoordinator::SignalCancellation() noexcept {
+	void PromptCoordinator::SignalCancellation(const CallerThreadToken &token) noexcept {
 		const eventfd_t value = 1;
 		if (howdy::native::RetryOnEintr([&] -> int {
 			    return eventfd_write(cancellation_fd_.Get(), value);
@@ -75,8 +74,8 @@ namespace howdy::pam {
 			std::array<char, 128> error_buffer{};
 			const char           *error_text =
 			    strerror_r(error_number, error_buffer.data(), error_buffer.size());
-			pam_syslog(pamh_, LOG_ERR, "Compare cancellation eventfd write failed: %s (%d)",
-			           error_text != nullptr ? error_text : "unknown error", error_number);
+			PamLog(token, pamh_, LOG_ERR, "Compare cancellation eventfd write failed: {} ({})",
+			       error_text != nullptr ? error_text : "unknown error", error_number);
 		}
 	}
 
@@ -290,68 +289,68 @@ namespace howdy::pam {
 		}
 	}
 
-	void PromptCoordinator::DisableNativeWorkaround(bool unavailable) {
+	void PromptCoordinator::DisableNativeWorkaround(const CallerThreadToken &token,
+	                                                bool                     unavailable) {
 		const bool fallback_to_input = requested_workaround_ == Workaround::kNativeInput;
 		if (unavailable) {
-			pam_syslog(
-			    pamh_, LOG_INFO,
-			    fallback_to_input
-			        ? "Native prompt conversation unavailable, falling back to input workaround"
-					: "Native prompt conversation unavailable, disabling prompt workaround");
+			PamLog(token, pamh_, LOG_INFO,
+			       fallback_to_input
+			           ? "Native prompt conversation unavailable, falling back to input workaround"
+					   : "Native prompt conversation unavailable, disabling prompt workaround");
 		}
 		effective_workaround_ = fallback_to_input ? Workaround::kInput : Workaround::kOff;
 		native_prompt_.reset();
 	}
 
-	void PromptCoordinator::ConfigureNativeWorkaround() {
+	void PromptCoordinator::ConfigureNativeWorkaround(const CallerThreadToken &token) {
 		try {
-			native_prompt_ = operations_.CreateNativePrompt(pamh_);
+			native_prompt_ = operations_.CreateNativePrompt(token, pamh_);
 		} catch (const std::exception &error) {
-			pam_syslog(pamh_, LOG_WARNING, "Native prompt conversation setup failed: %s",
-			           error.what());
+			PamLog(token, pamh_, LOG_WARNING, "Native prompt conversation setup failed: {}",
+			       error.what());
 		} catch (...) {
-			pam_syslog(pamh_, LOG_WARNING,
-			           "Native prompt conversation setup failed with non-standard exception");
+			PamLog(token, pamh_, LOG_WARNING,
+			       "Native prompt conversation setup failed with non-standard exception");
 		}
 
 		if (native_prompt_ == nullptr || !native_prompt_->Available()) {
-			DisableNativeWorkaround(true);
+			DisableNativeWorkaround(token, true);
 			return;
 		}
 
-		const int install_result = native_prompt_->Install();
+		const int install_result = native_prompt_->Install(token);
 		if (install_result == PAM_SUCCESS) {
 			effective_workaround_ = Workaround::kNative;
 			return;
 		}
-		pam_syslog(pamh_, LOG_WARNING, "Failed to install native prompt conversation: %d",
-		           install_result);
-		DisableNativeWorkaround(false);
+		PamLog(token, pamh_, LOG_WARNING, "Failed to install native prompt conversation: {}",
+		       install_result);
+		DisableNativeWorkaround(token, false);
 	}
 
-	auto PromptCoordinator::ConfigurePromptWorkaround() -> bool {
+	auto PromptCoordinator::ConfigurePromptWorkaround(const CallerThreadToken &token) -> bool {
 		const bool wants_native_prompt = requested_workaround_ == Workaround::kNative ||
 		                                 requested_workaround_ == Workaround::kNativeInput;
 		if (wants_native_prompt && ask_auth_tok_ && !existing_auth_token_) {
-			ConfigureNativeWorkaround();
+			ConfigureNativeWorkaround(token);
 		}
 
-		ConfigureInputWorkaround();
+		ConfigureInputWorkaround(token);
 		return effective_workaround_ == Workaround::kNative
 		           ? native_prompt_ != nullptr && !existing_auth_token_
 				   : ShouldAskForPassword(ask_auth_tok_, effective_workaround_,
 				                          existing_auth_token_);
 	}
 
-	void PromptCoordinator::ConfigureInputWorkaround() {
+	void PromptCoordinator::ConfigureInputWorkaround(const CallerThreadToken &token) {
 		if (effective_workaround_ != Workaround::kInput || !ask_auth_tok_ || existing_auth_token_) {
 			return;
 		}
 
 		if (!operations_.InputPromptPreflight()) {
-			pam_syslog(pamh_, LOG_WARNING,
-			           "Input prompt workaround preflight failed; falling back to "
-			           "standard PAM prompt");
+			PamLog(token, pamh_, LOG_WARNING,
+			       "Input prompt workaround preflight failed; falling back to "
+			       "standard PAM prompt");
 			effective_workaround_ = Workaround::kOff;
 			return;
 		}
@@ -359,16 +358,16 @@ namespace howdy::pam {
 		try {
 			prompt_submitter_ = operations_.CreatePromptSubmitter();
 			if (prompt_submitter_ == nullptr) {
-				pam_syslog(pamh_, LOG_ERR,
-				           "Input prompt workaround setup failed: submission backend unavailable");
+				PamLog(token, pamh_, LOG_ERR,
+				       "Input prompt workaround setup failed: submission backend unavailable");
 				effective_workaround_ = Workaround::kOff;
 			}
 		} catch (const std::exception &err) {
-			pam_syslog(pamh_, LOG_ERR, "Input prompt workaround setup failed: %s", err.what());
+			PamLog(token, pamh_, LOG_ERR, "Input prompt workaround setup failed: {}", err.what());
 			effective_workaround_ = Workaround::kOff;
 		} catch (...) {
-			pam_syslog(pamh_, LOG_ERR,
-			           "Input prompt workaround setup failed with non-standard exception");
+			PamLog(token, pamh_, LOG_ERR,
+			       "Input prompt workaround setup failed with non-standard exception");
 			effective_workaround_ = Workaround::kOff;
 		}
 		if (effective_workaround_ != Workaround::kInput) {
@@ -384,37 +383,40 @@ namespace howdy::pam {
 
 		try {
 			secret_prompt_conversation_ = operations_.CreateSecretPromptConversation(
-			    pamh_, {.context = this, .begin = SecretPromptBegin, .end = SecretPromptEnd});
+			    token, pamh_,
+			    {.context = this, .begin = SecretPromptBegin, .end = SecretPromptEnd});
 			if (secret_prompt_conversation_ == nullptr ||
 			    !secret_prompt_conversation_->Available() ||
-			    secret_prompt_conversation_->Install() != PAM_SUCCESS) {
-				pam_syslog(pamh_, LOG_ERR, "Input prompt observation setup failed");
+			    secret_prompt_conversation_->Install(token) != PAM_SUCCESS) {
+				PamLog(token, pamh_, LOG_ERR, "Input prompt observation setup failed");
 				disable_input_workaround();
 			}
 		} catch (const std::exception &error) {
-			pam_syslog(pamh_, LOG_ERR, "Input prompt observation setup failed: %s", error.what());
+			PamLog(token, pamh_, LOG_ERR, "Input prompt observation setup failed: {}",
+			       error.what());
 			disable_input_workaround();
 		} catch (...) {
-			pam_syslog(pamh_, LOG_ERR,
-			           "Input prompt observation setup failed with non-standard exception");
+			PamLog(token, pamh_, LOG_ERR,
+			       "Input prompt observation setup failed with non-standard exception");
 			disable_input_workaround();
 		}
 	}
 
-	auto PromptCoordinator::RestorePromptConversation() noexcept -> ConversationRestoreResult {
+	auto PromptCoordinator::RestorePromptConversation(const CallerThreadToken &token) noexcept
+	    -> ConversationRestoreResult {
 		auto result = ConversationRestoreResult::kOriginalRestored;
 		if (secret_prompt_conversation_ != nullptr) {
-			result = secret_prompt_conversation_->RestoreOriginal();
+			result = secret_prompt_conversation_->RestoreOriginal(token);
 		} else if (native_prompt_ != nullptr) {
-			result = native_prompt_->RestoreOriginal();
+			result = native_prompt_->RestoreOriginal(token);
 		}
 		if (result == ConversationRestoreResult::kOriginalRestored) {
 			return result;
 		}
-		pam_syslog(pamh_, LOG_CRIT,
-		           result == ConversationRestoreResult::kFailClosedInstalled
-		               ? "PAM conversation restoration failed; fail-closed callback installed"
-					   : "PAM conversation restoration unsafe; callback context quarantined");
+		PamLog(token, pamh_, LOG_CRIT,
+		       result == ConversationRestoreResult::kFailClosedInstalled
+		           ? "PAM conversation restoration failed; fail-closed callback installed"
+				   : "PAM conversation restoration unsafe; callback context quarantined");
 		return result;
 	}
 
@@ -434,32 +436,33 @@ namespace howdy::pam {
 	}
 
 	void PromptCoordinator::CleanupSpawnedChild(
-	    pid_t child_pid, std::chrono::steady_clock::time_point compare_deadline) noexcept {
+	    const CallerThreadToken &token, pid_t child_pid,
+	    std::chrono::steady_clock::time_point compare_deadline) noexcept {
 		{
 			std::scoped_lock const lock(mutex_);
 			state_.cancellation_requested = true;
 			state_.shutdown_requested     = true;
 		}
-		SignalCancellation();
+		SignalCancellation(token);
 		condition_.notify_all();
 		CompareWorker(child_pid, compare_deadline);
 		child_pidfd_.Reset();
 		compare_verdict_fd_.Reset();
-		(void)RestorePromptConversation();
+		(void)RestorePromptConversation(token);
 	}
 
-	auto PromptCoordinator::RequestPassword() noexcept -> int {
+	auto PromptCoordinator::RequestPassword(const CallerThreadToken &token) noexcept -> int {
 		try {
-			return operations_.RequestAuthToken(pamh_);
+			return operations_.RequestAuthToken(token, pamh_);
 		} catch (const std::exception &error) {
-			pam_syslog(pamh_, LOG_ERR, "Password request failed: %s", error.what());
+			PamLog(token, pamh_, LOG_ERR, "Password request failed: {}", error.what());
 		} catch (...) {
-			pam_syslog(pamh_, LOG_ERR, "Password request failed with non-standard exception");
+			PamLog(token, pamh_, LOG_ERR, "Password request failed with non-standard exception");
 		}
 		return PAM_SYSTEM_ERR;
 	}
 
-	void PromptCoordinator::PublishPasswordCallReturned() {
+	void PromptCoordinator::PublishPasswordCallReturned(const CallerThreadToken &token) {
 		bool should_signal = false;
 		{
 			std::scoped_lock const lock(mutex_);
@@ -476,7 +479,7 @@ namespace howdy::pam {
 			}
 		}
 		if (should_signal) {
-			SignalCancellation();
+			SignalCancellation(token);
 		}
 		condition_.notify_all();
 	}
@@ -497,7 +500,11 @@ namespace howdy::pam {
 		return result;
 	}
 
-	auto PromptCoordinator::Run(const CompareLaunchRequest &request) -> PromptCoordinatorResult {
+	auto PromptCoordinator::Run(const CallerThreadToken &token, const CompareLaunchRequest &request)
+	    -> PromptCoordinatorResult {
+		if (!token.Check()) {
+			return SystemErrorResult();
+		}
 		if (run_started_) {
 			return {.decision = PromptCoordinatorDecision::kAlreadyRun};
 		}
@@ -506,8 +513,8 @@ namespace howdy::pam {
 		    howdy::native::ScopedFd(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)));
 		if (!cancellation_fd_.Valid()) {
 			const int error_number = errno;
-			pam_syslog(pamh_, LOG_ERR, "Compare cancellation eventfd setup failed: %s (%d)",
-			           howdy::native::SystemErrorMessage(error_number).c_str(), error_number);
+			PamLog(token, pamh_, LOG_ERR, "Compare cancellation eventfd setup failed: {} ({})",
+			       howdy::native::SystemErrorMessage(error_number).c_str(), error_number);
 			return SystemErrorResult();
 		}
 
@@ -541,10 +548,10 @@ namespace howdy::pam {
 
 		if (spawn_result != 0 || child_pid <= 0) {
 			if (spawn_result != 0) {
-				pam_syslog(pamh_, LOG_ERR, "Unable to start Howdy: %s (%d)",
-				           howdy::native::SystemErrorMessage(spawn_result).c_str(), spawn_result);
+				PamLog(token, pamh_, LOG_ERR, "Unable to start Howdy: {} ({})",
+				       howdy::native::SystemErrorMessage(spawn_result).c_str(), spawn_result);
 			} else {
-				pam_syslog(pamh_, LOG_ERR, "Unable to start Howdy: invalid child pid");
+				PamLog(token, pamh_, LOG_ERR, "Unable to start Howdy: invalid child pid");
 			}
 			stop_handed_back_child();
 			return {
@@ -554,23 +561,25 @@ namespace howdy::pam {
 
 		bool ask_pass = false;
 		try {
-			ask_pass = ConfigurePromptWorkaround();
+			ask_pass = ConfigurePromptWorkaround(token);
 			InitializeRunState(ask_pass);
 		} catch (const std::exception &error) {
-			pam_syslog(pamh_, LOG_ERR, "Prompt workaround setup failed: %s", error.what());
-			CleanupSpawnedChild(child_pid, compare_deadline);
+			PamLog(token, pamh_, LOG_ERR, "Prompt workaround setup failed: {}", error.what());
+			CleanupSpawnedChild(token, child_pid, compare_deadline);
 			return SystemErrorResult();
 		} catch (...) {
-			pam_syslog(pamh_, LOG_ERR,
-			           "Prompt workaround setup failed with non-standard exception");
-			CleanupSpawnedChild(child_pid, compare_deadline);
+			PamLog(token, pamh_, LOG_ERR,
+			       "Prompt workaround setup failed with non-standard exception");
+			CleanupSpawnedChild(token, child_pid, compare_deadline);
 			return SystemErrorResult();
 		}
 
 		class WorkerShutdownGuard {
 		public:
-			explicit WorkerShutdownGuard(PromptCoordinator &coordinator) noexcept
-			    : coordinator_(&coordinator) {}
+			WorkerShutdownGuard(PromptCoordinator       &coordinator,
+			                    const CallerThreadToken &token) noexcept
+			    : coordinator_(&coordinator)
+			    , token_(token) {}
 
 			WorkerShutdownGuard(const WorkerShutdownGuard &)                     = delete;
 			auto operator=(const WorkerShutdownGuard &) -> WorkerShutdownGuard & = delete;
@@ -590,12 +599,13 @@ namespace howdy::pam {
 					coordinator_->state_.cancellation_requested = true;
 					coordinator_->state_.shutdown_requested     = true;
 				}
-				coordinator_->SignalCancellation();
+				coordinator_->SignalCancellation(token_);
 				coordinator_->condition_.notify_all();
 			}
 
 		private:
-			PromptCoordinator *coordinator_ = nullptr;
+			PromptCoordinator       *coordinator_ = nullptr;
+			const CallerThreadToken &token_;
 		};
 
 		std::jthread child_thread;
@@ -603,16 +613,16 @@ namespace howdy::pam {
 			child_thread =
 			    std::jthread(&PromptCoordinator::CompareWorker, this, child_pid, compare_deadline);
 		} catch (const std::exception &error) {
-			pam_syslog(pamh_, LOG_ERR, "Failed to start compare wait worker: %s", error.what());
-			CleanupSpawnedChild(child_pid, compare_deadline);
+			PamLog(token, pamh_, LOG_ERR, "Failed to start compare wait worker: {}", error.what());
+			CleanupSpawnedChild(token, child_pid, compare_deadline);
 			return SystemErrorResult();
 		}
-		WorkerShutdownGuard worker_guard(*this);
+		WorkerShutdownGuard worker_guard(*this, token);
 		int                 pam_result = PAM_SUCCESS;
 		if (ask_pass) {
 			PublishPasswordCallEntered();
-			pam_result = RequestPassword();
-			PublishPasswordCallReturned();
+			pam_result = RequestPassword(token);
+			PublishPasswordCallReturned(token);
 		}
 
 		worker_guard.Disarm();
@@ -622,7 +632,7 @@ namespace howdy::pam {
 		compare_verdict_fd_.Reset();
 		const bool terminal_restore_failed =
 		    native_prompt_ != nullptr && native_prompt_->TerminalRestoreFailed();
-		const auto restore_result             = RestorePromptConversation();
+		const auto restore_result             = RestorePromptConversation(token);
 		auto       result                     = BuildResult(ask_pass, pam_result);
 		bool       cancellation_signal_failed = false;
 		{

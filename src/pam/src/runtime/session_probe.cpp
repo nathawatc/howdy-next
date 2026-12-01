@@ -1,5 +1,6 @@
 #include "runtime/session_probe.hpp"
 
+#include "module/caller_thread.hpp"
 #include "runtime/environment.hpp"
 
 #include <array>
@@ -29,10 +30,10 @@ namespace howdy::pam::runtime {
 
 	}  // namespace
 
-	auto ProbeSessionState(pam_handle_t *pamh, const EnvironmentLookupDependencies &dependencies)
-	    -> SessionState {
+	auto ProbeSessionState(const CallerThreadToken &token, pam_handle_t *pamh,
+	                       const EnvironmentLookupDependencies &dependencies) -> SessionState {
 		for (const std::string_view marker : kSshEnvironmentMarkers) {
-			if (FindEnvironmentVariable(pamh, marker, dependencies) !=
+			if (FindEnvironmentVariable(token, pamh, marker, dependencies) !=
 			    EnvironmentSource::kMissing) {
 				return {.ssh_session = true};
 			}
@@ -40,9 +41,11 @@ namespace howdy::pam::runtime {
 		return {.ssh_session = false};
 	}
 
-	auto ProductionSshSessionPresent(void *context, pam_handle_t *pamh) -> bool {
+	auto ProductionSshSessionPresent(void *context, const CallerThreadToken &token,
+	                                 pam_handle_t *pamh) -> bool {
 		(void)context;
-		return ProbeSessionState(pamh, ProductionEnvironmentLookupDependencies()).ssh_session;
+		return ProbeSessionState(token, pamh, ProductionEnvironmentLookupDependencies())
+		    .ssh_session;
 	}
 
 }  // namespace howdy::pam::runtime

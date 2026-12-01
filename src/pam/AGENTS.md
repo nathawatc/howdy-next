@@ -15,7 +15,8 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md).
 
 - Fail closed on invalid dependencies, malformed or missing helper messages, rejected runtime
   descriptors, unsafe conversation restoration, unexpected process state, or config errors.
-- The caller thread owns every PAM API call; worker threads never call PAM APIs.
+- PAM-facing wrappers require a `CallerThreadToken` and verify its thread before use
+  (INV-PAM-THREAD-001). The compare worker receives child state and cancellation only.
 - Preserve secure response erasure, descriptor ownership, child reaping, timeout/cancellation
   semantics, and exact PAM status mapping.
 - Pass owned descriptors as `ScopedFd` and child processes via spawn-time pidfds (`TrackedChild`,
@@ -26,13 +27,13 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md).
   `src/pam_catalog`, shared with the manual generator; the module keeps parsing and
   `ShouldAskForPassword`.
 - PAM loads the config only from its configured path (INV-PAM-CFG-001): `pam_howdy`'s closure
-  excludes `howdy_config_defaults` and `howdy_runtime_paths`, and `pam_explicit_config_path`
+  excludes `howdy_config_defaults` and `howdy_runtime_paths`, and `howdy_pam`
   (`HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY`) makes `config_defaults/default_runtime_config.hpp`
   fail to compile in any PAM target.
 - `pam_howdy` must not link vision, OpenCV, `howdy_storage`/codec, yyjson, the CLI, libcurl,
   OpenSSL, compare, or model assets: `howdy_check_forbidden_closure(pam_howdy ...)` in
   `bin/pam_howdy/CMakeLists.txt` fails configuration, and `pam-module-needed-libraries` and
   `pam-module-exports` lock `DT_NEEDED` and the six `pam_sm_*` exports as goldens.
-- `src/pam/CMakeLists.txt` owns the PAM libraries and `bin/pam_howdy/CMakeLists.txt` the module and
-  its install rule; `src/pam/po/` owns gettext catalogs (`POTFILES`
-  and `LINGUAS`, validated by `pam-translation-catalogs`).
+- `src/pam/CMakeLists.txt` owns the PIC `howdy_pam` library.
+  `bin/pam_howdy/CMakeLists.txt` owns the module and its install rule. `src/pam/po/` owns the
+  gettext catalogs (`POTFILES` and `LINGUAS`, validated by `pam-translation-catalogs`).

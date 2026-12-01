@@ -1,14 +1,18 @@
 #include "pam_test/pam_test_support.hpp"
-#include "prompt/conversation_response.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "prompt/pam_conversation.hpp"
 #include "test_support.hpp"
 
+#include <algorithm>
+#include <cstdarg>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <thread>
+#include <type_traits>
 
 #include <string.h>
 
@@ -27,10 +31,11 @@ namespace {
 	};
 
 	struct ConversationCleanupState {
-		int                  calls     = 0;
-		int                  count     = -1;
-		struct pam_response *responses = nullptr;
-		std::string          secret;
+		struct pam_response *responses      = nullptr;
+		const char          *secret         = nullptr;
+		int                  response_frees = 0;
+		int                  secret_frees   = 0;
+		bool                 secret_zeroed  = false;
 	};
 
 	struct PamLogState {
@@ -55,6 +60,17 @@ namespace {
 		return state;
 	}
 
+	// glibc uses an array on x86-64 and a struct on AArch64.
+	template <typename List>
+	auto VariadicArgument(List &args)
+	    -> std::conditional_t<std::is_array_v<List>, std::decay_t<List>, List &> {
+		if constexpr (std::is_array_v<List>) {
+			return static_cast<std::decay_t<List>>(args);
+		} else {
+			return args;
+		}
+	}
+
 }  // namespace
 
 extern "C" void pam_syslog(const pam_handle_t *pamh, int priority, const char *fmt, ...) {
@@ -65,7 +81,11 @@ extern "C" void pam_syslog(const pam_handle_t *pamh, int priority, const char *f
 	state.handle   = pamh;
 	state.priority = priority;
 	++state.calls;
-	state.message = fmt;
+	std::va_list args;
+	va_start(VariadicArgument(args), fmt);
+	state.message =
+	    std::string_view(fmt) == "%s" ? va_arg(VariadicArgument(args), const char *) : fmt;
+	va_end(VariadicArgument(args));
 }
 
 extern "C" auto pam_get_item(const pam_handle_t *pamh, int item_type, const void **item) -> int {
@@ -80,44 +100,26 @@ extern "C" auto pam_get_item(const pam_handle_t *pamh, int item_type, const void
 	return PamGetItemStateSlot()->result;
 }
 
-namespace howdy::pam {
+extern "C" void FreeThroughLibc(void *allocation) __asm__("__real_free");
+extern "C" void ObserveConversationFree(void *allocation) __asm__("__wrap_free");
 
-	void SecureFreeConversationResponses(struct pam_response **responses, int count) noexcept {
-		const bool has_responses  = responses != nullptr && *responses != nullptr;
-		const auto response_count = count > 0 ? static_cast<std::size_t>(count) : std::size_t{0};
-		const auto response_view  = has_responses ? std::span(*responses, response_count)
-		                                          : std::span<struct pam_response>{};
-		if (ConversationCleanupStateSlot() != nullptr) {
-			++ConversationCleanupStateSlot()->calls;
-			ConversationCleanupStateSlot()->count = count;
-			if (!response_view.empty() && response_view.front().resp != nullptr) {
-				ConversationCleanupStateSlot()->responses = response_view.data();
-				ConversationCleanupStateSlot()->secret    = response_view.front().resp;
-			}
+void ObserveConversationFree(void *allocation) {
+	if (auto *cleanup = ConversationCleanupStateSlot();
+	    cleanup != nullptr && allocation != nullptr) {
+		if (allocation == cleanup->secret) {
+			++cleanup->secret_frees;
+			constexpr auto secret_length = std::string_view("adapter-secret").size();
+			const auto     bytes         = std::span(cleanup->secret, secret_length);
+			cleanup->secret_zeroed       = std::ranges::all_of(bytes, [](char value) -> bool {
+				return value == 0;
+			});
 		}
-
-		if (!has_responses) {
-			return;
+		if (allocation == cleanup->responses) {
+			++cleanup->response_frees;
 		}
-		auto *owned_responses = *responses;
-		*responses            = nullptr;
-		for (auto &owned_response : response_view) {
-			if (owned_response.resp == nullptr) {
-				continue;
-			}
-			explicit_bzero(owned_response.resp, std::strlen(owned_response.resp));
-			std::free(owned_response.resp);
-			owned_response.resp = nullptr;
-		}
-		std::free(owned_responses);
 	}
-
-	void SecureFreeConversationResponses(struct pam_response        **responses,
-	                                     std::span<const std::size_t> lengths) noexcept {
-		SecureFreeConversationResponses(responses, static_cast<int>(lengths.size()));
-	}
-
-}  // namespace howdy::pam
+	FreeThroughLibc(allocation);
+}
 
 namespace {
 
@@ -175,6 +177,10 @@ namespace {
 			}
 			state->response_was_allocated = true;
 			state->allocated_responses    = *responses;
+			if (auto *cleanup = ConversationCleanupStateSlot()) {
+				cleanup->responses = *responses;
+				cleanup->secret    = (*responses)->resp;
+			}
 			if (state->response_mode == ResponseMode::kThrowAfterAllocation) {
 				throw std::runtime_error("conversation callback failure");
 			}
@@ -194,29 +200,35 @@ namespace {
 		PamGetItemStateSlot() = &get_item_state;
 		PamLogStateSlot()     = &log_state;
 
-		ok &= Expect(PamConversation::Acquire(nullptr, &conversation) == PAM_SYSTEM_ERR,
+		ok &= Expect(PamConversation::Acquire(howdy::pam::testing::TestThread(), nullptr,
+		                                      &conversation) == PAM_SYSTEM_ERR,
 		             "null PAM handle fails acquisition");
-		ok &= Expect(PamConversation::Acquire(&pam_handle, nullptr) == PAM_SYSTEM_ERR,
+		ok &= Expect(PamConversation::Acquire(howdy::pam::testing::TestThread(), &pam_handle,
+		                                      nullptr) == PAM_SYSTEM_ERR,
 		             "null output fails acquisition");
 
 		get_item_state.result = PAM_SYSTEM_ERR;
-		ok &= Expect(PamConversation::Acquire(&pam_handle, &conversation) == PAM_SYSTEM_ERR,
+		ok &= Expect(PamConversation::Acquire(howdy::pam::testing::TestThread(), &pam_handle,
+		                                      &conversation) == PAM_SYSTEM_ERR,
 		             "pam_get_item failure propagates status");
 		ok &= Expect(get_item_state.calls == 1 && get_item_state.item_type == PAM_CONV,
 		             "acquisition requests PAM_CONV");
 
 		get_item_state.result = PAM_SUCCESS;
 		get_item_state.item   = nullptr;
-		ok &= Expect(PamConversation::Acquire(&pam_handle, &conversation) == PAM_SYSTEM_ERR,
+		ok &= Expect(PamConversation::Acquire(howdy::pam::testing::TestThread(), &pam_handle,
+		                                      &conversation) == PAM_SYSTEM_ERR,
 		             "null PAM conversation item fails acquisition");
 
 		const struct pam_conv unavailable{.conv = nullptr, .appdata_ptr = &state};
 		get_item_state.item = &unavailable;
-		ok &= Expect(PamConversation::Acquire(&pam_handle, &conversation) == PAM_SYSTEM_ERR,
+		ok &= Expect(PamConversation::Acquire(howdy::pam::testing::TestThread(), &pam_handle,
+		                                      &conversation) == PAM_SYSTEM_ERR,
 		             "null PAM conversation callback fails acquisition");
 
 		get_item_state.item = &original;
-		ok &= Expect(PamConversation::Acquire(&pam_handle, &conversation) == PAM_SUCCESS,
+		ok &= Expect(PamConversation::Acquire(howdy::pam::testing::TestThread(), &pam_handle,
+		                                      &conversation) == PAM_SUCCESS,
 		             "acquires valid PAM conversation");
 		ok &= Expect(log_state.calls == 5 && log_state.handle == &pam_handle &&
 		                 log_state.priority == LOG_ERR &&
@@ -224,6 +236,29 @@ namespace {
 		             "acquisition failures use PAM logging with original severity and handle");
 		PamLogStateSlot() = nullptr;
 		return ok;
+	}
+
+	auto ExpectWrongThreadRefusal() -> bool {
+		PamConversation       conversation;
+		ConversationState     state;
+		struct pam_handle     pam_handle;
+		const struct pam_conv original{.conv = TestConversation, .appdata_ptr = &state};
+		PamGetItemState       get_item_state{.handle = &pam_handle, .item = &original};
+		PamGetItemStateSlot()   = &get_item_state;
+		const auto     &token   = howdy::pam::testing::TestThread();
+		const int       setup   = PamConversation::Acquire(token, &pam_handle, &conversation);
+		int             acquire = PAM_SUCCESS;
+		int             send    = PAM_SUCCESS;
+		PamConversation uninitialized;
+		std::jthread    worker([&] -> void {
+			acquire = PamConversation::Acquire(token, &pam_handle, &uninitialized);
+			send    = conversation.Send(token, {.style = PAM_TEXT_INFO, .text = "wrong thread"});
+		});
+		worker.join();
+		PamGetItemStateSlot() = nullptr;
+		return Expect(setup == PAM_SUCCESS && acquire == PAM_SYSTEM_ERR && send == PAM_SYSTEM_ERR &&
+		                  get_item_state.calls == 1 && state.calls == 0,
+		              "foreign thread cannot query PAM or invoke an acquired conversation");
 	}
 
 	auto ExpectThrowingCallbackCleanup() -> bool {
@@ -237,13 +272,14 @@ namespace {
 		ConversationCleanupStateSlot() = &cleanup;
 
 		PamConversation conversation;
-		ok &= Expect(PamConversation::Acquire(&pam_handle, &conversation) == PAM_SUCCESS,
+		ok &= Expect(PamConversation::Acquire(howdy::pam::testing::TestThread(), &pam_handle,
+		                                      &conversation) == PAM_SUCCESS,
 		             "throw test acquires PAM conversation");
 		const ConversationMessage message{.style = PAM_PROMPT_ECHO_OFF, .text = "throwing prompt"};
 		bool                      exception_escaped = false;
 		int                       send_result       = PAM_SUCCESS;
 		try {
-			send_result = conversation.Send(message);
+			send_result = conversation.Send(howdy::pam::testing::TestThread(), message);
 		} catch (...) {
 			exception_escaped = true;
 		}
@@ -251,12 +287,9 @@ namespace {
 		ok &= Expect(send_result == PAM_CONV_ERR, "throwing callback returns PAM_CONV_ERR");
 		ok &= Expect(state.response_was_allocated,
 		             "throwing callback allocates response before cleanup");
-		ok &= Expect(cleanup.calls == 1, "throwing callback invokes cleanup once");
-		ok &= Expect(cleanup.count == 1, "throwing callback cleanup receives one response");
-		ok &= Expect(cleanup.responses == state.allocated_responses,
-		             "cleanup receives allocated response");
-		ok &= Expect(cleanup.secret == "adapter-secret",
-		             "cleanup receives allocated response secret");
+		ok &= Expect(cleanup.response_frees == 1 && cleanup.secret_frees == 1 &&
+		                 cleanup.secret_zeroed,
+		             "throwing callback wipes and frees its response");
 		ConversationCleanupStateSlot() = nullptr;
 		return ok;
 	}
@@ -272,7 +305,8 @@ namespace {
 		ConversationCleanupStateSlot() = &cleanup;
 
 		PamConversation conversation;
-		ok &= Expect(PamConversation::Acquire(&pam_handle, &conversation) == PAM_SUCCESS,
+		ok &= Expect(PamConversation::Acquire(howdy::pam::testing::TestThread(), &pam_handle,
+		                                      &conversation) == PAM_SUCCESS,
 		             "acquires PAM conversation");
 
 		state.response_mode = ResponseMode::kNone;
@@ -281,7 +315,8 @@ namespace {
 		    .style = PAM_TEXT_INFO,
 		    .text  = "exact adapter text",
 		};
-		ok &= Expect(conversation.Send(info_message) == PAM_SUCCESS,
+		ok &= Expect(conversation.Send(howdy::pam::testing::TestThread(), info_message) ==
+		                 PAM_SUCCESS,
 		             "accepts callback without response");
 		ok &= Expect(state.calls == 1 && state.message_count == 1 &&
 		                 state.message_style == PAM_TEXT_INFO &&
@@ -297,11 +332,12 @@ namespace {
 		    .style = PAM_PROMPT_ECHO_OFF,
 		    .text  = "secret prompt",
 		};
-		ok &= Expect(conversation.Send(secret_message) == PAM_SUCCESS,
+		ok &= Expect(conversation.Send(howdy::pam::testing::TestThread(), secret_message) ==
+		                 PAM_SUCCESS,
 		             "accepts callback with one response");
 		ok &= Expect(state.response_was_allocated, "callback returned one response");
-		ok &= Expect(cleanup.calls == 1 && cleanup.responses == state.allocated_responses &&
-		                 cleanup.secret == "adapter-secret",
+		ok &= Expect(cleanup.response_frees == 1 && cleanup.secret_frees == 1 &&
+		                 cleanup.secret_zeroed,
 		             "send frees the response returned on success");
 		ok &= Expect(state.message_style == PAM_PROMPT_ECHO_OFF &&
 		                 state.message_text == "secret prompt",
@@ -311,11 +347,12 @@ namespace {
 		state.result                 = PAM_CONV_ERR;
 		cleanup                      = {};
 		const ConversationMessage error_message{.style = PAM_ERROR_MSG, .text = "failed callback"};
-		ok &= Expect(conversation.Send(error_message) == PAM_CONV_ERR,
+		ok &= Expect(conversation.Send(howdy::pam::testing::TestThread(), error_message) ==
+		                 PAM_CONV_ERR,
 		             "propagates callback failure status");
 		ok &= Expect(state.response_was_allocated, "callback returned a response on failure");
-		ok &= Expect(cleanup.calls == 1 && cleanup.responses == state.allocated_responses &&
-		                 cleanup.secret == "adapter-secret",
+		ok &= Expect(cleanup.response_frees == 1 && cleanup.secret_frees == 1 &&
+		                 cleanup.secret_zeroed,
 		             "send frees response returned on callback failure");
 		ConversationCleanupStateSlot() = nullptr;
 		return ok;
@@ -327,5 +364,5 @@ auto main() -> int {
 	const bool acquire_ok  = ExpectAcquireValidation();
 	const bool dispatch_ok = ExpectDispatch();
 	const bool throw_ok    = ExpectThrowingCallbackCleanup();
-	return acquire_ok && dispatch_ok && throw_ok ? 0 : 1;
+	return acquire_ok && dispatch_ok && throw_ok && ExpectWrongThreadRefusal() ? 0 : 1;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "module/caller_thread.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/internal_fd.hpp"
 #include "prompt/native_prompt_input.hpp"
@@ -13,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include <poll.h>
 #include <termios.h>
@@ -32,17 +34,18 @@ public:
 	auto operator=(NativePrompt &&) -> NativePrompt &      = delete;
 	virtual ~NativePrompt()                                = default;
 
-	[[nodiscard]] virtual auto Available() const -> bool                      = 0;
-	[[nodiscard]] virtual auto Install() -> int                               = 0;
-	virtual void               RequestAbort()                                 = 0;
-	[[nodiscard]] virtual auto TerminalRestoreFailed() const noexcept -> bool = 0;
-	[[nodiscard]] virtual auto RestoreOriginal() noexcept
+	[[nodiscard]] virtual auto Available() const -> bool                                  = 0;
+	[[nodiscard]] virtual auto Install(const howdy::pam::CallerThreadToken &token) -> int = 0;
+	virtual void               RequestAbort()                                             = 0;
+	[[nodiscard]] virtual auto TerminalRestoreFailed() const noexcept -> bool             = 0;
+	[[nodiscard]] virtual auto RestoreOriginal(const howdy::pam::CallerThreadToken &token) noexcept
 	    -> howdy::pam::ConversationRestoreResult = 0;
 };
 
 class NativePromptConversation final : public NativePrompt {
 public:
-	explicit NativePromptConversation(pam_handle_t *pamh);
+	explicit NativePromptConversation(const howdy::pam::CallerThreadToken &token,
+	                                  pam_handle_t                        *pamh);
 	~NativePromptConversation() override;
 
 	NativePromptConversation(const NativePromptConversation &)                     = delete;
@@ -51,10 +54,11 @@ public:
 	auto operator=(NativePromptConversation &&) -> NativePromptConversation &      = delete;
 
 	[[nodiscard]] auto Available() const -> bool override;
-	[[nodiscard]] auto Install() -> int override;
+	[[nodiscard]] auto Install(const howdy::pam::CallerThreadToken &token) -> int override;
 	void               RequestAbort() override;
 	[[nodiscard]] auto TerminalRestoreFailed() const noexcept -> bool override;
-	[[nodiscard]] auto RestoreOriginal() noexcept -> howdy::pam::ConversationRestoreResult override;
+	[[nodiscard]] auto RestoreOriginal(const howdy::pam::CallerThreadToken &token) noexcept
+	    -> howdy::pam::ConversationRestoreResult override;
 
 private:
 	friend class NativePromptConversationTestAccess;
@@ -65,11 +69,12 @@ private:
 		ssize_t (*read_prompt)(void *context, int fd, void *buffer, std::size_t count)   = nullptr;
 		int (*restore_terminal)(void *context, int fd, const struct termios *termios)    = nullptr;
 		void (*post_message)(void *context)                                              = nullptr;
-		int (*set_pam_item)(void *context, pam_handle_t *pamh, int item_type,
-		                    const void *item)                                            = nullptr;
+		int (*set_pam_item)(void *context, const howdy::pam::CallerThreadToken &token,
+		                    pam_handle_t *pamh, int item_type, const void *item)         = nullptr;
 	};
 
 	struct DispatchContext {
+		const std::thread::id     caller = std::this_thread::get_id();
 		std::atomic<bool>         fail_closed{false};
 		NativePromptConversation *owner = nullptr;
 	};

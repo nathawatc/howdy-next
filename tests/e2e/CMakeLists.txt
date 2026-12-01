@@ -48,7 +48,7 @@ if(HOWDY_ENABLE_PRIVILEGED_TESTS)
     howdy_configure_pam_test_target(pam_installed_install_environment_test)
     target_link_libraries(
    pam_installed_runtime_e2e_driver
-   PRIVATE pam_runtime howdy_storage
+   PRIVATE howdy_pam howdy_storage howdy_protocol howdy_install_paths howdy_config
   )
     list(
      APPEND pam_e2e_artifact_targets

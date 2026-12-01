@@ -3,6 +3,7 @@
 #include "pam_test/prompt/prompt_coordinator_native_support.hpp"
 #include "pam_test/prompt/prompt_coordinator_test_groups.hpp"
 #include "pam_test/support/process_test_support.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/prompt_coordinator.hpp"
 #include "protocol/compare_exit.hpp"
@@ -16,7 +17,8 @@
 #include <thread>
 
 #include <stdlib.h>
-#include <termios.h>
+
+#include <sys/types.h>
 
 namespace {
 	using howdy::pam::PromptCoordinator;
@@ -43,7 +45,8 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kNativeInput, true, true,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kHowdyResult,
 		              "existing auth token preserves compare result") &&
 		       Expect(context.preflight_calls == 0, "existing auth token skips input preflight") &&
@@ -75,7 +78,8 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kHowdyResult,
 		              label + " falls back to standard prompt") &&
 		       Expect(context.preflight_calls == 1, label + " runs input preflight once") &&
@@ -103,7 +107,8 @@ namespace {
 
 		PromptCoordinator coordinator(fixture.Pamh(), Workaround::kNative, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kHowdyResult,
 		              label + " falls back after native setup exception") &&
 		       Expect(context.preflight_calls == 0, label + " skips input fallback") &&
@@ -124,7 +129,8 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult,
 		              label + " returns PAM result") &&
 		       Expect(result.pam_status == PAM_SYSTEM_ERR,
@@ -145,7 +151,8 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult,
 		              "secret restore failure returns PAM result") &&
 		       Expect(result.pam_status == PAM_SYSTEM_ERR,
@@ -169,7 +176,8 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kHowdyResult,
 		              "input success preserves Howdy result") &&
 		       Expect(context.prompt_submitter_constructions == 1,
@@ -197,8 +205,9 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
-		const int         expected_status =
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
+		const int expected_status =
 		    howdy::native::EncodeWaitExitStatus(CompareExit::kTimeoutReached);
 		const bool reaped = ChildReaped(child_pid);
 		return Expect(result.decision == PromptCoordinatorDecision::kPasswordFallback,
@@ -230,7 +239,8 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kPasswordFallback,
 		              "signaled compare returns password fallback") &&
 		       Expect(WIFSIGNALED(result.compare_status),
@@ -255,8 +265,9 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
-		const bool        reaped = ChildReaped(child_pid);
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
+		const bool reaped = ChildReaped(child_pid);
 		return Expect(result.decision == PromptCoordinatorDecision::kHowdyResult,
 		              "preflight fallback returns compare result") &&
 		       Expect(context.spawn_calls == 1 && context.spawned_pid == child_pid,
@@ -285,7 +296,8 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kHowdyResult,
 		              label + " returns compare result") &&
 		       Expect(context.preflight_calls == 1, label + " runs input preflight once") &&
@@ -314,7 +326,8 @@ namespace {
 
 		PromptCoordinator coordinator(fixture.Pamh(), Workaround::kNative, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kHowdyResult,
 		              label + " returns compare result without input fallback") &&
 		       Expect(context.spawn_calls == 1 && context.spawned_pid == child_pid,
@@ -343,7 +356,8 @@ namespace {
 
 		PromptCoordinator coordinator(fixture.Pamh(), Workaround::kNativeInput, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult,
 		              "native-input success uses native password task") &&
 		       Expect(result.pam_status == PAM_SUCCESS,
@@ -381,7 +395,8 @@ namespace {
 
 		PromptCoordinator coordinator(fixture.Pamh(), Workaround::kNativeInput, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kPasswordFallback,
 		              label + " falls back to input password task") &&
 		       Expect(context.spawn_calls == 1 && context.spawned_pid == child_pid,
@@ -416,7 +431,7 @@ namespace {
 		{
 			PromptCoordinator coordinator(fixture.Pamh(), Workaround::kNative, true, false,
 			                              Operations(&context), Timeout());
-			result = coordinator.Run(MakeCompareRequest());
+			result = coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		}
 
 		return Expect(result.decision == PromptCoordinatorDecision::kHowdyResult,
@@ -471,7 +486,7 @@ namespace {
 		{
 			PromptCoordinator coordinator(fixture.Pamh(), Workaround::kNative, true, false,
 			                              Operations(&context), Timeout());
-			result = coordinator.Run(MakeCompareRequest());
+			result = coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		}
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult,
 		              "native PAM winner returns PAM result") &&
@@ -525,7 +540,8 @@ namespace {
 
 		PromptCoordinator coordinator(fixture.Pamh(), Workaround::kNative, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult,
 		              "native terminal restore failure overrides successful face result") &&
 		       Expect(result.pam_status == PAM_SYSTEM_ERR,
@@ -562,7 +578,8 @@ namespace {
 
 		PromptCoordinator coordinator(fixture.Pamh(), Workaround::kNative, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult,
 		              message + ": restoration failure overrides normal winner") &&
 		       Expect(result.pam_status == PAM_SYSTEM_ERR,

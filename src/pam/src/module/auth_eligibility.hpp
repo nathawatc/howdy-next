@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config_schema/runtime_config.hpp"
+#include "module/caller_thread.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/lid_probe.hpp"
 
@@ -43,7 +44,8 @@ namespace howdy::pam::auth_eligibility {
 		std::string               diagnostic_message;
 	};
 
-	using SshSessionPresentFn = bool (*)(void *context, pam_handle_t *pamh);
+	using SshSessionPresentFn = bool (*)(void *context, const CallerThreadToken &token,
+	                                     pam_handle_t *pamh);
 	using ReadLidStateFn      = howdy::pam::runtime::LidStateResult (*)(void *context);
 
 	class AuthenticationEligibilityOperations {
@@ -58,8 +60,9 @@ namespace howdy::pam::auth_eligibility {
 			                                           read_lid_state);
 		}
 
-		[[nodiscard]] auto SshSessionPresent(pam_handle_t *pamh) const -> bool {
-			return ssh_session_present_(context_, pamh);
+		[[nodiscard]] auto SshSessionPresent(const CallerThreadToken &token,
+		                                     pam_handle_t            *pamh) const -> bool {
+			return ssh_session_present_(context_, token, pamh);
 		}
 
 		[[nodiscard]] auto ReadLidState() const -> howdy::pam::runtime::LidStateResult {
@@ -97,9 +100,11 @@ namespace howdy::pam::auth_eligibility {
 	                                                   const AuthenticationConditions &conditions)
 	    -> AuthenticationEligibilityResult;
 
-	[[nodiscard]] auto EvaluateAuthenticationEligibility(
-	    pam_handle_t *pamh, const howdy::native::RuntimeConfig &config, const char *username,
-	    const UserModelFinding &model, const AuthenticationEligibilityOperations &operations)
+	[[nodiscard]] auto
+	EvaluateAuthenticationEligibility(const CallerThreadToken &token, pam_handle_t *pamh,
+	                                  const howdy::native::RuntimeConfig &config,
+	                                  const char *username, const UserModelFinding &model,
+	                                  const AuthenticationEligibilityOperations &operations)
 	    -> AuthenticationEligibilityResult;
 
 }  // namespace howdy::pam::auth_eligibility

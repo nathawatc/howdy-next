@@ -51,8 +51,8 @@ namespace howdy::test {
 		}
 
 		template <typename Table, typename Name>
-		auto Finish(const Table &table, Name name, const std::filesystem::path &output) const
-		    -> bool {
+		[[nodiscard]] auto Finish(const Table &table, Name name,
+		                          const std::filesystem::path &output) const -> bool {
 			bool ok = true;
 			for (const auto &edge : table.Edges()) {
 				if (edge.kind == native::StateEdgeKind::kNormal) {

@@ -587,20 +587,23 @@ auto ExpectNativeMessageStyles() -> bool {
 	const struct pam_message  echo_on_message{.msg_style = PAM_PROMPT_ECHO_ON, .msg = "Login: "};
 	const struct pam_message *echo_on_ptr      = &echo_on_message;
 	struct pam_response      *echo_on_response = nullptr;
-	int                       echo_on_result   = PAM_CONV_ERR;
-	std::thread               echo_on_thread([&] -> void {
-		echo_on_result = NativePromptConversationTestAccess::Dispatch(
-		    1, &echo_on_ptr, &echo_on_response, conversation.get());
-	});
+	bool                      terminal_ok      = false;
 	std::array<char, 64>      prompt_buffer{};
-	ok &= Expect(ReadWithTimeout(master_fd.Get(),
-	                             {.data = prompt_buffer.data(), .size = prompt_buffer.size()},
-	                             kPromptReadTimeoutMs) > 0,
-	             "message-style test writes echo-on prompt");
-	constexpr std::string_view visible_input = "visible\n";
-	ok &= Expect(WriteAll(master_fd.Get(), visible_input),
-	             "message-style test writes echo-on response");
-	echo_on_thread.join();
+	std::jthread              terminal_peer([&] -> void {
+		constexpr std::string_view visible_input = "visible\n";
+		terminal_ok = ReadWithTimeout(master_fd.Get(),
+		                              {.data = prompt_buffer.data(), .size = prompt_buffer.size()},
+		                              kPromptReadTimeoutMs) > 0 &&
+		              WriteAll(master_fd.Get(), visible_input);
+		if (!terminal_ok) {
+			conversation->RequestAbort();
+		}
+	});
+	const int                 echo_on_result = NativePromptConversationTestAccess::Dispatch(
+	    1, &echo_on_ptr, &echo_on_response, conversation.get());
+	terminal_peer.join();
+	ok &= Expect(terminal_ok, "message-style test exchanges echo-on prompt and response");
+
 	ok &= Expect(echo_on_result == PAM_SUCCESS, "PAM_PROMPT_ECHO_ON dispatch succeeds");
 	bool echo_on_response_valid = false;
 	if (echo_on_response != nullptr) {

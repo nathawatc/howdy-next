@@ -1,5 +1,6 @@
 #pragma once
 
+#include "module/caller_thread.hpp"
 #include "pam_catalog/pam_option_catalog.hpp"
 #include "pam_test/prompt/prompt_coordinator_test_access.hpp"
 #include "pam_test/runtime/compare_process_test_support.hpp"
@@ -199,7 +200,7 @@ namespace howdy::test::prompt_coordinator {
 			return context_->native_terminal_restore_failed;
 		}
 
-		auto Install() -> int override {
+		auto Install([[maybe_unused]] const howdy::pam::CallerThreadToken &token) -> int override {
 			context_->native_install_thread = std::this_thread::get_id();
 			if (context_->native_install_result == PAM_SUCCESS) {
 				context_->native_prompt_installed = true;
@@ -214,7 +215,8 @@ namespace howdy::test::prompt_coordinator {
 			context_->native_prompt_condition.notify_one();
 		}
 
-		auto RestoreOriginal() noexcept -> howdy::pam::ConversationRestoreResult override {
+		auto RestoreOriginal([[maybe_unused]] const howdy::pam::CallerThreadToken &token) noexcept
+		    -> howdy::pam::ConversationRestoreResult override {
 			context_->native_restore_thread = std::this_thread::get_id();
 			++context_->native_restore_calls;
 			return context_->native_restore_result;
@@ -233,11 +235,12 @@ namespace howdy::test::prompt_coordinator {
 			return context_->secret_prompt_available;
 		}
 
-		auto Install() -> int override {
+		auto Install([[maybe_unused]] const howdy::pam::CallerThreadToken &token) -> int override {
 			return context_->secret_prompt_install_result;
 		}
 
-		auto RestoreOriginal() noexcept -> howdy::pam::ConversationRestoreResult override {
+		auto RestoreOriginal([[maybe_unused]] const howdy::pam::CallerThreadToken &token) noexcept
+		    -> howdy::pam::ConversationRestoreResult override {
 			++context_->secret_restore_calls;
 			return context_->secret_restore_result;
 		}
@@ -402,8 +405,9 @@ namespace howdy::test::prompt_coordinator {
 		return std::make_unique<FakePromptSubmitter>(&fake);
 	}
 
-	inline auto CreateNativePrompt(void *context, pam_handle_t *pamh)
-	    -> std::unique_ptr<NativePrompt> {
+	inline auto CreateNativePrompt(void                                                 *context,
+	                               [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	                               pam_handle_t *pamh) -> std::unique_ptr<NativePrompt> {
 		(void)pamh;
 		auto &fake                = *static_cast<FakeContext *>(context);
 		fake.native_create_thread = std::this_thread::get_id();
@@ -416,8 +420,10 @@ namespace howdy::test::prompt_coordinator {
 		return std::make_unique<FakeNativePrompt>(&fake);
 	}
 
-	inline auto CreateSecretPromptConversation(void *context, pam_handle_t *pamh,
-	                                           howdy::pam::SecretPromptObserver observer)
+	inline auto
+	CreateSecretPromptConversation(void                                                 *context,
+	                               [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	                               pam_handle_t *pamh, howdy::pam::SecretPromptObserver observer)
 	    -> std::unique_ptr<howdy::pam::SecretPromptConversation> {
 		(void)pamh;
 		auto &fake                  = *static_cast<FakeContext *>(context);
@@ -486,7 +492,9 @@ namespace howdy::test::prompt_coordinator {
 		return result;
 	}
 
-	inline auto RequestAuthToken(void *context, pam_handle_t *pamh) -> int {
+	inline auto RequestAuthToken(void                                                 *context,
+	                             [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	                             pam_handle_t *pamh) -> int {
 		auto &fake = *static_cast<FakeContext *>(context);
 		++fake.auth_token_calls;
 		fake.auth_token_thread = std::this_thread::get_id();

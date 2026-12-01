@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/bit_flags.hpp"
+#include "module/caller_thread.hpp"
 #include "prompt/native_prompt_conversation.hpp"
 #include "support/eintr.hpp"
 #include "test_support.hpp"
@@ -72,12 +73,13 @@ public:
 	};
 
 	struct Operations {
-		void *context                                                  = nullptr;
-		int (*poll_prompt)(void *, struct pollfd *, nfds_t, int)       = nullptr;
-		ssize_t (*read_prompt)(void *, int, void *, std::size_t)       = nullptr;
-		int (*restore_terminal)(void *, int, const struct termios *)   = nullptr;
-		void (*post_message)(void *)                                   = nullptr;
-		int (*set_pam_item)(void *, pam_handle_t *, int, const void *) = nullptr;
+		void *context                                                = nullptr;
+		int (*poll_prompt)(void *, struct pollfd *, nfds_t, int)     = nullptr;
+		ssize_t (*read_prompt)(void *, int, void *, std::size_t)     = nullptr;
+		int (*restore_terminal)(void *, int, const struct termios *) = nullptr;
+		void (*post_message)(void *)                                 = nullptr;
+		int (*set_pam_item)(void *, const howdy::pam::CallerThreadToken &, pam_handle_t *, int,
+		                    const void *)                            = nullptr;
 	};
 
 	static auto Create(Descriptors descriptors) -> std::unique_ptr<NativePromptConversation> {

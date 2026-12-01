@@ -1,4 +1,6 @@
+#include "module/caller_thread.hpp"
 #include "pam_test/pam_test_support.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/observed_prompt_conversation.hpp"
 #include "test_support.hpp"
@@ -12,14 +14,17 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include <string.h>
 
 namespace howdy::pam {
 	class ObservedPromptConversationTestAccess {
 	public:
-		using GetPamItemFn = int (*)(void *, pam_handle_t *, int, const void **);
-		using SetPamItemFn = int (*)(void *, pam_handle_t *, int, const void *);
+		using GetPamItemFn = int (*)(void *, const CallerThreadToken &, pam_handle_t *, int,
+		                             const void **);
+		using SetPamItemFn = int (*)(void *, const CallerThreadToken &, pam_handle_t *, int,
+		                             const void *);
 
 		struct InjectedOperations {
 			void        *context;
@@ -34,8 +39,8 @@ namespace howdy::pam {
 			operations.context  = injected_operations.context;
 			operations.get_item = injected_operations.get_item;
 			operations.set_item = injected_operations.set_item;
-			return std::unique_ptr<ObservedPromptConversation>(
-			    new ObservedPromptConversation(pamh, observer, operations));
+			return std::unique_ptr<ObservedPromptConversation>(new ObservedPromptConversation(
+			    howdy::pam::testing::TestThread(), pamh, observer, operations));
 		}
 
 		static auto OverrideConversation(const ObservedPromptConversation &conversation)
@@ -130,8 +135,8 @@ namespace {
 		}
 	}
 
-	auto InjectedGetItem(void        *context, pam_handle_t        */*pamh*/, int /*item_type*/,
-	                     const void **item) -> int {
+	auto InjectedGetItem(void *context, [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	                     pam_handle_t * /*pamh*/, int /*item_type*/, const void **item) -> int {
 		auto &state = *static_cast<OperationState *>(context);
 		++state.get_calls;
 		if (item == nullptr) {
@@ -144,8 +149,8 @@ namespace {
 		return PAM_SUCCESS;
 	}
 
-	auto InjectedSetItem(void       *context, pam_handle_t       */*pamh*/, int /*item_type*/,
-	                     const void *item) -> int {
+	auto InjectedSetItem(void *context, [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	                     pam_handle_t * /*pamh*/, int /*item_type*/, const void *item) -> int {
 		auto &state = *static_cast<OperationState *>(context);
 
 		if (item != nullptr) {
@@ -197,6 +202,17 @@ namespace {
 			const auto           conversation =
 			    ObservedPromptConversationTestAccess::OverrideConversation(*wrapper);
 
+			int          foreign_result = PAM_SUCCESS;
+			std::jthread foreign_caller([&] -> void {
+				foreign_result =
+				    conversation.conv(3, message_ptrs.data(), &responses, conversation.appdata_ptr);
+			});
+			foreign_caller.join();
+			ok &= Expect(foreign_result == PAM_CONV_ERR && responses == nullptr &&
+			                 observer.begin_calls == 0 && observer.end_calls == 0 &&
+			                 dispatch.calls == 0,
+			             "foreign-thread dispatch leaves the original conversation untouched");
+
 			ok &= Expect(conversation.conv(3, message_ptrs.data(), &responses,
 			                               conversation.appdata_ptr) == PAM_SUCCESS,
 			             "observed success preserves delegated response ownership");
@@ -225,6 +241,7 @@ namespace {
 			auto      *responses = howdy::test::PamResponseSentinelForTest();
 			const auto conversation =
 			    ObservedPromptConversationTestAccess::OverrideConversation(*wrapper);
+
 			ok &= Expect(conversation.conv(3, message_ptrs.data(), &responses,
 			                               conversation.appdata_ptr) == PAM_SUCCESS,
 			             "observer end exception does not change delegated success");
@@ -384,13 +401,15 @@ namespace {
 		auto no_set =
 		    make(howdy::test::OpaquePamHandleForTest(), valid_observer,
 			     {.context = &operations, .get_item = InjectedGetItem, .set_item = nullptr});
-		ok &= Expect(no_set->Available() && no_set->Install() == PAM_SYSTEM_ERR,
+		ok &= Expect(no_set->Available() &&
+		                 no_set->Install(howdy::pam::testing::TestThread()) == PAM_SYSTEM_ERR,
 		             "missing PAM set-item operation rejects install");
 		operations.set_results.at(0) = PAM_SYSTEM_ERR;
 		auto failed_set              = make(
 		    howdy::test::OpaquePamHandleForTest(), valid_observer,
 		    {.context = &operations, .get_item = InjectedGetItem, .set_item = InjectedSetItem});
-		ok &= Expect(failed_set->Available() && failed_set->Install() == PAM_SYSTEM_ERR,
+		ok &= Expect(failed_set->Available() &&
+		                 failed_set->Install(howdy::pam::testing::TestThread()) == PAM_SYSTEM_ERR,
 		             "PAM conversation install failure is returned");
 		return ok;
 	}
@@ -400,8 +419,8 @@ namespace {
 		DispatchState  dispatch;
 		ObserverState  observer;
 		auto           wrapper = MakeDispatchWrapper(&operations, &dispatch, &observer);
-		bool const     ok = Expect(wrapper->Install() == PAM_SUCCESS,
-		                           "installed observed wrapper prepares unsafe-destruction case");
+		bool const ok = Expect(wrapper->Install(howdy::pam::testing::TestThread()) == PAM_SUCCESS,
+		                       "installed observed wrapper prepares unsafe-destruction case");
 		const auto installed = ObservedPromptConversationTestAccess::OverrideConversation(*wrapper);
 		wrapper.reset();
 		return ok && Expect(CallLate(installed),
@@ -415,13 +434,14 @@ namespace {
 		ObserverState  observer;
 		auto           wrapper = MakeDispatchWrapper(&operations, &dispatch, &observer);
 		bool ok = Expect(wrapper->Available(), std::string(label) + ": wrapper is available") &&
-		          Expect(wrapper->Install() == PAM_SUCCESS,
+		          Expect(wrapper->Install(howdy::pam::testing::TestThread()) == PAM_SUCCESS,
 		                 std::string(label) + ": wrapper installs through injected PAM operation");
 		const auto override_conversation =
 		    ObservedPromptConversationTestAccess::OverrideConversation(*wrapper);
-		const auto result = wrapper->RestoreOriginal();
+		const auto result = wrapper->RestoreOriginal(howdy::pam::testing::TestThread());
 		ok &= Expect(result == expected, std::string(label) + ": returns explicit restore result");
-		ok &= Expect(wrapper->RestoreOriginal() == ConversationRestoreResult::kOriginalRestored,
+		ok &= Expect(wrapper->RestoreOriginal(howdy::pam::testing::TestThread()) ==
+		                 ConversationRestoreResult::kOriginalRestored,
 		             std::string(label) + ": repeated restore is already complete");
 		const auto restored_conversation = operations.last_set;
 		const int  calls_before_destroy  = operations.set_calls;
@@ -439,8 +459,9 @@ namespace {
 		if (expected == ConversationRestoreResult::kUnsafe) {
 			ok &= Expect(CallLate(override_conversation),
 			             std::string(label) + ": quarantined callback rejects late call");
-			ok &= Expect(observer.begin_calls == 0 && observer.end_calls == 0,
-			             std::string(label) + ": destroyed observer context is never reached");
+			ok &=
+			    Expect(observer.begin_calls == 0 && observer.end_calls == 0 && dispatch.calls == 0,
+				       std::string(label) + ": destroyed observer context is never reached");
 		}
 		return ok;
 	}

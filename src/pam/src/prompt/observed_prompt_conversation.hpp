@@ -1,5 +1,6 @@
 #pragma once
 
+#include "module/caller_thread.hpp"
 #include "prompt/conversation_restore.hpp"
 
 #include <cstdint>
@@ -29,14 +30,16 @@ namespace howdy::pam {
 		auto operator=(SecretPromptConversation &&) -> SecretPromptConversation &      = delete;
 		virtual ~SecretPromptConversation()                                            = default;
 
-		[[nodiscard]] virtual auto Available() const -> bool                               = 0;
-		[[nodiscard]] virtual auto Install() -> int                                        = 0;
-		[[nodiscard]] virtual auto RestoreOriginal() noexcept -> ConversationRestoreResult = 0;
+		[[nodiscard]] virtual auto Available() const -> bool                      = 0;
+		[[nodiscard]] virtual auto Install(const CallerThreadToken &token) -> int = 0;
+		[[nodiscard]] virtual auto RestoreOriginal(const CallerThreadToken &token) noexcept
+		    -> ConversationRestoreResult = 0;
 	};
 
 	class ObservedPromptConversation final : public SecretPromptConversation {
 	public:
-		ObservedPromptConversation(pam_handle_t *pamh, SecretPromptObserver observer);
+		ObservedPromptConversation(const CallerThreadToken &token, pam_handle_t *pamh,
+		                           SecretPromptObserver observer);
 		~ObservedPromptConversation() override;
 
 		ObservedPromptConversation(const ObservedPromptConversation &)                     = delete;
@@ -45,23 +48,24 @@ namespace howdy::pam {
 		auto operator=(ObservedPromptConversation &&) -> ObservedPromptConversation &      = delete;
 
 		[[nodiscard]] auto Available() const -> bool override;
-		[[nodiscard]] auto Install() -> int override;
-		[[nodiscard]] auto RestoreOriginal() noexcept -> ConversationRestoreResult override;
+		[[nodiscard]] auto Install(const CallerThreadToken &token) -> int override;
+		[[nodiscard]] auto RestoreOriginal(const CallerThreadToken &token) noexcept
+		    -> ConversationRestoreResult override;
 
 	private:
 		friend class ObservedPromptConversationTestAccess;
 
 		struct Operations {
-			void *context                      = nullptr;
-			int (*get_item)(void *context, pam_handle_t *pamh, int item_type,
-			                const void **item) = nullptr;
-			int (*set_item)(void *context, pam_handle_t *pamh, int item_type,
-			                const void *item)  = nullptr;
+			void *context                                     = nullptr;
+			int (*get_item)(void *context, const CallerThreadToken &token, pam_handle_t *pamh,
+			                int item_type, const void **item) = nullptr;
+			int (*set_item)(void *context, const CallerThreadToken &token, pam_handle_t *pamh,
+			                int item_type, const void *item)  = nullptr;
 		};
 		struct DispatchContext;
 
-		ObservedPromptConversation(pam_handle_t *pamh, SecretPromptObserver observer,
-		                           Operations operations);
+		ObservedPromptConversation(const CallerThreadToken &token, pam_handle_t *pamh,
+		                           SecretPromptObserver observer, Operations operations);
 		static auto ProductionOperations() -> Operations;
 
 		static auto Dispatch(int num_msg, const struct pam_message **messages,

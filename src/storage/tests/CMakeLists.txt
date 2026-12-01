@@ -30,7 +30,8 @@ add_test(NAME native-storage-fault-matrix
            "${CMAKE_CURRENT_SOURCE_DIR}/fault_matrix.tsv"
            "${PROJECT_BINARY_DIR}/state-coverage/storage_transaction.txt")
 set_tests_properties(native-storage-fault-matrix PROPERTIES FIXTURES_SETUP howdy_storage_trace)
-set(state_trace_fixtures howdy_config_trace howdy_storage_trace)
+set(state_trace_fixtures howdy_config_trace howdy_storage_trace
+                         howdy_pam_auth_trace howdy_pam_child_trace)
 if(NOT HOWDY_SANITIZE)
   list(APPEND state_trace_fixtures howdy_compare_trace)
   set(check_compare_trace ON)

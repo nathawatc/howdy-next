@@ -2,11 +2,13 @@
 #include "base/strong_types.hpp"
 #include "install_paths/install_paths.hpp"
 #include "pam_test/runtime/compare_process_test_support.hpp"
+#include "pam_test/state_evidence.hpp"
 #include "pam_test/support/process_test_support.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_exit.hpp"
 #include "protocol/compare_verdict.hpp"
 #include "runtime/child_process.hpp"
+#include "runtime/child_process/states.hpp"
 #include "runtime/compare_launch.hpp"
 #include "runtime/compare_process.hpp"
 #include "support/process_status.hpp"
@@ -359,6 +361,27 @@ namespace {
 	}
 
 	// A compare that cannot be signalled but ends within the grace is still reaped.
+	auto TestStoppingRefusesUnsignallableChild() -> bool {
+		const pid_t child = SpawnBlockedChild();
+		if (!Expect(child > 0, "starts child for rejected cleanup")) {
+			return false;
+		}
+		WaitState().fail_pidfd_signal = true;
+		WaitState().fail_kill         = true;
+		const int status              = howdy::test::prompt_coordinator::WaitUntilForTestChild(
+		    child, std::chrono::steady_clock::now(), nullptr, nullptr, -1);
+		WaitState().fail_pidfd_signal = false;
+		WaitState().fail_kill         = false;
+		const bool still_running      = !ChildReaped(child);
+		const bool killed             = kill(child, SIGKILL) == 0;
+		int        raw_status         = 0;
+		const bool reaped             = waitpid(child, &raw_status, 0) == child;
+		return Expect(
+		    status == howdy::native::EncodeWaitExitStatus(howdy::native::CompareExit::kAbort) &&
+		        still_running && killed && reaped,
+		    "failed cleanup aborts without waiting for an unsignalled child");
+	}
+
 	auto TestUnsignallableChildIsReapedWithinGrace() -> bool {
 		std::array<int, 2> gate{-1, -1};
 		if (!Expect(pipe2(gate.data(), O_CLOEXEC) == 0, "unsignallable child gate created")) {
@@ -1684,7 +1707,8 @@ auto main(int argc, char **argv) -> int {
 	if (const auto probe_status = TryRunStdioProbeFromArgs(argc, argv); probe_status.has_value()) {
 		return *probe_status;
 	}
-	bool ok = true;
+	const howdy::test::pam_state::ScopedEvidence evidence("pam_child_lifecycle");
+	bool                                         ok = true;
 	ok &= TestGracePollFailure();
 	ok &= TestReadyChildPrecedesCancellation();
 	ok &= TestWaitFailure(true, false);
@@ -1695,6 +1719,7 @@ auto main(int argc, char **argv) -> int {
 	ok &= TestUnusablePidfdWaitFallsBackToPid();
 	ok &= TestReapedElsewhereIsNotSignalled();
 	ok &= TestRefusedPidfdSignalFallsBackToPid();
+	ok &= TestStoppingRefusesUnsignallableChild();
 	ok &= TestUnsignallableChildIsReapedWithinGrace();
 	ok &= TestWatchdogTimeoutReapsBlockedChild();
 	ok &= TestWatchdogKillsSigtermIgnoringChild();
@@ -1729,5 +1754,12 @@ auto main(int argc, char **argv) -> int {
 	ok &= TestOpenChildPidfdLinux53EinvalFallback();
 	ok &= TestTrackedChildWithoutPidFailsClosed();
 	ok &= TestFilteredPidfdWaitDoesNotUsePid();
+	namespace detail = howdy::pam::state;
+	ok &= evidence.Verify(
+	    detail::kChildLifecycle,
+	    [](detail::ChildLifecycleState state) -> std::string_view {
+		    return detail::Name(state);
+	    },
+	    HOWDY_PAM_STATE_TRACE);
 	return ok ? 0 : 1;
 }

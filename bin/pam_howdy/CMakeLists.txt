@@ -6,15 +6,15 @@ add_library(
  pam_unsupported_entrypoints OBJECT
  unsupported_entrypoints.cpp
 )
-howdy_configure_pam_target(pam_unsupported_entrypoints)
+howdy_configure_common_target(pam_unsupported_entrypoints)
+set_target_properties(pam_unsupported_entrypoints PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(pam_unsupported_entrypoints PRIVATE PAM::PAM)
 
 add_library(pam_howdy MODULE main.cpp)
-howdy_configure_pam_target(pam_howdy)
+howdy_configure_common_target(pam_howdy)
 target_link_libraries(
  pam_howdy
- PRIVATE pam_production_entrypoint pam_unsupported_entrypoints
-         pam_explicit_config_path
+ PRIVATE howdy_pam pam_unsupported_entrypoints
 )
 target_link_options(pam_howdy PRIVATE "LINKER:--exclude-libs,ALL")
 set_target_properties(pam_howdy PROPERTIES PREFIX "" OUTPUT_NAME "pam_howdy")

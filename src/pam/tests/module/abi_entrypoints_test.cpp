@@ -1,3 +1,4 @@
+#include "module/caller_thread.hpp"
 #include "module/entrypoint.hpp"
 #include "module/pam_options.hpp"
 #include "pam_test/pam_test_support.hpp"
@@ -27,8 +28,10 @@ namespace {
 		bool               request_auth_token = false;
 	};
 
-	auto FakeAuthenticate(void *context, pam_handle_t *pamh, PamModuleArguments arguments,
-	                      bool request_auth_token) -> int {
+	auto FakeAuthenticate(void                                                 *context,
+	                      [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	                      pam_handle_t *pamh, PamModuleArguments arguments, bool request_auth_token)
+	    -> int {
 		auto &state = *static_cast<CallbackState *>(context);
 		++state.calls;
 		state.context            = context;

@@ -1,6 +1,8 @@
+#include "module/caller_thread.hpp"
 #include "pam_test/pam_test_support.hpp"
 #include "pam_test/prompt/native_prompt_test_groups.hpp"
 #include "pam_test/prompt/native_prompt_test_support.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/native_prompt_conversation.hpp"
 #include "support/eintr.hpp"
@@ -30,7 +32,7 @@ using howdy::test::Expect;
 
 namespace {
 	auto ExpectIsolated(bool (*scenario)(), const std::string &message) -> bool {
-		const pid_t child_pid = fork();
+		const auto child_pid = fork();
 		if (!Expect(child_pid >= 0, message + ": child spawned")) {
 			return false;
 		}
@@ -40,7 +42,7 @@ namespace {
 
 		int status = 0;
 		for (int attempt = 0; attempt < 500; ++attempt) {
-			const pid_t waited = waitpid(child_pid, &status, WNOHANG);
+			const auto waited = waitpid(child_pid, &status, WNOHANG);
 			if (waited == child_pid) {
 				return Expect(WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS,
 				              message + ": child succeeds");
@@ -53,7 +55,7 @@ namespace {
 
 		(void)kill(child_pid, SIGTERM);
 		for (int attempt = 0; attempt < 100; ++attempt) {
-			const pid_t waited = waitpid(child_pid, &status, WNOHANG);
+			const auto waited = waitpid(child_pid, &status, WNOHANG);
 			if (waited == child_pid) {
 				return Expect(false, message + ": child exceeded timeout and was terminated");
 			}
@@ -65,7 +67,7 @@ namespace {
 		}
 
 		(void)kill(child_pid, SIGKILL);
-		const pid_t waited = howdy::native::RetryOnEintr([&] -> pid_t {
+		const auto waited = howdy::native::RetryOnEintr([&] -> pid_t {
 			return waitpid(child_pid, &status, 0);
 		});
 		return Expect(waited == child_pid, message + ": timed-out child reaped") &&
@@ -97,8 +99,9 @@ namespace {
 		}
 	}
 
-	auto InjectedSetPamItem(void *context, pam_handle_t * /*pamh*/, int item_type, const void *item)
-	    -> int {
+	auto InjectedSetPamItem(void                                                 *context,
+	                        [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	                        pam_handle_t * /*pamh*/, int item_type, const void *item) -> int {
 		auto &operations = *static_cast<LifecycleOperationContext *>(context);
 		if (item_type == PAM_CONV && item != nullptr) {
 			operations.last_pam_conversation = *static_cast<const struct pam_conv *>(item);
@@ -181,7 +184,7 @@ auto ExpectOriginalConversationRestored() -> bool {
 	}
 
 	{
-		NativePromptConversation conversation(pamh);
+		NativePromptConversation conversation(howdy::pam::testing::TestThread(), pamh);
 		NativePromptConversationTestAccess::ReplaceDescriptors(
 		    conversation, {
 		                      .tty_fd         = std::move(slave_fd),
@@ -189,9 +192,9 @@ auto ExpectOriginalConversationRestored() -> bool {
 		                      .abort_write_fd = std::move(abort_pipe.at(1)),
 		                  });
 		ok &= Expect(conversation.Available(), "restore test native prompt is available");
-		ok &= Expect(conversation.Install() == PAM_SUCCESS,
+		ok &= Expect(conversation.Install(howdy::pam::testing::TestThread()) == PAM_SUCCESS,
 		             "restore test installs native conversation");
-		ok &= Expect(conversation.RestoreOriginal() ==
+		ok &= Expect(conversation.RestoreOriginal(howdy::pam::testing::TestThread()) ==
 		                 howdy::pam::ConversationRestoreResult::kOriginalRestored,
 		             "restore test restores original conversation");
 	}
@@ -227,7 +230,7 @@ auto ExpectRestoreHandlesNullPam() -> bool {
 	    .abort_write_fd = std::move(abort_pipe.at(1)),
 	});
 	NativePromptConversationTestAccess::SetInstalled(*conversation, true);
-	const auto result = conversation->RestoreOriginal();
+	const auto result = conversation->RestoreOriginal(howdy::pam::testing::TestThread());
 	ok &= Expect(!NativePromptConversationTestAccess::Installed(*conversation),
 	             "null PAM restore clears installed state");
 	ok &= Expect(result == howdy::pam::ConversationRestoreResult::kUnsafe,
@@ -245,7 +248,7 @@ auto ExpectRestoreResult(std::array<int, 3>                    pam_set_results,
 	NativePromptConversationTestAccess::SetInstalled(*conversation, true);
 	const struct pam_conv override =
 	    NativePromptConversationTestAccess::OverrideConversation(*conversation);
-	const auto result = conversation->RestoreOriginal();
+	const auto result = conversation->RestoreOriginal(howdy::pam::testing::TestThread());
 	bool       ok     = Expect(result == expected, message + ": explicit restore result");
 	const int  calls_before_destruction = operations.pam_set_calls;
 	conversation.reset();
@@ -299,27 +302,40 @@ auto ExpectDispatchThrowCleanup(int throw_mode, const std::string &message) -> b
 	    .msg_style = PAM_PROMPT_ECHO_OFF,
 	    .msg       = "Password: ",
 	};
-	const struct pam_message *prompt_ptr      = &prompt;
-	auto                     *responses       = howdy::test::PamResponseSentinelForTest();
-	int                       dispatch_result = PAM_SUCCESS;
-
-	std::thread dispatch_thread([&] -> void {
-		dispatch_result = NativePromptConversationTestAccess::Dispatch(1, &prompt_ptr, &responses,
-		                                                               conversation.get());
+	const struct pam_message *prompt_ptr = &prompt;
+	auto                     *responses  = howdy::test::PamResponseSentinelForTest();
+	const struct pam_message  notice{.msg_style = PAM_TEXT_INFO, .msg = "foreign thread"};
+	const struct pam_message *notice_ptr     = &notice;
+	int                       foreign_result = PAM_SUCCESS;
+	std::jthread              foreign_caller([&] -> void {
+		foreign_result = NativePromptConversationTestAccess::Dispatch(1, &notice_ptr, &responses,
+		                                                              conversation.get());
 	});
+	foreign_caller.join();
+	ok &= Expect(foreign_result == PAM_CONV_ERR && responses == nullptr,
+	             message + ": foreign-thread dispatch fails closed");
+	if (foreign_result == PAM_SUCCESS && responses != nullptr) {
+		std::free(responses);
+	}
 
-	std::array<char, 64> prompt_buffer{};
-	const ssize_t        prompt_bytes = ReadWithTimeout(
-	    master_fd.Get(), {.data = prompt_buffer.data(), .size = prompt_buffer.size()},
-	    kPromptReadTimeoutMs);
-	ok &= Expect(prompt_bytes > 0, message + ": prompt is written to tty");
-
-	constexpr std::array<char, 7> password{'s', 'e', 'c', 'r', 'e', 't', '\n'};
-	ok &= Expect(write(master_fd.Get(), password.data(), password.size()) ==
-	                 static_cast<ssize_t>(password.size()),
-	             message + ": writes password response");
-
-	dispatch_thread.join();
+	bool         terminal_ok = false;
+	std::jthread terminal_peer([&] -> void {
+		std::array<char, 64> prompt_buffer{};
+		const auto           prompt_bytes = ReadWithTimeout(
+		    master_fd.Get(), {.data = prompt_buffer.data(), .size = prompt_buffer.size()},
+		    kPromptReadTimeoutMs);
+		constexpr std::array<char, 7> password{'s', 'e', 'c', 'r', 'e', 't', '\n'};
+		terminal_ok =
+		    prompt_bytes > 0 && write(master_fd.Get(), password.data(), password.size()) ==
+		                            static_cast<ssize_t>(password.size());
+		if (!terminal_ok) {
+			conversation->RequestAbort();
+		}
+	});
+	const int    dispatch_result = NativePromptConversationTestAccess::Dispatch(
+	    1, &prompt_ptr, &responses, conversation.get());
+	terminal_peer.join();
+	ok &= Expect(terminal_ok, message + ": terminal exchanges the prompt and response");
 
 	ok &= Expect(dispatch_result == PAM_CONV_ERR, message + ": dispatch fails closed");
 	ok &= Expect(responses == nullptr, message + ": dispatch resets response");

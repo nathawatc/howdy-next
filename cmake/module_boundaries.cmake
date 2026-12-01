@@ -73,8 +73,14 @@ howdy_registry_ids("${root}" registry_ids)
 
 # ---- Allowlist ---------------------------------------------------------------------------------
 set(allow_entries)
-if(EXISTS "${root}/${allowlist_path}")
-  howdy_scan_read("${root}/${allowlist_path}" allow_text)
+set(allow_origins)
+file(GLOB module_allowlists RELATIVE "${root}" "${root}/src/*/lint_suppressions.txt"
+     "${root}/bin/*/lint_suppressions.txt")
+foreach(list_path IN ITEMS "${allowlist_path}" ${module_allowlists})
+  if(NOT EXISTS "${root}/${list_path}")
+    continue()
+  endif()
+  howdy_scan_read("${root}/${list_path}" allow_text)
   howdy_scan_split_lines("${allow_text}" allow_lines)
   set(allow_line_number 0)
   foreach(entry IN LISTS allow_lines)
@@ -85,23 +91,24 @@ if(EXISTS "${root}/${allowlist_path}")
     if(NOT entry MATCHES "^([A-Z-]+)\\|([^|]+)\\|(.+)\\|([^|]+)$")
       docs_for(INV-LINT-002 docs)
       howdy_scan_report(
-        findings ALLOWLIST-FORMAT "${allowlist_path}:${allow_line_number}"
+        findings ALLOWLIST-FORMAT "${list_path}:${allow_line_number}"
         "malformed entry '${entry}'" "INV-LINT-002: every allowed suppression is one exact line"
         "write <RULE>|<path>|<exact trimmed line>|<INV-/UPS- tag>" "${docs}")
       continue()
     endif()
     set(entry_tag "${CMAKE_MATCH_4}")
+    list(APPEND allow_origins "${list_path}:${allow_line_number}")
     list(APPEND allow_entries "${CMAKE_MATCH_1}|${CMAKE_MATCH_2}|${CMAKE_MATCH_3}")
     if(NOT entry_tag MATCHES "^${tag_regex}$" OR NOT entry_tag IN_LIST registry_ids)
       docs_for(INV-LINT-002 docs)
       howdy_scan_report(
-        findings ALLOWLIST-TAG "${allowlist_path}:${allow_line_number}"
+        findings ALLOWLIST-TAG "${list_path}:${allow_line_number}"
         "tag '${entry_tag}' is not a row in ${registry_docs}"
         "INV-LINT-002: every allowed suppression points at the constraint that forces it"
         "add the ${entry_tag} row to ${registry_docs} or use an existing INV-/UPS- tag" "${docs}")
     endif()
   endforeach()
-endif()
+endforeach()
 
 # Consumes one allowlist entry for <rule>|<path>|<trimmed line>; sets <output> to TRUE on a hit.
 function(consume_allowed rule path line output)
@@ -112,6 +119,8 @@ function(consume_allowed rule path line output)
     return()
   endif()
   list(REMOVE_AT allow_entries ${index})
+  list(REMOVE_AT allow_origins ${index})
+  set(allow_origins "${allow_origins}" PARENT_SCOPE)
   set(allow_entries "${allow_entries}" PARENT_SCOPE)
   set(${output} TRUE PARENT_SCOPE)
 endfunction()
@@ -356,10 +365,10 @@ foreach(path IN LISTS files)
 endforeach()
 
 # ---- Stale allowlist entries -------------------------------------------------------------------
-foreach(entry IN LISTS allow_entries)
+foreach(entry source IN ZIP_LISTS allow_entries allow_origins)
   docs_for(INV-LINT-002 docs)
   howdy_scan_report(
-    findings ALLOWLIST-STALE "${allowlist_path}:1" "'${entry}' matches no line"
+    findings ALLOWLIST-STALE "${source}" "'${entry}' matches no line"
     "INV-LINT-002: the allowlist names exactly the suppressions that exist"
     "remove the entry, or restore the exact line text it allowed" "${docs}")
 endforeach()

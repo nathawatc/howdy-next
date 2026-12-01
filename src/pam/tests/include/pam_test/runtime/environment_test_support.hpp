@@ -1,5 +1,6 @@
 #pragma once
 
+#include "module/caller_thread.hpp"
 #include "runtime/environment.hpp"
 
 #include <map>
@@ -16,7 +17,9 @@ namespace howdy::test::runtime_environment {
 		int                                process_calls = 0;
 	};
 
-	inline auto LookupPam(void *context, pam_handle_t *pamh, const char *name) -> const char * {
+	inline auto LookupPam(void                                                 *context,
+	                      [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	                      pam_handle_t *pamh, const char *name) -> const char * {
 		(void)pamh;
 		auto *values = static_cast<EnvironmentValues *>(context);
 		++values->pam_calls;

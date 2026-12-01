@@ -1,12 +1,14 @@
 #pragma once
 
+#include "module/caller_thread.hpp"
 #include "module/pam_options.hpp"
 
 #include <security/pam_modules.h>
 
 namespace howdy::pam {
 
-	using AuthenticateFn = int (*)(void *context, pam_handle_t *pamh, PamModuleArguments arguments,
+	using AuthenticateFn = int (*)(void *context, const CallerThreadToken &token,
+	                               pam_handle_t *pamh, PamModuleArguments arguments,
 	                               bool request_auth_token);
 
 	struct EntrypointDependencies {

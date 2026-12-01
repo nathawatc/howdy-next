@@ -1,8 +1,7 @@
 #include "prompt/pam_conversation.hpp"
 
+#include "module/caller_thread.hpp"
 #include "prompt/conversation_response.hpp"
-
-#include <security/pam_ext.h>
 
 #include <sys/syslog.h>
 
@@ -36,26 +35,27 @@ namespace howdy::pam {
 	PamConversation::PamConversation(struct pam_conv callback)
 	    : callback_(callback) {}
 
-	auto PamConversation::Acquire(pam_handle_t *pamh, PamConversation *output) noexcept -> int {
-		if (pamh == nullptr || output == nullptr) {
-			pam_syslog(pamh, LOG_ERR, "PAM conversation is unavailable");
+	auto PamConversation::Acquire(const CallerThreadToken &token, pam_handle_t *pamh,
+	                              PamConversation *output) noexcept -> int {
+		if (!token.Check() || pamh == nullptr || output == nullptr) {
+			PamLog(token, pamh, LOG_ERR, "PAM conversation is unavailable");
 			return PAM_SYSTEM_ERR;
 		}
 
 		const void *item   = nullptr;
 		const int   status = pam_get_item(pamh, PAM_CONV, &item);
 		if (status != PAM_SUCCESS) {
-			pam_syslog(pamh, LOG_ERR, "PAM conversation is unavailable");
+			PamLog(token, pamh, LOG_ERR, "PAM conversation is unavailable");
 			return status;
 		}
 		if (item == nullptr) {
-			pam_syslog(pamh, LOG_ERR, "PAM conversation is not available");
+			PamLog(token, pamh, LOG_ERR, "PAM conversation is not available");
 			return PAM_SYSTEM_ERR;
 		}
 
 		const auto *callback = static_cast<const struct pam_conv *>(item);
 		if (callback->conv == nullptr) {
-			pam_syslog(pamh, LOG_ERR, "PAM conversation is not available");
+			PamLog(token, pamh, LOG_ERR, "PAM conversation is not available");
 			return PAM_SYSTEM_ERR;
 		}
 
@@ -63,8 +63,9 @@ namespace howdy::pam {
 		return PAM_SUCCESS;
 	}
 
-	auto PamConversation::Send(const ConversationMessage &message) const noexcept -> int {
-		if (callback_.conv == nullptr) {
+	auto PamConversation::Send(const CallerThreadToken   &token,
+	                           const ConversationMessage &message) const noexcept -> int {
+		if (!token.Check() || callback_.conv == nullptr) {
 			return PAM_SYSTEM_ERR;
 		}
 

@@ -1,6 +1,7 @@
 #include "prompt/observed_prompt_conversation.hpp"
 
 #include "conversation_restore/internal.hpp"
+#include "module/caller_thread.hpp"
 #include "prompt/conversation_response.hpp"
 #include "prompt/conversation_restore.hpp"
 
@@ -9,20 +10,21 @@
 #include <exception>
 #include <memory>
 #include <span>
-
-#include <security/pam_ext.h>
+#include <thread>
 
 #include <sys/syslog.h>
 
 namespace {
-	auto ProductionGetItem(void * /*context*/, pam_handle_t *pamh, int item_type, const void **item)
-	    -> int {
-		return pam_get_item(pamh, item_type, item);
+	using howdy::pam::CallerThreadToken;
+
+	auto ProductionGetItem(void * /*context*/, const CallerThreadToken &token, pam_handle_t *pamh,
+	                       int item_type, const void **item) -> int {
+		return token.Check() ? pam_get_item(pamh, item_type, item) : PAM_SYSTEM_ERR;
 	}
 
-	auto ProductionSetItem(void * /*context*/, pam_handle_t *pamh, int item_type, const void *item)
-	    -> int {
-		return pam_set_item(pamh, item_type, item);
+	auto ProductionSetItem(void * /*context*/, const CallerThreadToken &token, pam_handle_t *pamh,
+	                       int item_type, const void *item) -> int {
+		return token.Check() ? pam_set_item(pamh, item_type, item) : PAM_SYSTEM_ERR;
 	}
 
 }  // namespace
@@ -30,24 +32,27 @@ namespace {
 namespace howdy::pam {
 
 	struct ObservedPromptConversation::DispatchContext {
-		struct pam_conv      original{};
-		SecretPromptObserver observer{};
-		std::atomic<bool>    fail_closed{false};
+		const std::thread::id caller = std::this_thread::get_id();
+		struct pam_conv       original{};
+		SecretPromptObserver  observer{};
+		std::atomic<bool>     fail_closed{false};
 	};
 
-	ObservedPromptConversation::ObservedPromptConversation(pam_handle_t        *pamh,
-	                                                       SecretPromptObserver observer)
-	    : ObservedPromptConversation(pamh, observer, ProductionOperations()) {}
+	ObservedPromptConversation::ObservedPromptConversation(const CallerThreadToken &token,
+	                                                       pam_handle_t            *pamh,
+	                                                       SecretPromptObserver     observer)
+	    : ObservedPromptConversation(token, pamh, observer, ProductionOperations()) {}
 
-	ObservedPromptConversation::ObservedPromptConversation(pam_handle_t        *pamh,
-	                                                       SecretPromptObserver observer,
-	                                                       Operations           operations)
+	ObservedPromptConversation::ObservedPromptConversation(const CallerThreadToken &token,
+	                                                       pam_handle_t            *pamh,
+	                                                       SecretPromptObserver     observer,
+	                                                       Operations               operations)
 	    : pamh_(pamh)
 	    , operations_(operations) {
 		const void *conversation_item = nullptr;
-		if (pamh_ == nullptr || observer.begin == nullptr || observer.end == nullptr ||
-		    operations_.get_item == nullptr ||
-		    operations_.get_item(operations_.context, pamh_, PAM_CONV, &conversation_item) !=
+		if (!token.Check() || pamh_ == nullptr || observer.begin == nullptr ||
+		    observer.end == nullptr || operations_.get_item == nullptr ||
+		    operations_.get_item(operations_.context, token, pamh_, PAM_CONV, &conversation_item) !=
 		        PAM_SUCCESS ||
 		    conversation_item == nullptr) {
 			return;
@@ -80,12 +85,13 @@ namespace howdy::pam {
 		return pamh_ != nullptr && context_ != nullptr;
 	}
 
-	auto ObservedPromptConversation::Install() -> int {
-		if (!Available() || operations_.set_item == nullptr) {
+	auto ObservedPromptConversation::Install(const CallerThreadToken &token) -> int {
+		if (!token.Check() || !Available() || context_->caller != std::this_thread::get_id() ||
+		    operations_.set_item == nullptr) {
 			return PAM_SYSTEM_ERR;
 		}
 		const int result =
-		    operations_.set_item(operations_.context, pamh_, PAM_CONV, &override_conv_);
+		    operations_.set_item(operations_.context, token, pamh_, PAM_CONV, &override_conv_);
 		if (result == PAM_SUCCESS) {
 			installed_ = true;
 		}
@@ -102,7 +108,7 @@ namespace howdy::pam {
 		try {
 			auto const *context = static_cast<DispatchContext *>(appdata_ptr);
 			if (context == nullptr || num_msg <= 0 || messages == nullptr ||
-			    context->fail_closed.load()) {
+			    context->fail_closed.load() || context->caller != std::this_thread::get_id()) {
 				return PAM_CONV_ERR;
 			}
 
@@ -135,7 +141,8 @@ namespace howdy::pam {
 						try {
 							observer_.end(observer_.context, generation_);
 						} catch (...) {
-							pam_syslog(nullptr, LOG_ERR, "Secret prompt generation cleanup failed");
+							syslog(LOG_AUTHPRIV | LOG_ERR,
+							       "Secret prompt generation cleanup failed");
 						}
 					}
 				}
@@ -154,11 +161,11 @@ namespace howdy::pam {
 			}
 			return result;
 		} catch (const std::exception &error) {
-			pam_syslog(nullptr, LOG_ERR, "Unhandled C++ exception in observed PAM conversation: %s",
-			           error.what());
+			syslog(LOG_AUTHPRIV | LOG_ERR,
+			       "Unhandled C++ exception in observed PAM conversation: %s", error.what());
 		} catch (...) {
-			pam_syslog(nullptr, LOG_ERR,
-			           "Unhandled non-standard exception in observed PAM conversation");
+			syslog(LOG_AUTHPRIV | LOG_ERR,
+			       "Unhandled non-standard exception in observed PAM conversation");
 		}
 		SecureFreeConversationResponses(response, num_msg);
 		return PAM_CONV_ERR;
@@ -170,18 +177,23 @@ namespace howdy::pam {
 		}
 		context_->fail_closed.store(true);
 		if (!QuarantineUnsafeCallbackContext(context_)) {
-			pam_syslog(pamh_, LOG_CRIT,
-			           "Observed fail-closed callback context retained outside quarantine");
+			syslog(LOG_AUTHPRIV | LOG_CRIT,
+			       "Observed fail-closed callback context retained outside quarantine");
 		}
 	}
 
-	auto ObservedPromptConversation::RestoreOriginal() noexcept -> ConversationRestoreResult {
+	auto ObservedPromptConversation::RestoreOriginal(const CallerThreadToken &token) noexcept
+	    -> ConversationRestoreResult {
+		if (context_ != nullptr && context_->caller != std::this_thread::get_id()) {
+			return ConversationRestoreResult::kUnsafe;
+		}
 		return RestorePamConversation(
-		    pamh_, installed_, context_ != nullptr ? &context_->original : nullptr,
-		    [this](pam_handle_t *handle, int item_type, const void *item) noexcept -> int {
+		    token, pamh_, installed_, context_ != nullptr ? &context_->original : nullptr,
+		    [this, &token](pam_handle_t *handle, int item_type, const void *item) noexcept -> int {
 			    return operations_.set_item == nullptr
 			               ? PAM_SYSTEM_ERR
-						   : operations_.set_item(operations_.context, handle, item_type, item);
+						   : operations_.set_item(operations_.context, token, handle, item_type,
+						                          item);
 		    },
 		    [this] noexcept -> void {
 			    RetainUnsafeContext();

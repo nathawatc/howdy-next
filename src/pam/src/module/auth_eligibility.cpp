@@ -1,6 +1,7 @@
 #include "module/auth_eligibility.hpp"
 
 #include "config_schema/runtime_config.hpp"
+#include "module/caller_thread.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/lid_probe.hpp"
 #include "runtime/session_probe.hpp"
@@ -77,18 +78,21 @@ namespace howdy::pam::auth_eligibility {
 		return {.status = AuthenticationEligibility::kRuntimeError};
 	}
 
-	auto EvaluateAuthenticationEligibility(pam_handle_t                       *pamh,
+	auto EvaluateAuthenticationEligibility(const CallerThreadToken &token, pam_handle_t *pamh,
 	                                       const howdy::native::RuntimeConfig &config,
 	                                       const char *username, const UserModelFinding &model,
 	                                       const AuthenticationEligibilityOperations &operations)
 	    -> AuthenticationEligibilityResult {
+		if (!token.Check()) {
+			return {.status = AuthenticationEligibility::kRuntimeError};
+		}
 		AuthenticationConditions conditions;
 		if (config.core.disabled) {
 			return DecideAuthenticationEligibility(config, conditions);
 		}
 
 		if (config.core.abort_if_ssh) {
-			conditions.ssh_session = operations.SshSessionPresent(pamh);
+			conditions.ssh_session = operations.SshSessionPresent(token, pamh);
 			if (conditions.ssh_session) {
 				return DecideAuthenticationEligibility(config, conditions);
 			}

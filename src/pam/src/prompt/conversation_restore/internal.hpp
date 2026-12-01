@@ -1,5 +1,6 @@
 #pragma once
 
+#include "module/caller_thread.hpp"
 #include "prompt/conversation_restore.hpp"
 
 #include <memory>
@@ -29,17 +30,20 @@ namespace howdy::pam {
 	};
 
 	template <typename SetItemFn, typename RetainUnsafeFn>
-	[[nodiscard]] auto RestorePamConversation(pam_handle_t *pamh, bool &installed,
-	                                          const struct pam_conv *original_conv,
-	                                          const SetItemFn       &set_item,
-	                                          const RetainUnsafeFn  &retain_unsafe) noexcept
+	[[nodiscard]] auto RestorePamConversation(const CallerThreadToken &token, pam_handle_t *pamh,
+	                                          bool &installed, const struct pam_conv *original_conv,
+	                                          const SetItemFn      &set_item,
+	                                          const RetainUnsafeFn &retain_unsafe) noexcept
 	    -> ConversationRestoreResult {
+		if (!token.Check()) {
+			return ConversationRestoreResult::kUnsafe;
+		}
 		if (!installed) {
 			return ConversationRestoreResult::kOriginalRestored;
 		}
 		installed = false;
 		if (pamh == nullptr) {
-			pam_syslog(pamh, LOG_CRIT, "Cannot restore PAM conversation: null PAM handle");
+			PamLog(token, pamh, LOG_CRIT, "Cannot restore PAM conversation: null PAM handle");
 			retain_unsafe();
 			return ConversationRestoreResult::kUnsafe;
 		}
@@ -48,15 +52,15 @@ namespace howdy::pam {
 			if (restore_result == PAM_SUCCESS) {
 				return ConversationRestoreResult::kOriginalRestored;
 			}
-			pam_syslog(pamh, LOG_CRIT, "Failed to restore original PAM conversation: %d",
-			           restore_result);
+			PamLog(token, pamh, LOG_CRIT, "Failed to restore original PAM conversation: {}",
+			       restore_result);
 		}
 		const int fail_closed_result = set_item(pamh, PAM_CONV, &kFailClosedConversation);
 		if (fail_closed_result == PAM_SUCCESS) {
 			return ConversationRestoreResult::kFailClosedInstalled;
 		}
-		pam_syslog(pamh, LOG_CRIT, "Failed to install fail-closed PAM conversation: %d",
-		           fail_closed_result);
+		PamLog(token, pamh, LOG_CRIT, "Failed to install fail-closed PAM conversation: {}",
+		       fail_closed_result);
 		retain_unsafe();
 		return ConversationRestoreResult::kUnsafe;
 	}

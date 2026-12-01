@@ -128,7 +128,9 @@ native-video-capture
 native-wayland-display
 pam-abi-entrypoints
 pam-auth-eligibility
+pam-auth-flow-diagram labels=golden
 pam-auth-flow-helpers
+pam-child-lifecycle-diagram labels=golden
 pam-child-spawn
 pam-compare-process-runtime
 pam-confirmation-message

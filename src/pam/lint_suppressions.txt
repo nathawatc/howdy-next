@@ -1,0 +1,1 @@
+DECL-HATCH|src/pam/src/runtime/child_process.cpp|extern "C" {|UPS-002

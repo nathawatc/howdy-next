@@ -1,6 +1,8 @@
 #pragma once
 #include "module/auth_flow.hpp"
+#include "module/caller_thread.hpp"
 #include "pam_test/pam_test_support.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "support/scoped_fd.hpp"
@@ -244,7 +246,9 @@ namespace howdy::test::auth_flow {
 		return FlowOpenDescriptors(static_cast<EligibilityFlowFixture *>(context), descriptors);
 	}
 
-	inline auto FlowSshSessionPresent(void *context, pam_handle_t *pamh) -> bool {
+	inline auto FlowSshSessionPresent(void                                                 *context,
+	                                  [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	                                  pam_handle_t *pamh) -> bool {
 		(void)pamh;
 		auto *state = static_cast<EligibilityFlowState *>(context);
 		++state->ssh_calls;
@@ -303,15 +307,17 @@ namespace howdy::test::auth_flow {
 		return nullptr;
 	}
 
-	inline auto FlowCreateNativePrompt(void *context, pam_handle_t *pamh)
-	    -> std::unique_ptr<NativePrompt> {
+	inline auto FlowCreateNativePrompt(void *context,
+	                                   [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	                                   pam_handle_t *pamh) -> std::unique_ptr<NativePrompt> {
 		(void)context;
 		(void)pamh;
 		return nullptr;
 	}
 
-	inline auto FlowCreateSecretPromptConversation(void *context, pam_handle_t *pamh,
-	                                               howdy::pam::SecretPromptObserver observer)
+	inline auto FlowCreateSecretPromptConversation(
+	    void *context, [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	    pam_handle_t *pamh, howdy::pam::SecretPromptObserver observer)
 	    -> std::unique_ptr<howdy::pam::SecretPromptConversation> {
 		(void)context;
 		(void)pamh;
@@ -319,7 +325,9 @@ namespace howdy::test::auth_flow {
 		return nullptr;
 	}
 
-	inline auto FlowRequestAuthToken(void *context, pam_handle_t *pamh) -> int {
+	inline auto FlowRequestAuthToken(void                                                 *context,
+	                                 [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	                                 pam_handle_t *pamh) -> int {
 		(void)context;
 		(void)pamh;
 		return PAM_SUCCESS;
@@ -348,11 +356,12 @@ namespace howdy::test::auth_flow {
 		};
 	}
 
-	inline auto IdentifyForTest(void *context, pam_handle_t *pamh, PamModuleArguments arguments,
-	                            bool ask_auth_tok) -> int {
+	inline auto IdentifyForTest(void *context, const howdy::pam::CallerThreadToken &token,
+	                            pam_handle_t *pamh, PamModuleArguments arguments, bool ask_auth_tok)
+	    -> int {
 		const auto *dependencies =
 		    static_cast<const howdy::pam::auth_flow::IdentifyDependencies *>(context);
-		return howdy::pam::auth_flow::IdentifyWithDependencies(pamh, arguments, ask_auth_tok,
+		return howdy::pam::auth_flow::IdentifyWithDependencies(token, pamh, arguments, ask_auth_tok,
 		                                                       *dependencies);
 	}
 

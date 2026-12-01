@@ -1,7 +1,7 @@
 #pragma once
 
 // PAM must load the config only from its configured path, never from environment overrides
-// (INV-PAM-CFG-001). pam_explicit_config_path defines this macro for every PAM target.
+// (INV-PAM-CFG-001). howdy_pam propagates this definition to PAM callers.
 #ifdef HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY
 #	error                                                                                          \
 	    "config_defaults resolves the config path from the environment; PAM loads only its explicit path (INV-PAM-CFG-001)"

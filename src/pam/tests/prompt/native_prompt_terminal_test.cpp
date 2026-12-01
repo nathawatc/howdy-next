@@ -1,6 +1,7 @@
 #include "pam_test/pam_test_support.hpp"
 #include "pam_test/prompt/native_prompt_test_groups.hpp"
 #include "pam_test/prompt/native_prompt_test_support.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "prompt/native_prompt_conversation.hpp"
 #include "support/eintr.hpp"
 #include "test_support.hpp"
@@ -330,7 +331,7 @@ auto ExpectInvalidPamTtyIsUnavailable() -> bool {
 
 	bool ok = true;
 	{
-		NativePromptConversation const conversation(pamh);
+		NativePromptConversation const conversation(howdy::pam::testing::TestThread(), pamh);
 		ok &= Expect(!conversation.Available(), "missing PAM_TTY disables native prompt");
 	}
 
@@ -340,7 +341,7 @@ auto ExpectInvalidPamTtyIsUnavailable() -> bool {
 	if (regular_fd >= 0) {
 		ok &= Expect(pam_set_item(pamh, PAM_TTY, path_template.data()) == PAM_SUCCESS,
 		             "regular PAM_TTY test sets PAM item");
-		NativePromptConversation const conversation(pamh);
+		NativePromptConversation const conversation(howdy::pam::testing::TestThread(), pamh);
 		ok &= Expect(!conversation.Available(), "regular-file PAM_TTY disables native prompt");
 		close(regular_fd);
 		unlink(path_template.data());
@@ -558,7 +559,7 @@ namespace {
 			if (pam_set_item(pamh, PAM_TTY, tty) != PAM_SUCCESS) {
 				return false;
 			}
-			const NativePromptConversation conversation(pamh);
+			const NativePromptConversation conversation(howdy::pam::testing::TestThread(), pamh);
 			return conversation.Available() == expected;
 		};
 

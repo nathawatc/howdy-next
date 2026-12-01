@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.31)
 
 # INV-PAM-CFG-001: config_defaults/default_runtime_config.hpp must refuse to compile wherever
-# pam_explicit_config_path defines HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY, and compile elsewhere.
+# howdy_pam defines HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY, and compile elsewhere.
 foreach(required IN ITEMS COMPILER INCLUDE_DIRS HOWDY_TEST_ROOT)
   if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
     message(FATAL_ERROR "explicit_config_guard_test.cmake: ${required} is required")

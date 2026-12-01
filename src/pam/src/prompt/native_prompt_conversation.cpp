@@ -2,6 +2,7 @@
 
 #include "base/bit_flags.hpp"
 #include "conversation_restore/internal.hpp"
+#include "module/caller_thread.hpp"
 #include "prompt/conversation_response.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/internal_fd.hpp"
@@ -24,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -31,8 +33,6 @@
 #include <string.h>
 #include <termios.h>
 #include <unistd.h>
-
-#include <security/pam_ext.h>
 
 #include <sys/ioctl.h>
 #include <sys/poll.h>
@@ -60,16 +60,16 @@ namespace {
 
 	void ProductionPostMessage(void * /*context*/) {}
 
-	auto ProductionSetPamItem(void * /*context*/, pam_handle_t *pamh, int item_type,
-	                          const void *item) -> int {
-		return pam_set_item(pamh, item_type, item);
+	auto ProductionSetPamItem(void * /*context*/, const howdy::pam::CallerThreadToken &token,
+	                          pam_handle_t *pamh, int item_type, const void *item) -> int {
+		return token.Check() ? pam_set_item(pamh, item_type, item) : PAM_SYSTEM_ERR;
 	}
 
 	auto DescriptorIsForegroundTty(int fd) noexcept -> bool {
 		if (fd < 0 || isatty(fd) == 0) {
 			return false;
 		}
-		const pid_t foreground_group = tcgetpgrp(fd);
+		const auto foreground_group = tcgetpgrp(fd);
 		return foreground_group >= 0 && foreground_group == getpgrp();
 	}
 
@@ -114,9 +114,11 @@ namespace {
 #endif
 	}
 
-	auto OpenTtyFd(pam_handle_t *pamh) -> howdy::native::ScopedFd {
+	auto OpenTtyFd(const howdy::pam::CallerThreadToken &token, pam_handle_t *pamh)
+	    -> howdy::native::ScopedFd {
 		const void *tty_item = nullptr;
-		if (pam_get_item(pamh, PAM_TTY, &tty_item) != PAM_SUCCESS || tty_item == nullptr) {
+		if (!token.Check() || pam_get_item(pamh, PAM_TTY, &tty_item) != PAM_SUCCESS ||
+		    tty_item == nullptr) {
 			return {};
 		}
 
@@ -331,7 +333,7 @@ auto NativePromptTerminalIsInteractive(const NativeTerminalDescriptors &descript
 		return false;
 	}
 
-	const pid_t foreground_group = tcgetpgrp(descriptors.tty);
+	const auto foreground_group = tcgetpgrp(descriptors.tty);
 	if (foreground_group < 0 || foreground_group != getpgrp()) {
 		return false;
 	}
@@ -345,14 +347,16 @@ auto NativePromptTerminalIsInteractive(const NativeTerminalDescriptors &descript
 	                           });
 }
 
-NativePromptConversation::NativePromptConversation(pam_handle_t *pamh)
+NativePromptConversation::NativePromptConversation(const howdy::pam::CallerThreadToken &token,
+                                                   pam_handle_t                        *pamh)
     : pamh_(pamh)
     , dispatch_context_(std::make_unique<DispatchContext>())
     , override_conv_{.conv = Dispatch, .appdata_ptr = dispatch_context_.get()}
     , operations_(ProductionOperations()) {
 	dispatch_context_->owner = this;
 	const void *conv_ptr     = nullptr;
-	if (pam_get_item(pamh_, PAM_CONV, &conv_ptr) != PAM_SUCCESS || conv_ptr == nullptr) {
+	if (!token.Check() || pam_get_item(pamh_, PAM_CONV, &conv_ptr) != PAM_SUCCESS ||
+	    conv_ptr == nullptr) {
 		return;
 	}
 
@@ -362,7 +366,7 @@ NativePromptConversation::NativePromptConversation(pam_handle_t *pamh)
 		return;
 	}
 
-	tty_fd_ = OpenTtyFd(pamh_);
+	tty_fd_ = OpenTtyFd(token, pamh_);
 	if (!tty_fd_.Valid()) {
 		return;
 	}
@@ -414,18 +418,23 @@ void NativePromptConversation::RetainUnsafeDispatchContext() noexcept {
 	dispatch_context_->fail_closed.store(true);
 	dispatch_context_->owner = nullptr;
 	if (!howdy::pam::QuarantineUnsafeCallbackContext(dispatch_context_)) {
-		pam_syslog(pamh_, LOG_CRIT,
-		           "Native fail-closed callback context retained outside quarantine");
+		syslog(LOG_AUTHPRIV | LOG_CRIT,
+		       "Native fail-closed callback context retained outside quarantine");
 	}
 }
 
-auto NativePromptConversation::RestoreOriginal() noexcept -> howdy::pam::ConversationRestoreResult {
+auto NativePromptConversation::RestoreOriginal(const howdy::pam::CallerThreadToken &token) noexcept
+    -> howdy::pam::ConversationRestoreResult {
+	if (dispatch_context_ != nullptr && dispatch_context_->caller != std::this_thread::get_id()) {
+		return howdy::pam::ConversationRestoreResult::kUnsafe;
+	}
 	return howdy::pam::RestorePamConversation(
-	    pamh_, installed_, &original_conv_,
-	    [this](pam_handle_t *handle, int item_type, const void *item) noexcept -> int {
+	    token, pamh_, installed_, &original_conv_,
+	    [this, &token](pam_handle_t *handle, int item_type, const void *item) noexcept -> int {
 		    return operations_.set_pam_item == nullptr
 		               ? PAM_SYSTEM_ERR
-					   : operations_.set_pam_item(operations_.context, handle, item_type, item);
+					   : operations_.set_pam_item(operations_.context, token, handle, item_type,
+					                              item);
 	    },
 	    [this] noexcept -> void {
 		    RetainUnsafeDispatchContext();
@@ -438,13 +447,14 @@ auto NativePromptConversation::Available() const -> bool {
 	       abort_pipe_.write.Valid();
 }
 
-auto NativePromptConversation::Install() -> int {
-	if (!Available() || pamh_ == nullptr || operations_.set_pam_item == nullptr) {
+auto NativePromptConversation::Install(const howdy::pam::CallerThreadToken &token) -> int {
+	if (!token.Check() || !Available() || dispatch_context_->caller != std::this_thread::get_id() ||
+	    pamh_ == nullptr) {
 		return PAM_SYSTEM_ERR;
 	}
 
 	const int pam_res =
-	    operations_.set_pam_item(operations_.context, pamh_, PAM_CONV, &override_conv_);
+	    operations_.set_pam_item(operations_.context, token, pamh_, PAM_CONV, &override_conv_);
 	if (pam_res == PAM_SUCCESS) {
 		installed_ = true;
 	}
@@ -475,20 +485,22 @@ auto NativePromptConversation::Dispatch(int num_msg, const struct pam_message **
 
 	try {
 		auto const *context = static_cast<DispatchContext *>(appdata_ptr);
-		if (context == nullptr || response == nullptr || context->fail_closed.load() ||
+		if (context == nullptr || response == nullptr ||
+		    context->caller != std::this_thread::get_id() || context->fail_closed.load() ||
 		    context->owner == nullptr) {
 			return PAM_CONV_ERR;
 		}
 		return context->owner->Handle(num_msg, msgm, response);
 	} catch (const std::exception &error) {
-		pam_syslog(nullptr, LOG_ERR, "Unhandled C++ exception in native PAM conversation: %s",
-		           error.what());
+		syslog(LOG_AUTHPRIV | LOG_ERR, "Unhandled C++ exception in native PAM conversation: %s",
+		       error.what());
 		if (response != nullptr) {
 			howdy::pam::SecureFreeConversationResponses(response, num_msg);
 		}
 		return PAM_CONV_ERR;
 	} catch (...) {
-		pam_syslog(nullptr, LOG_ERR, "Unhandled non-standard exception in native PAM conversation");
+		syslog(LOG_AUTHPRIV | LOG_ERR,
+		       "Unhandled non-standard exception in native PAM conversation");
 		if (response != nullptr) {
 			howdy::pam::SecureFreeConversationResponses(response, num_msg);
 		}

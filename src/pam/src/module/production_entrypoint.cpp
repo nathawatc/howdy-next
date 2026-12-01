@@ -3,8 +3,10 @@
 #include "base/error_message.hpp"
 #include "module/auth_eligibility.hpp"
 #include "module/auth_flow.hpp"
+#include "module/caller_thread.hpp"
 #include "module/entrypoint.hpp"
 #include "module/pam_options.hpp"
+#include "pam/entrypoint.hpp"
 #include "prompt/native_prompt_conversation.hpp"
 #include "prompt/observed_prompt_conversation.hpp"
 #include "prompt/prompt_coordinator.hpp"
@@ -17,12 +19,12 @@
 #include <memory>
 #include <stdexcept>
 
-#include <termios.h>
 #include <unistd.h>
 
 #include <security/pam_ext.h>
 
 #include <sys/syslog.h>
+#include <sys/types.h>
 
 namespace {
 
@@ -38,10 +40,12 @@ namespace {
 		return true;
 	}
 
-	auto RequestAuthToken(void *context, pam_handle_t *pamh) -> int {
+	auto RequestAuthToken(void *context, const howdy::pam::CallerThreadToken &token,
+	                      pam_handle_t *pamh) -> int {
 		(void)context;
 		const char *auth_tok_ptr = nullptr;
-		return pam_get_authtok(pamh, PAM_AUTHTOK, &auth_tok_ptr, nullptr);
+		return token.Check() ? pam_get_authtok(pamh, PAM_AUTHTOK, &auth_tok_ptr, nullptr)
+		                     : PAM_SYSTEM_ERR;
 	}
 
 	auto CreatePromptSubmitter(void *context) -> std::unique_ptr<howdy::pam::PromptSubmitter> {
@@ -49,16 +53,18 @@ namespace {
 		return howdy::pam::CreateUinputPromptSubmitter();
 	}
 
-	auto CreateNativePrompt(void *context, pam_handle_t *pamh) -> std::unique_ptr<NativePrompt> {
+	auto CreateNativePrompt(void *context, const howdy::pam::CallerThreadToken &token,
+	                        pam_handle_t *pamh) -> std::unique_ptr<NativePrompt> {
 		(void)context;
-		return std::make_unique<NativePromptConversation>(pamh);
+		return std::make_unique<NativePromptConversation>(token, pamh);
 	}
 
-	auto CreateSecretPromptConversation(void *context, pam_handle_t *pamh,
+	auto CreateSecretPromptConversation(void *context, const howdy::pam::CallerThreadToken &token,
+	                                    pam_handle_t                    *pamh,
 	                                    howdy::pam::SecretPromptObserver observer)
 	    -> std::unique_ptr<howdy::pam::SecretPromptConversation> {
 		(void)context;
-		return std::make_unique<howdy::pam::ObservedPromptConversation>(pamh, observer);
+		return std::make_unique<howdy::pam::ObservedPromptConversation>(token, pamh, observer);
 	}
 
 	auto SpawnCompareProcess(void *context, const howdy::pam::CompareLaunchRequest &request,
@@ -92,10 +98,10 @@ namespace {
 
 namespace howdy::pam {
 
-	auto ProductionAuthenticate(void *context, pam_handle_t *pamh, PamModuleArguments arguments,
-	                            bool request_auth_token) -> int {
+	auto ProductionAuthenticate(void *context, const CallerThreadToken &token, pam_handle_t *pamh,
+	                            PamModuleArguments arguments, bool request_auth_token) -> int {
 		(void)context;
-		return auth_flow::IdentifyWithDependencies(pamh, arguments, request_auth_token,
+		return auth_flow::IdentifyWithDependencies(token, pamh, arguments, request_auth_token,
 		                                           ProductionIdentifyDependencies());
 	}
 
@@ -116,6 +122,11 @@ namespace howdy::pam {
 		    .context      = nullptr,
 		    .authenticate = ProductionAuthenticate,
 		};
+	}
+
+	auto PamAuthenticate(pam_handle_t *pamh, int flags, int argc, const char **argv) noexcept
+	    -> int {
+		return RunPamAuthenticate(pamh, flags, argc, argv, ProductionEntrypointDependencies());
 	}
 
 }  // namespace howdy::pam

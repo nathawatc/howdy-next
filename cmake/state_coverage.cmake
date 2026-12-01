@@ -21,3 +21,6 @@ check_trace(storage_transaction src/storage/tests/golden/transaction_states.mmd)
 if(CHECK_COMPARE_TRACE)
   check_trace(compare_hardening src/compare/tests/golden/compare_hardening.mmd)
 endif()
+
+check_trace(pam_auth_flow src/pam/tests/golden/pam_auth_flow.mmd)
+check_trace(pam_child_lifecycle src/pam/tests/golden/pam_child_lifecycle.mmd)

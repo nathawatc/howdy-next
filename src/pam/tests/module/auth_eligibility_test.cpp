@@ -1,5 +1,7 @@
 #include "config_schema/runtime_config.hpp"
 #include "module/auth_eligibility.hpp"
+#include "module/caller_thread.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/lid_probe.hpp"
 #include "test_support.hpp"
@@ -211,7 +213,8 @@ namespace {
 		return state.model;
 	}
 
-	auto FakeSsh(void *context, pam_handle_t *pamh) -> bool {
+	auto FakeSsh(void *context, [[maybe_unused]] const howdy::pam::CallerThreadToken &token,
+	             pam_handle_t *pamh) -> bool {
 		(void)pamh;
 		auto *state = static_cast<CollectorState *>(context);
 		++state->ssh_calls;
@@ -256,8 +259,8 @@ namespace {
 
 		config.core.disabled = true;
 		reset_probe_calls();
-		const auto disabled =
-		    EvaluateAuthenticationEligibility(nullptr, config, "alice", Finding(state), ops);
+		const auto disabled = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, "alice", Finding(state), ops);
 		ok &= Expect(disabled.status == AuthenticationEligibility::kDisabled,
 		             "disabled evaluation returns disabled");
 		ok &= Expect(state.ssh_calls == 0 && state.lid_calls == 0,
@@ -268,8 +271,8 @@ namespace {
 		config.core.abort_if_lid_closed = true;
 		state.ssh                       = true;
 		reset_probe_calls();
-		const auto ssh =
-		    EvaluateAuthenticationEligibility(nullptr, config, "alice", Finding(state), ops);
+		const auto ssh = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, "alice", Finding(state), ops);
 		ok &= Expect(ssh.status == AuthenticationEligibility::kSshSession,
 		             "SSH rejection returns SSH-session eligibility");
 		ok &= Expect(state.ssh_calls == 1 && state.lid_calls == 0,
@@ -278,8 +281,8 @@ namespace {
 		state.ssh = false;
 		state.lid = {.status = LidProbeStatus::kOk, .state = LidState::kClosed};
 		reset_probe_calls();
-		const auto closed_lid =
-		    EvaluateAuthenticationEligibility(nullptr, config, "alice", Finding(state), ops);
+		const auto closed_lid = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, "alice", Finding(state), ops);
 		ok &= Expect(closed_lid.status == AuthenticationEligibility::kClosedLid,
 		             "closed-lid rejection returns closed-lid eligibility");
 		ok &= Expect(state.ssh_calls == 1 && state.lid_calls == 1,
@@ -291,8 +294,8 @@ namespace {
 		    .error_message = "one lid source was unreadable",
 		};
 		reset_probe_calls();
-		const auto closed_lid_with_diagnostic =
-		    EvaluateAuthenticationEligibility(nullptr, config, "alice", Finding(state), ops);
+		const auto closed_lid_with_diagnostic = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, "alice", Finding(state), ops);
 		ok &= Expect(closed_lid_with_diagnostic.status == AuthenticationEligibility::kClosedLid,
 		             "closed state still rejects when lid probe has read diagnostic");
 		ok &= Expect(closed_lid_with_diagnostic.diagnostic_message ==
@@ -303,8 +306,8 @@ namespace {
 		state.lid   = {.status = LidProbeStatus::kOk, .state = LidState::kOpen};
 		state.model = {.condition = ModelCondition::kReady};
 		reset_probe_calls();
-		const auto eligible =
-		    EvaluateAuthenticationEligibility(nullptr, config, "alice", Finding(state), ops);
+		const auto eligible = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, "alice", Finding(state), ops);
 		ok &= Expect(eligible.status == AuthenticationEligibility::kEligible,
 		             "open lid evaluation reaches model readiness and becomes eligible");
 		ok &= Expect(state.ssh_calls == 1 && state.lid_calls == 1,
@@ -312,8 +315,8 @@ namespace {
 
 		state.lid = {.status = LidProbeStatus::kOk, .state = LidState::kUnknown};
 		reset_probe_calls();
-		const auto unknown_lid =
-		    EvaluateAuthenticationEligibility(nullptr, config, "alice", Finding(state), ops);
+		const auto unknown_lid = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, "alice", Finding(state), ops);
 		ok &= Expect(unknown_lid.status == AuthenticationEligibility::kEligible,
 		             "unknown lid state still reaches model readiness");
 		ok &= Expect(state.ssh_calls == 1 && state.lid_calls == 1,
@@ -324,8 +327,8 @@ namespace {
 		state.lid                = {.status = LidProbeStatus::kOk, .state = LidState::kOpen};
 		state.model              = {.condition = ModelCondition::kReady};
 		reset_probe_calls();
-		const auto ssh_allowed =
-		    EvaluateAuthenticationEligibility(nullptr, config, "alice", Finding(state), ops);
+		const auto ssh_allowed = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, "alice", Finding(state), ops);
 		ok &= Expect(ssh_allowed.status == AuthenticationEligibility::kEligible,
 		             "SSH session is allowed when abort_if_ssh is disabled");
 		ok &= Expect(state.ssh_calls == 0 && state.lid_calls == 1,
@@ -341,8 +344,8 @@ namespace {
 		};
 		state.model = {.condition = ModelCondition::kReady};
 		reset_probe_calls();
-		const auto lid_allowed =
-		    EvaluateAuthenticationEligibility(nullptr, config, "alice", Finding(state), ops);
+		const auto lid_allowed = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, "alice", Finding(state), ops);
 		ok &= Expect(lid_allowed.status == AuthenticationEligibility::kEligible,
 		             "lid probe is skipped when abort_if_lid_closed is disabled");
 		ok &= Expect(state.ssh_calls == 1 && state.lid_calls == 0 &&
@@ -359,8 +362,8 @@ namespace {
 		};
 		state.model = {.condition = ModelCondition::kReady};
 		reset_probe_calls();
-		const auto probes_disabled =
-		    EvaluateAuthenticationEligibility(nullptr, config, "alice", Finding(state), ops);
+		const auto probes_disabled = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, "alice", Finding(state), ops);
 		ok &= Expect(probes_disabled.status == AuthenticationEligibility::kEligible,
 		             "both optional probes disabled still allow ready model");
 		ok &= Expect(state.ssh_calls == 0 && state.lid_calls == 0,
@@ -375,8 +378,8 @@ namespace {
 		    .message   = "insecure model storage",
 		};
 		reset_probe_calls();
-		const auto invalid_storage =
-		    EvaluateAuthenticationEligibility(nullptr, config, "alice", Finding(state), ops);
+		const auto invalid_storage = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, "alice", Finding(state), ops);
 		ok &= Expect(invalid_storage.status == AuthenticationEligibility::kInvalidModelStorage,
 		             "invalid model storage is terminal eligibility result");
 		ok &= Expect(invalid_storage.error_message == "insecure model storage" &&
@@ -391,8 +394,8 @@ namespace {
 		};
 		state.model = {.condition = ModelCondition::kReady};
 		reset_probe_calls();
-		const auto lid_error =
-		    EvaluateAuthenticationEligibility(nullptr, config, "alice", Finding(state), ops);
+		const auto lid_error = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, "alice", Finding(state), ops);
 		ok &= Expect(lid_error.status == AuthenticationEligibility::kEligible,
 		             "lid probe failure continues to model readiness");
 		ok &= Expect(lid_error.error_message.empty() &&
@@ -405,8 +408,8 @@ namespace {
 		    .message   = "terminal model failure",
 		};
 		reset_probe_calls();
-		const auto simultaneous_errors =
-		    EvaluateAuthenticationEligibility(nullptr, config, "alice", Finding(state), ops);
+		const auto simultaneous_errors = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, "alice", Finding(state), ops);
 		ok &= Expect(simultaneous_errors.status == AuthenticationEligibility::kInvalidModelStorage,
 		             "terminal model failure wins eligibility decision");
 		ok &= Expect(simultaneous_errors.error_message == "terminal model failure" &&
@@ -415,8 +418,8 @@ namespace {
 
 		state.lid = {.status = LidProbeStatus::kOk, .state = LidState::kOpen};
 		reset_probe_calls();
-		const auto invalid_user =
-		    EvaluateAuthenticationEligibility(nullptr, config, nullptr, Finding(state), ops);
+		const auto invalid_user = EvaluateAuthenticationEligibility(
+		    howdy::pam::testing::TestThread(), nullptr, config, nullptr, Finding(state), ops);
 		ok &= Expect(invalid_user.status == AuthenticationEligibility::kInvalidUser,
 		             "null username becomes invalid-user eligibility");
 

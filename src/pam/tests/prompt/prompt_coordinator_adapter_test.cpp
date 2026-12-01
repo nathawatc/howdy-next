@@ -2,6 +2,7 @@
 #include "pam_test/prompt/prompt_coordinator_fake.hpp"
 #include "pam_test/prompt/prompt_coordinator_test_groups.hpp"
 #include "pam_test/support/process_test_support.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "prompt/prompt_coordinator.hpp"
 #include "runtime/compare_launch.hpp"
 #include "test_support.hpp"
@@ -10,7 +11,7 @@
 #include <cstdlib>
 #include <string>
 
-#include <termios.h>
+#include <sys/types.h>
 
 namespace {
 	using howdy::pam::PromptCoordinator;
@@ -47,7 +48,7 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kOff, false, false, Operations(&context),
 		                              Timeout());
-		const auto        result = coordinator.Run(request);
+		const auto        result = coordinator.Run(howdy::pam::testing::TestThread(), request);
 		return Expect(result.decision == PromptCoordinatorDecision::kHowdyResult,
 		              label + " returns Howdy result") &&
 		       Expect(context.spawn_calls == 1 && context.spawned_pid == child_pid,
@@ -72,7 +73,8 @@ namespace {
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
 
-		const auto result = coordinator.Run(MakeCompareRequest());
+		const auto result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kCompareSpawnFailed,
 		              "spawn failure returns compare-spawn-failed result") &&
 		       Expect(SameCallbackCounts(GetCallbackCounts(context), CallbackCounts{.spawn = 1}),
@@ -86,7 +88,8 @@ namespace {
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
 
-		const auto result = coordinator.Run(MakeCompareRequest());
+		const auto result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kCompareSpawnFailed,
 		              "invalid spawn PID returns compare-spawn-failed result") &&
 		       Expect(SameCallbackCounts(GetCallbackCounts(context), CallbackCounts{.spawn = 1}),
@@ -98,8 +101,9 @@ namespace {
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
 
-		const auto first  = coordinator.Run(MakeCompareRequest());
-		const auto second = coordinator.Run(MakeCompareRequest("bob", 52, 53));
+		const auto first = coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
+		const auto second =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest("bob", 52, 53));
 		return Expect(first.decision == PromptCoordinatorDecision::kCompareSpawnFailed,
 		              "spawn-failure one-shot first run reports spawn failure") &&
 		       Expect(second.decision == PromptCoordinatorDecision::kAlreadyRun,
@@ -138,13 +142,14 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kOff, false, false, Operations(&context),
 		                              Timeout());
-		const auto        first = coordinator.Run(MakeCompareRequest());
+		const auto first = coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		if (!Expect(first.decision == PromptCoordinatorDecision::kHowdyResult,
 		            "one-shot first run succeeds")) {
 			return false;
 		}
 		const auto before = GetCallbackCounts(context);
-		const auto second = coordinator.Run(MakeCompareRequest("bob"));
+		const auto second =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest("bob"));
 		return Expect(second.decision == PromptCoordinatorDecision::kAlreadyRun,
 		              "one-shot second run is rejected") &&
 		       Expect(context.spawn_calls == 1 && context.spawned_pid == child_pid,

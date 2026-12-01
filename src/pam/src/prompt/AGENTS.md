@@ -4,7 +4,7 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Related: [`../module/AGENTS.md`](.
 
 ## Boundaries
 
-- `pam_prompt_core` coordinates exclusively through `PromptCoordinatorOperations` callbacks and never
+- `PromptCoordinator` uses `PromptCoordinatorOperations` callbacks and never
   calls production compare spawn/wait/cancel/reap implementations directly (production wiring lives
   in `src/module/production_entrypoint.cpp`).
 - Keep `prompt_coordinator.cpp` and `native_prompt_conversation.cpp` cohesive rather than splitting
@@ -12,8 +12,8 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Related: [`../module/AGENTS.md`](.
 
 ## Invariants
 
-- The caller thread owns PAM conversation install/restore and `pam_get_authtok()`; the compare
-  worker performs zero PAM calls and owns one child lifecycle.
+- Conversation install and restore and token retrieval require `CallerThreadToken`. The
+  compare worker owns one child lifecycle (INV-PAM-THREAD-001).
 - `PromptCoordinator` owns the child's pidfd and verdict socket returned by spawn until the run
   ends; wait and cancel only borrow them. If a failing or throwing spawn still returned a child with
   a pidfd, stop and reap it through that pidfd; without a pidfd, leave cleanup to spawn.

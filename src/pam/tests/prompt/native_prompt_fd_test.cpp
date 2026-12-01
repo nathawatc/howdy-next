@@ -2,6 +2,7 @@
 #include "pam_test/pam_test_support.hpp"
 #include "pam_test/prompt/native_prompt_test_groups.hpp"
 #include "pam_test/prompt/native_prompt_test_support.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "prompt/internal_fd.hpp"
 #include "prompt/native_prompt_conversation.hpp"
 
@@ -161,7 +162,7 @@ namespace {
 		}
 		const auto stdio_before = StandardDescriptorIdentities();
 
-		NativePromptConversation const conversation(pamh);
+		NativePromptConversation const conversation(howdy::pam::testing::TestThread(), pamh);
 		const bool                     available = conversation.Available();
 		const std::array               internal_fds{
 		    NativePromptConversationTestAccess::TtyFd(conversation),

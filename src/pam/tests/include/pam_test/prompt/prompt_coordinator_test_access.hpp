@@ -1,5 +1,6 @@
 #pragma once
 
+#include "pam_testing/caller_thread.hpp"
 #include "prompt/prompt_coordinator.hpp"
 
 #include <chrono>
@@ -56,7 +57,7 @@ namespace howdy::pam {
 				}
 			}
 			if (should_signal) {
-				coordinator.SignalCancellation();
+				coordinator.SignalCancellation(howdy::pam::testing::TestThread());
 			}
 			coordinator.condition_.notify_all();
 		}
@@ -81,7 +82,7 @@ namespace howdy::pam {
 		}
 
 		static void PublishPasswordCallReturned(PromptCoordinator &coordinator) {
-			coordinator.PublishPasswordCallReturned();
+			coordinator.PublishPasswordCallReturned(howdy::pam::testing::TestThread());
 		}
 
 		static void ClosePromptGeneration(PromptCoordinator     &coordinator,

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "module/caller_thread.hpp"
+
 #include <cstdint>
 #include <string_view>
 
@@ -14,15 +16,16 @@ namespace howdy::pam::runtime {
 	};
 
 	struct EnvironmentLookupDependencies {
-		void *context                                                       = nullptr;
-		const char *(*pam_environment)(void *context, pam_handle_t *pamh,
-		                               const char *name)                    = nullptr;
-		const char *(*process_environment)(void *context, const char *name) = nullptr;
+		void *context                                                        = nullptr;
+		const char *(*pam_environment)(void *context, const CallerThreadToken &token,
+		                               pam_handle_t *pamh, const char *name) = nullptr;
+		const char *(*process_environment)(void *context, const char *name)  = nullptr;
 	};
 
 	[[nodiscard]] auto ProductionEnvironmentLookupDependencies() -> EnvironmentLookupDependencies;
 
-	[[nodiscard]] auto FindEnvironmentVariable(pam_handle_t *pamh, std::string_view name,
+	[[nodiscard]] auto FindEnvironmentVariable(const CallerThreadToken &token, pam_handle_t *pamh,
+	                                           std::string_view                     name,
 	                                           const EnvironmentLookupDependencies &dependencies)
 	    -> EnvironmentSource;
 

@@ -1,9 +1,11 @@
+#include "module/caller_thread.hpp"
 #include "pam_catalog/pam_option_catalog.hpp"
 #include "pam_test/pam_test_support.hpp"
 #include "pam_test/prompt/prompt_coordinator_fake.hpp"
 #include "pam_test/prompt/prompt_coordinator_test_access.hpp"
 #include "pam_test/prompt/prompt_coordinator_test_groups.hpp"
 #include "pam_test/support/process_test_support.hpp"
+#include "pam_testing/caller_thread.hpp"
 #include "prompt/conversation_restore.hpp"
 #include "prompt/observed_prompt_conversation.hpp"
 #include "prompt/prompt_coordinator.hpp"
@@ -30,7 +32,6 @@
 #include <security/pam_appl.h>
 
 #include <sys/syscall.h>
-#include <sys/types.h>
 #include <sys/wait.h>
 
 namespace {
@@ -146,10 +147,12 @@ namespace {
 		return PAM_SUCCESS;
 	}
 
-	auto CreateProductionSecretPromptConversation(void * /*context*/, pam_handle_t *pamh,
-	                                              howdy::pam::SecretPromptObserver observer)
+	auto CreateProductionSecretPromptConversation(void * /*context*/,
+	                                              const howdy::pam::CallerThreadToken &token,
+	                                              pam_handle_t                        *pamh,
+	                                              howdy::pam::SecretPromptObserver     observer)
 	    -> std::unique_ptr<howdy::pam::SecretPromptConversation> {
-		return std::make_unique<howdy::pam::ObservedPromptConversation>(pamh, observer);
+		return std::make_unique<howdy::pam::ObservedPromptConversation>(token, pamh, observer);
 	}
 
 	auto StrictConversation(int num_msg, const struct pam_message **messages,
@@ -222,7 +225,7 @@ namespace {
 
 	auto TestCompareWinsWithoutPasswordPrompt() -> bool {
 		FakeContext context;
-		const pid_t child_pid = SpawnChild(EXIT_SUCCESS);
+		const auto  child_pid = SpawnChild(EXIT_SUCCESS);
 		if (!Expect(child_pid > 0, "compare-winner child spawned")) {
 			return false;
 		}
@@ -230,8 +233,9 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kOff, false, false, Operations(&context),
 		                              Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
-		const bool        reaped = ChildReaped(child_pid);
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
+		const bool reaped = ChildReaped(child_pid);
 		return Expect(result.decision == PromptCoordinatorDecision::kHowdyResult,
 		              "compare winner returns Howdy result") &&
 		       Expect(context.spawn_calls == 1 && context.spawned_pid == child_pid,
@@ -248,8 +252,8 @@ namespace {
 
 	auto TestPamWins() -> bool {
 		FakeContext context;
-		context.run_thread    = std::this_thread::get_id();
-		const pid_t child_pid = SpawnChild(EXIT_SUCCESS, std::chrono::seconds(2));
+		context.run_thread   = std::this_thread::get_id();
+		const auto child_pid = SpawnChild(EXIT_SUCCESS, std::chrono::seconds(2));
 		if (!Expect(child_pid > 0, "PAM-winner child spawned")) {
 			return false;
 		}
@@ -257,8 +261,9 @@ namespace {
 
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
-		const bool        reaped = ChildReaped(child_pid);
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
+		const bool reaped = ChildReaped(child_pid);
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult,
 		              "PAM winner returns PAM result") &&
 		       Expect(context.spawn_calls == 1 && context.spawned_pid == child_pid,
@@ -299,7 +304,7 @@ namespace {
 		    .block_token_until_release    = true,
 		    .block_submission_after_start = true,
 		};
-		const pid_t child_pid = SpawnChild(EXIT_SUCCESS);
+		const auto child_pid = SpawnChild(EXIT_SUCCESS);
 		if (!Expect(child_pid > 0, "submission-before-return child spawned")) {
 			return false;
 		}
@@ -310,7 +315,7 @@ namespace {
 		context.coordinator_for_submission = &coordinator;
 		howdy::pam::PromptCoordinatorResult result;
 		std::thread                         run_thread([&] -> void {
-			result = coordinator.Run(MakeCompareRequest());
+			result = coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		});
 
 		bool ok = Expect(WaitForSubmissionReady(context, 1s),
@@ -470,8 +475,8 @@ namespace {
 		}
 
 		FakeContext context{.use_real_auth_token = true};
-		context.run_thread    = std::this_thread::get_id();
-		const pid_t child_pid = SpawnBlockedChild();
+		context.run_thread   = std::this_thread::get_id();
+		const auto child_pid = SpawnBlockedChild();
 		if (!Expect(child_pid > 0, "thread-affinity child spawned")) {
 			pam_end(pamh, PAM_SYSTEM_ERR);
 			return false;
@@ -479,7 +484,8 @@ namespace {
 		context.next_child_pid = child_pid;
 		PromptCoordinator coordinator(pamh, Workaround::kInput, true, false, Operations(&context),
 		                              Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		pam_end(pamh, result.pam_status);
 
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult,
@@ -515,7 +521,7 @@ namespace {
 			return false;
 		}
 
-		const pid_t child_pid = SpawnChild(EXIT_SUCCESS);
+		const auto child_pid = SpawnChild(EXIT_SUCCESS);
 		if (!Expect(child_pid > 0, "observed prompt child spawned")) {
 			pam_end(pamh, PAM_SYSTEM_ERR);
 			return false;
@@ -528,7 +534,7 @@ namespace {
 		std::thread                         run_thread([&] -> void {
 			context.run_thread = std::this_thread::get_id();
 			PromptCoordinator coordinator(pamh, Workaround::kInput, true, false, ops, Timeout(5s));
-			result = coordinator.Run(MakeCompareRequest());
+			result = coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		});
 
 		bool ok = true;
@@ -577,7 +583,7 @@ namespace {
 		            "no-secret-prompt test starts PAM transaction")) {
 			return false;
 		}
-		const pid_t child_pid = SpawnChild(EXIT_SUCCESS);
+		const auto child_pid = SpawnChild(EXIT_SUCCESS);
 		if (!Expect(child_pid > 0, "no-secret-prompt child spawned")) {
 			pam_end(pamh, PAM_SYSTEM_ERR);
 			return false;
@@ -588,7 +594,7 @@ namespace {
 		PromptCoordinator coordinator(pamh, Workaround::kInput, true, false, ops, Timeout(5s));
 		howdy::pam::PromptCoordinatorResult result;
 		std::thread                         run_thread([&] -> void {
-			result = coordinator.Run(MakeCompareRequest());
+			result = coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		});
 
 		bool ok = true;
@@ -655,9 +661,10 @@ namespace {
 		};
 		auto const end = [](void *, howdy::pam::SecretPromptGeneration) -> void {};
 		howdy::pam::ObservedPromptConversation wrapper(
-		    pamh, {.context = &state, .begin = begin, .end = end});
+		    howdy::pam::testing::TestThread(), pamh,
+		    {.context = &state, .begin = begin, .end = end});
 		bool        ok = Expect(wrapper.Available(), "production observed wrapper is available") &&
-		                 Expect(wrapper.Install() == PAM_SUCCESS,
+		                 Expect(wrapper.Install(howdy::pam::testing::TestThread()) == PAM_SUCCESS,
 		                        "production observed wrapper installs on caller thread");
 		const void *item = nullptr;
 		ok &= Expect(pam_get_item(pamh, PAM_CONV, &item) == PAM_SUCCESS && item != nullptr,
@@ -705,7 +712,7 @@ namespace {
 		                 PAM_CONV_ERR,
 		             "observed wrapper catches observer exception before C ABI return");
 		ok &= Expect(responses == nullptr, "observer exception leaves no response");
-		ok &= Expect(wrapper.RestoreOriginal() ==
+		ok &= Expect(wrapper.RestoreOriginal(howdy::pam::testing::TestThread()) ==
 		                 howdy::pam::ConversationRestoreResult::kOriginalRestored,
 		             "observed wrapper restores original conversation explicitly");
 		pam_end(pamh, PAM_SUCCESS);
@@ -717,14 +724,15 @@ namespace {
 		    .hold_reaped_until_cancel = true,
 		    .token_waits_for_reap     = true,
 		};
-		const pid_t child_pid = SpawnChild(EXIT_SUCCESS);
+		const auto child_pid = SpawnChild(EXIT_SUCCESS);
 		if (!Expect(child_pid > 0, "reap/cancel race child spawned")) {
 			return false;
 		}
 		context.next_child_pid = child_pid;
 		PromptCoordinator coordinator(nullptr, Workaround::kInput, true, false,
 		                              Operations(&context), Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult,
 		              "password_call_returned wins while reaped wait is unpublished") &&
 		       Expect(context.wait_calls == 1, "reap/cancel race has one wait owner") &&
@@ -759,14 +767,15 @@ namespace {
 
 	auto TestCompareWaitExceptionReapsChild() -> bool {
 		FakeContext context{.throw_compare_wait = true};
-		const pid_t child_pid = SpawnBlockedChild();
+		const auto  child_pid = SpawnBlockedChild();
 		if (!Expect(child_pid > 0, "wait-exception child spawned")) {
 			return false;
 		}
 		context.next_child_pid = child_pid;
 		PromptCoordinator coordinator(nullptr, Workaround::kOff, false, false, Operations(&context),
 		                              Timeout());
-		const auto        result = coordinator.Run(MakeCompareRequest());
+		const auto        result =
+		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 		return Expect(result.decision == PromptCoordinatorDecision::kHowdyResult,
 		              "wait exception returns failed compare result") &&
 		       Expect(result.compare_status ==
@@ -783,7 +792,7 @@ namespace {
 		FakeContext       context{.throw_after_spawn = throws, .fail_after_spawn = !throws};
 		const std::string label     = std::string(throws ? "throwing" : "failing") +
 		                              (with_pidfd ? " spawn with pidfd" : " spawn without pidfd");
-		const pid_t       child_pid = SpawnBlockedChild();
+		const auto        child_pid = SpawnBlockedChild();
 		if (!Expect(child_pid > 0, label + ": hand-off child spawned")) {
 			return false;
 		}
@@ -797,7 +806,8 @@ namespace {
 		                              Timeout());
 		bool              threw = false;
 		try {
-			const auto result = coordinator.Run(MakeCompareRequest());
+			const auto result =
+			    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
 			ok &= Expect(result.decision == PromptCoordinatorDecision::kCompareSpawnFailed,
 			             label + ": reports spawn failure");
 		} catch (const std::runtime_error &) {
