@@ -51,8 +51,9 @@ local guides add detail without relaxing these invariants.
 - A converted module is one folder and one target: `howdy_add_module()` (`cmake/howdy_module.cmake`)
   with `KIND` (pure, domain, os_boundary, interface) and `TIER`; `include/` is public and `src/`
   private, so modules see each other only by linking. `howdy_finalize_modules()` fails configuration
-  on unmanaged targets, cycles, impure dependencies of pure modules, OpenCV outside vision/cli, and
-  non-PIC code in PAM, and writes `module_graph.json`, which `verify.cmake` reads for review tiers.
+  on unmanaged targets, cycles, impure dependencies of pure modules, OpenCV outside vision/cli
+  (compare uses vision's interface), and non-PIC code in PAM. It writes `module_graph.json`,
+  which `verify.cmake` reads for review tiers.
   Unconverted targets still use `HOWDY_LEGACY_INCLUDE_DIRS`.
 - Expose one module-level pair per production component (`src/<module>/<component>.cpp` +
   `include/<module>/<component>.hpp`). Place subordinate implementation under

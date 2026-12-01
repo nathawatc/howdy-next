@@ -1,7 +1,6 @@
 #pragma once
 
 #include <functional>
-#include <string>
 #include <string_view>
 
 namespace howdy::native::auth_helper::command {
@@ -21,6 +20,5 @@ namespace howdy::native::auth_helper::command {
 	RunGuarded(const std::function<int()>                  &operation,
 	           const std::function<void(std::string_view)> &log = SyslogDiagnosticLines) noexcept
 	    -> int;
-	__attribute__((visibility("hidden"))) auto Run(int argc, char **argv) noexcept -> int;
 
 }  // namespace howdy::native::auth_helper::command

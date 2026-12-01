@@ -2,6 +2,7 @@
 
 #include "base/scoped_stream_capture.hpp"
 #include "base/user_names.hpp"
+#include "command_contract.hpp"
 #include "protocol/helper_channel.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime_descriptors/runtime_descriptors.hpp"
@@ -14,6 +15,7 @@
 #include <concepts>
 #include <cstddef>
 #include <exception>
+#include <expected>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -22,6 +24,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 #include <unistd.h>
 
@@ -141,40 +144,77 @@ namespace howdy::native::auth_helper::command {
 
 	namespace {
 
-		auto OpenForUser(const std::string &user) -> int {
-			namespace message = howdy::native::runtime_descriptor_message;
-			if (geteuid() != 0) {
-				return FailAndLog("howdy-auth-helper must be installed setuid root");
-			}
-			if (!howdy::native::IsValidModelUserName(user)) {
-				return FailAndLog(howdy::native::kInvalidUserNameMessage);
-			}
-			const auto entry = howdy::native::LookupPasswdByUid(getuid());
-			if (!entry.has_value()) {
-				return FailAndLog("Failed to resolve calling user");
-			}
-			if (entry->name.empty() || user != entry->name) {
-				return FailAndLog(
-				    "howdy-auth-helper can only open runtime files for the calling user");
-			}
-			const auto channel = protocol::ValidateHelperChannel(message::kHelperSocketFd);
-			if (!channel) {
-				return FailAndLog(
-				    "howdy-auth-helper requires an inherited descriptor socket on descriptor 3");
+		class AuthorizedRequest final {
+		public:
+			[[nodiscard]] auto User() const noexcept -> const ModelUserName & {
+				return user_;
 			}
 
+			[[nodiscard]] auto Channel() const noexcept -> const protocol::HelperChannel & {
+				return channel_;
+			}
+
+		private:
+			AuthorizedRequest(ModelUserName user, protocol::HelperChannel channel) noexcept
+			    : user_(std::move(user))
+			    , channel_(std::move(channel)) {}
+
+			ModelUserName           user_;
+			protocol::HelperChannel channel_;
+
+			friend auto AuthorizeRequest(std::string_view user)
+			    -> std::expected<AuthorizedRequest, std::string_view>;
+		};
+
+		auto AuthorizeRequest(std::string_view user)
+		    -> std::expected<AuthorizedRequest, std::string_view> {
+			if (geteuid() != 0) {
+				return std::unexpected("howdy-auth-helper must be installed setuid root");
+			}
+			auto name = ModelUserName::Parse(user);
+			if (!name) {
+				return std::unexpected(kInvalidUserNameMessage);
+			}
+			const auto entry = LookupPasswdByUid(getuid());
+			if (!entry.has_value()) {
+				return std::unexpected("Failed to resolve calling user");
+			}
+			if (name->Get() != entry->name) {
+				return std::unexpected(
+				    "howdy-auth-helper can only open runtime files for the calling user");
+			}
+			auto channel =
+			    protocol::ValidateHelperChannel(runtime_descriptor_message::kHelperSocketFd);
+			if (!channel) {
+				return std::unexpected(
+				    "howdy-auth-helper requires an inherited descriptor socket on descriptor 3");
+			}
+			return AuthorizedRequest(std::move(*name), std::move(*channel));
+		}
+
+		auto OpenRuntimeDescriptors(const AuthorizedRequest &request)
+		    -> runtime_descriptors::OpenedRuntimeDescriptors {
+			// The setuid helper ignores HOWDY_CONFIG and HOWDY_USER_MODELS_DIR for an
+			// unprivileged caller (INV-PATHS-002).
+			return runtime_descriptors::OpenRuntimeDescriptors(
+			    request.User().Get(), {
+			                              .config           = ResolveConfigPath(),
+			                              .user_models      = LegacyUserModelLocation({
+			                                  .models_dir = ResolveUserModelsDir(),
+			                                  .owner_uid  = 0,
+			                              }),
+			                              .config_owner_uid = 0,
+			                          });
+		}
+
+		auto OpenForUser(std::string_view user) -> int {
+			namespace message  = runtime_descriptor_message;
+			const auto request = AuthorizeRequest(user);
+			if (!request) {
+				return FailAndLog(request.error());
+			}
 			const bool sent = RunWithQuietDiagnostics([&] -> bool {
-				// The setuid helper ignores HOWDY_CONFIG and HOWDY_USER_MODELS_DIR for an
-				// unprivileged caller (runtime_paths.cpp), so these are the installed locations.
-				const auto opened = runtime_descriptors::OpenRuntimeDescriptors(
-				    user, {
-				              .config           = ResolveConfigPath(),
-				              .user_models      = howdy::native::LegacyUserModelLocation({
-				                  .models_dir = ResolveUserModelsDir(),
-				                  .owner_uid  = 0,
-				              }),
-				              .config_owner_uid = 0,
-				          });
+				const auto opened = OpenRuntimeDescriptors(*request);
 				if (!opened.ok) {
 					std::cerr << opened.error_message << "\n";
 					return false;
@@ -182,11 +222,11 @@ namespace howdy::native::auth_helper::command {
 				if (!opened.model_message.empty()) {
 					std::cerr << opened.model_message << "\n";
 				}
-				if (!message::SendMessage(*channel, {
-				                                        .model_state = opened.model_state,
-				                                        .config_fd   = opened.config.Get(),
-				                                        .model_fd    = opened.model.Get(),
-				                                    })) {
+				if (!message::SendMessage(request->Channel(), {
+				                                                  .model_state = opened.model_state,
+				                                                  .config_fd = opened.config.Get(),
+				                                                  .model_fd  = opened.model.Get(),
+				                                              })) {
 					std::cerr << "Failed to send the runtime descriptors\n";
 					return false;
 				}

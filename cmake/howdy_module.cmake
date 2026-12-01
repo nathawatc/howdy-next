@@ -253,11 +253,16 @@ function(howdy_finalize_modules)
         endif()
       endforeach()
     endif()
-    # (g) Only vision and cli may take OpenCV.
-    if("howdy_opencv" IN_LIST closure_${module} AND NOT module MATCHES "^(vision|cli)$")
+    # Compare uses the OpenCV interface exported by vision (INV-MOD-004).
+    set(opencv_closure ${closure_${module}})
+    if(module STREQUAL "compare")
+      howdy_link_closure(${target} opencv_closure howdy_vision)
+    endif()
+    if(("howdy_opencv" IN_LIST opencv_closure OR "PkgConfig::OPENCV5" IN_LIST opencv_closure)
+       AND NOT module MATCHES "^(vision|cli)$")
       howdy_module_finding(
         LAYER "src/${module}/CMakeLists.txt:1" "${module} links howdy_opencv"
-        "INV-MOD-004: OpenCV is reached only through vision and cli"
+        "INV-MOD-004: Vision and cli own the OpenCV dependency. Compare reaches it through vision"
         "move the OpenCV-facing code into vision" "docs/INVARIANTS.md (INV-MOD-004)")
     endif()
   endforeach()

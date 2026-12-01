@@ -1,8 +1,9 @@
 # Configure-time link-closure checks.
 #
-# howdy_link_closure(<target> <output-var>)
+# howdy_link_closure(<target> <output-var> [<leaf>...])
 #   Sets <output-var> to every target and plain link item reachable from <target> through
 #   LINK_LIBRARIES and INTERFACE_LINK_LIBRARIES, unwrapping $<LINK_ONLY:...>, and
+#   Each optional leaf remains in the result but its dependencies are omitted.
 #   <output-var>_PARENTS to the item that first linked each entry (<root> for <target>). Any other
 #   generator expression stops configuration: the closure cannot be proven without evaluating it.
 #
@@ -23,7 +24,7 @@ function(howdy_link_closure target output)
     endif()
     list(APPEND closure "${current}")
     list(APPEND parents "${current_parent}")
-    if(NOT TARGET "${current}")
+    if(NOT TARGET "${current}" OR current IN_LIST ARGN)
       continue()
     endif()
     get_target_property(aliased "${current}" ALIASED_TARGET)

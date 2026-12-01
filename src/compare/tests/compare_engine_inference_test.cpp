@@ -1,6 +1,7 @@
 #include "base/face_metric.hpp"
-#include "compare/engine.hpp"
+#include "compare_privileges_testing/forge_proofs.hpp"
 #include "compare_test/compare_engine_test_support.hpp"
+#include "engine.hpp"
 #include "test_support.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_encoding.hpp"
@@ -181,6 +182,7 @@ namespace {
 		    .encoding_started = &encoding_started,
 		};
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(40.0F), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher({MakeEncoding(0.5F)},
 			                                   howdy::native::FaceMetric::kCosine, 0.5F),
@@ -251,6 +253,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		auto                 operations = MakeInferenceOperations(context);
 		operations.prepare_frame        = nullptr;
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), operations,
 		    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 		    {.context = &context, .match_face = MatchFace});
@@ -279,6 +282,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		operations.context              = nullptr;
 		CallbackCallsWithoutContext()   = 0;
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), operations,
 		    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 		    {.context = &context, .match_face = MatchFace});
@@ -303,6 +307,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		    .forced_encoding_result = howdy::native::FaceEncodingResult{},
 		};
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 		    {.context = &context, .match_face = MatchFace});
@@ -341,6 +346,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 			    .forced_encoding_result = malformed,
 			};
 			howdy::native::CompareEngine engine(
+			    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 			    MakeVideoConfig(), MakeInferenceOperations(context),
 			    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 			    {.context = &context, .match_face = MatchFace});
@@ -370,6 +376,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		    {7.0F, 8.0F},
 		};
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher(caller_known, howdy::native::FaceMetric::kCosine,
 			                                   0.5F),
@@ -387,6 +394,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 	{
 		FakeInferenceContext         context;
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 		    {.context = &context, .match_face = MatchFace});
@@ -410,6 +418,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		        },
 		};
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 		    {.context = &context, .match_face = MatchFace});
@@ -434,6 +443,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		    .encoding_error_message = "SFace feature extraction failed: synthetic failure",
 		};
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 		    {.context = &context, .match_face = MatchFace});
@@ -469,6 +479,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		    .match_results = {{.index = 1, .score = 0.9F, .accepted = true}},
 		};
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 		    {.context = &context, .match_face = MatchFace});
@@ -501,6 +512,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		        },
 		};
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 		    {.context = &context, .match_face = MatchFace});
@@ -519,6 +531,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		    .detection_result = {.status = howdy::native::FaceDetectionStatus::kOk},
 		};
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 		    {.context = &context, .match_face = MatchFace});
@@ -551,6 +564,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 			    .match_results   = {invalid_match},
 			};
 			howdy::native::CompareEngine engine(
+			    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 			    MakeVideoConfig(), MakeInferenceOperations(context),
 			    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 			    {.context = &context, .match_face = MatchFace});
@@ -587,6 +601,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		        },
 		};
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 		    {.context = &context, .match_face = MatchFace});
@@ -623,6 +638,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		        },
 		};
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 		    {.context = &context, .match_face = MatchFace});
@@ -660,6 +676,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		        },
 		};
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher(known, howdy::native::FaceMetric::kCosine, 0.5F),
 		    {.context = &context, .match_face = MatchFace});
@@ -688,6 +705,7 @@ auto RunCompareEngineInferenceTests() -> bool {
 		    .encoded_results = {MakeEncoding(0.25F), MakeEncoding(0.25F)},
 		};
 		howdy::native::CompareEngine engine(
+		    howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
 		    MakeVideoConfig(), MakeInferenceOperations(context),
 		    howdy::native::PreparedFaceMatcher({MakeEncoding(-0.25F), MakeEncoding(0.25F)}, metric,
 			                                   0.5F));

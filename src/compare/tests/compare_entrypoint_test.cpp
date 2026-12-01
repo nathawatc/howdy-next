@@ -1,7 +1,7 @@
 #include "compare/entrypoint.hpp"
-#include "compare/entrypoint/dependencies.hpp"
 #include "compare_sandbox/sandbox.hpp"
 #include "compare_test/compare_descriptor_test_support.hpp"
+#include "compare_test/compare_entrypoint_hooks.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_exit.hpp"
@@ -604,13 +604,13 @@ namespace {
 	}
 
 	auto ExpectVerdictReportMismatchAndClosedPeer(const fs::path &root) -> bool {
-		using howdy::native::CompareEntrypointDependencies;
 		using howdy::native::CompareExit;
 		using howdy::native::CompareSandboxResource;
 		using howdy::native::CompareSandboxResult;
 		using howdy::native::CompareSandboxStatus;
 		using howdy::test::Expect;
 		using howdy::test::ScopedEnvironmentVariable;
+		using howdy::test::compare::CompareEntrypointTestHooks;
 		using howdy::test::compare::OpenAboveProtocol;
 		using howdy::test::compare::ScopedDescriptorAt;
 		namespace descriptors = howdy::native::compare_descriptors;
@@ -648,7 +648,7 @@ namespace {
 			};
 
 			SwapContext swap_context{.replacement_fd = replacement_pair.compare_end.Get()};
-			const CompareEntrypointDependencies dependencies{
+			const CompareEntrypointTestHooks dependencies{
 			    .context         = &swap_context,
 			    .disable_tracing = [](void *raw_context) -> CompareSandboxResult {
 				    auto &context   = *static_cast<SwapContext *>(raw_context);
@@ -664,8 +664,8 @@ namespace {
 			int                      status = -1;
 			{
 				const howdy::test::StreamRedirect redirect(std::cerr, errors.rdbuf());
-				status = howdy::native::RunCompareEntrypoint(static_cast<int>(argv.size()),
-				                                             argv.data(), owner, dependencies);
+				status = howdy::test::compare::RunCompareEntrypointWithHooks(
+				    static_cast<int>(argv.size()), argv.data(), owner, dependencies);
 			}
 			unsigned char byte = 0;
 			ok &= Expect(swap_context.swapped && status == static_cast<int>(CompareExit::kAbort),

@@ -23,5 +23,6 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related:
   `LoadUserModelsFromFd` rather than duplicating them here.
 - Preserve hardening order (INV-CMP-ORDER-001). Disable tracing before argument parsing and
   config loading. Apply limits before loading models. Recheck tracing after dropping credentials,
-  then install seccomp before engine construction, warm-up, or scan threads.
+  then install seccomp before engine construction, warm-up, or application threads. Load
+  the ONNX files and open the camera on the caller thread before seccomp blocks file opens.
 - Keep engine and capture orchestration tests ONNX-free by injecting inference.

@@ -5,6 +5,7 @@ native-auth-helper
 native-auth-helper-empty
 native-auth-helper-help
 native-auth-helper-open-guard
+native-auth-helper-request-diagram labels=golden
 native-auth-helper-unknown-command
 native-base-types
 native-best-effort
@@ -17,6 +18,7 @@ native-compare-args
 native-compare-capture-session
 native-compare-engine
 native-compare-entrypoint-success labels=no-sanitizer
+native-compare-hardening-diagram labels=golden
 native-compare-help
 native-compare-logic
 native-compare-missing-user

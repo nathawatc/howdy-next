@@ -29,8 +29,6 @@ namespace howdy::native {
 		return result.status == ComparePrivilegeStatus::kOk;
 	}
 
-	[[nodiscard]] auto DropComparePrivileges() -> ComparePrivilegeResult;
-
 	struct ComparePrivilegeError {
 		ComparePrivilegeResult              result;
 		std::optional<CompareSandboxResult> tracing_failure;

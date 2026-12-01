@@ -1,5 +1,5 @@
+#include "args.hpp"
 #include "base/user_names.hpp"
-#include "compare/args.hpp"
 #include "protocol/compare_exit.hpp"
 #include "test_support.hpp"
 

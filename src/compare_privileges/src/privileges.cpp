@@ -141,11 +141,6 @@ namespace howdy::native::compare_privileges_internal {
 
 namespace howdy::native {
 
-	auto DropComparePrivileges() -> ComparePrivilegeResult {
-		return compare_privileges_internal::DropComparePrivileges(
-		    compare_privileges_internal::DefaultDependencies());
-	}
-
 	auto DropComparePrivileges(SandboxLimitsProof &&limits)
 	    -> std::expected<DroppedPrivilegesProof, ComparePrivilegeError> {
 		return compare_privileges_internal::PrivilegeTransition::Run(
@@ -153,7 +148,8 @@ namespace howdy::native {
 		    {
 		        .context = nullptr,
 		        .drop    = [](void *) -> ComparePrivilegeResult {
-			        return DropComparePrivileges();
+			        return compare_privileges_internal::DropComparePrivileges(
+			            compare_privileges_internal::DefaultDependencies());
 		        },
 		        .recheck_tracing =
 		            [](void *) -> std::expected<TracingDisabledProof, CompareSandboxResult> {

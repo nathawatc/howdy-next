@@ -21,8 +21,6 @@ namespace howdy::native {
 		int                  error_number = 0;
 	};
 
-	[[nodiscard]] auto ApplyCompareSeccompFilter() -> CompareSeccompResult;
-
 	class DroppedPrivilegesProof;
 	struct ComparePrivilegeProofTestAccess;
 

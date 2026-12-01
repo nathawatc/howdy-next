@@ -98,4 +98,4 @@ add_test(NAME native-config-fault-matrix
            "${PROJECT_BINARY_DIR}/state-coverage/config_write.txt")
 set_tests_properties(native-config-fault-matrix PROPERTIES FIXTURES_SETUP howdy_config_trace)
 howdy_add_golden_test(native-config-write-state-diagram GOLDEN golden/config_write_states.mmd
-                     COMMAND "$<TARGET_FILE:howdy_config_fault_matrix_test>")
+                     COMMAND ${howdy_test_emulator} "$<TARGET_FILE:howdy_config_fault_matrix_test>")

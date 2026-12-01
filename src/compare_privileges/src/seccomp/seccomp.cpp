@@ -454,13 +454,6 @@ namespace howdy::native::compare_privileges_internal {
 
 namespace howdy::native {
 
-	auto ApplyCompareSeccompFilter() -> CompareSeccompResult {
-		return compare_privileges_internal::ApplyCompareSeccompFilter({
-		    .context = nullptr,
-		    .seccomp = SystemSeccomp,
-		});
-	}
-
 	auto InstallCompareSeccomp(DroppedPrivilegesProof &&dropped)
 	    -> std::expected<LockedDownProof, CompareSeccompResult> {
 		const auto consumed = std::move(dropped);
@@ -470,7 +463,10 @@ namespace howdy::native {
 			    .error_number = EINVAL,
 			});
 		}
-		const auto result = ApplyCompareSeccompFilter();
+		const auto result = compare_privileges_internal::ApplyCompareSeccompFilter({
+		    .context = nullptr,
+		    .seccomp = SystemSeccomp,
+		});
 		switch (result.status) {
 			case CompareSeccompStatus::kOk:
 			case CompareSeccompStatus::kUnsupported:

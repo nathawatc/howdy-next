@@ -103,7 +103,7 @@ add_test(NAME native-howdy-fault-matrix
 add_executable(howdy_commit_states_dump commit_states_dump.cpp)
 howdy_configure_native_test_target(howdy_commit_states_dump)
 howdy_add_golden_test(native-howdy-state-diagrams GOLDEN golden/commit_states.mmd
-                     COMMAND "$<TARGET_FILE:howdy_commit_states_dump>")
+                     COMMAND ${howdy_test_emulator} "$<TARGET_FILE:howdy_commit_states_dump>")
 
 howdy_add_native_test(howdy_secure_open_test native-support-secure-open secure_open_test.cpp)
 target_link_libraries(howdy_secure_open_test PRIVATE howdy_support_testing)

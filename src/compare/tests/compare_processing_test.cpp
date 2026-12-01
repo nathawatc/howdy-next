@@ -1,21 +1,37 @@
-#include "compare/capture_session.hpp"
-#include "compare/processing.hpp"
+#include "capture_session.hpp"
+#include "compare_privileges/hardening_proofs.hpp"
 #include "compare_privileges/privileges.hpp"
+#include "compare_privileges_testing/forge_proofs.hpp"
+#include "compare_sandbox/sandbox.hpp"
+#include "compare_sandbox_testing/forge_proofs.hpp"
+#include "processing.hpp"
 #include "protocol/compare_exit.hpp"
 #include "test_support.hpp"
 
 #include <atomic>
 #include <chrono>
+#include <expected>
 #include <functional>
+#include <optional>
 #include <semaphore>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
 namespace {
+
+	using howdy::native::ComparePrivilegeError;
+	using howdy::native::ComparePrivilegeProofTestAccess;
+	using howdy::native::CompareSandboxProofTestAccess;
+	using howdy::native::CompareSeccompResult;
+	using howdy::native::CompareSeccompStatus;
+	using howdy::native::DroppedPrivilegesProof;
+	using howdy::native::LockedDownProof;
+	using howdy::native::SandboxLimitsProof;
 
 	using howdy::test::Expect;
 
@@ -33,8 +49,6 @@ namespace {
 		CompareExit              processing_exit  = CompareExit::kSuccess;
 		std::string              privilege_error  = "non-root process has capabilities";
 		std::vector<std::string> events;
-		std::binary_semaphore    model_started{0};
-		std::binary_semaphore    camera_opened{0};
 		std::binary_semaphore    privilege_dropped{0};
 		std::binary_semaphore    timeout_reset{0};
 		std::binary_semaphore    warm_started{0};
@@ -50,10 +64,9 @@ namespace {
 		bool                     model_throws              = false;
 		bool                     camera_throws             = false;
 		bool                     model_finished            = false;
-		bool                     model_on_worker           = false;
+		bool                     model_on_main             = false;
 		bool                     camera_on_main            = false;
-		bool                     startup_overlapped        = false;
-		bool                     joined_before_drop        = false;
+		bool                     initialized_before_drop   = false;
 		bool                     warm_on_worker            = false;
 		bool                     warm_after_drop_and_reset = false;
 		bool                     read_on_main              = false;
@@ -77,10 +90,8 @@ namespace {
 	};
 
 	auto InitializeModel(void *raw_context) -> bool {
-		auto &context           = *static_cast<FakeContext *>(raw_context);
-		context.model_on_worker = std::this_thread::get_id() != context.main_thread;
-		context.model_started.release();
-		context.camera_opened.acquire();
+		auto &context          = *static_cast<FakeContext *>(raw_context);
+		context.model_on_main  = std::this_thread::get_id() == context.main_thread;
 		context.model_finished = true;
 		if (context.model_throws) {
 			throw std::runtime_error("model failed");
@@ -91,9 +102,7 @@ namespace {
 	auto OpenCapture(void *raw_context) -> howdy::native::CompareCaptureOpenResult {
 		auto &context = *static_cast<FakeContext *>(raw_context);
 		context.events.emplace_back("open");
-		context.camera_on_main     = std::this_thread::get_id() == context.main_thread;
-		context.startup_overlapped = context.model_started.try_acquire_for(std::chrono::seconds(2));
-		context.camera_opened.release();
+		context.camera_on_main = std::this_thread::get_id() == context.main_thread;
 		if (context.camera_throws) {
 			throw std::runtime_error("camera threw");
 		}
@@ -104,27 +113,39 @@ namespace {
 		};
 	}
 
-	auto DropPrivileges(void *raw_context) -> howdy::native::ComparePrivilegeResult {
+	auto DropPrivileges(void *raw_context, SandboxLimitsProof &&limits)
+	    -> std::expected<DroppedPrivilegesProof, ComparePrivilegeError> {
 		auto &context = *static_cast<FakeContext *>(raw_context);
 		context.events.emplace_back("drop");
-		context.joined_before_drop = context.model_finished;
+		context.initialized_before_drop = context.model_finished;
 		context.privilege_dropped.release();
-		return {
-		    .status        = context.privilege_status,
-		    .error_message = context.privilege_status == ComparePrivilegeStatus::kOk
-			                     ? ""
-			                     : context.privilege_error,
-		};
+		if (!std::move(limits).Consume() ||
+		    context.privilege_status != ComparePrivilegeStatus::kOk) {
+			return std::unexpected(ComparePrivilegeError{
+			    .result =
+			        {
+			            .status        = context.privilege_status,
+			            .error_message = context.privilege_error,
+			        },
+			    .tracing_failure = std::nullopt,
+			});
+		}
+		return ComparePrivilegeProofTestAccess::ForgeForTest();
 	}
 
-	auto ApplySeccomp(void *raw_context) -> bool {
-		auto &context = *static_cast<FakeContext *>(raw_context);
+	auto ApplySeccomp(void *raw_context, DroppedPrivilegesProof &&dropped)
+	    -> std::expected<LockedDownProof, CompareSeccompResult> {
+		[[maybe_unused]] const auto consumed = std::move(dropped);
+		auto                       &context  = *static_cast<FakeContext *>(raw_context);
 		context.events.emplace_back("seccomp");
 		++context.seccomp_calls;
-		return context.seccomp_ready;
+		return ComparePrivilegeProofTestAccess::ForgeLockdownForTest({
+		    .status = context.seccomp_ready ? CompareSeccompStatus::kOk
+			                                : CompareSeccompStatus::kInstallationFailure,
+		});
 	}
 
-	void ConstructEngine(void *raw_context) {
+	void ConstructEngine(void *raw_context, [[maybe_unused]] const LockedDownProof &lockdown) {
 		auto &context = *static_cast<FakeContext *>(raw_context);
 		context.events.emplace_back("engine");
 	}
@@ -135,7 +156,7 @@ namespace {
 		context.timeout_reset.release();
 	}
 
-	auto WarmModel(void *raw_context) -> bool {
+	auto WarmModel(void *raw_context, [[maybe_unused]] const LockedDownProof &lockdown) -> bool {
 		auto &context          = *static_cast<FakeContext *>(raw_context);
 		context.warm_on_worker = std::this_thread::get_id() != context.main_thread;
 		context.warm_after_drop_and_reset =
@@ -205,7 +226,22 @@ namespace {
 
 	auto Run(FakeContext &context) -> CompareProcessingResult {
 		return howdy::native::compare_processing_internal::RunCompareProcessing(
-		    DependenciesFor(context));
+		    CompareSandboxProofTestAccess::ForgeLimitsForTest(), DependenciesFor(context));
+	}
+
+	auto TestInvalidLimitsFailBeforeStartup() -> bool {
+		FakeContext context;
+		auto        limits = CompareSandboxProofTestAccess::ForgeLimitsForTest();
+		const auto  run    = [&] -> CompareProcessingResult {
+			return howdy::native::compare_processing_internal::RunCompareProcessing(
+			    std::move(limits), DependenciesFor(context));
+		};
+		[[maybe_unused]] const auto moved  = std::move(limits);
+		const auto                  result = run();
+		const auto                 *exit   = std::get_if<CompareExit>(&result);
+		return Expect(exit != nullptr && *exit == CompareExit::kAbort && context.events.empty() &&
+		                  !context.model_finished,
+		              "moved-from sandbox limits prevent model and camera startup");
 	}
 
 	auto TestMissingDependenciesFailClosed() -> bool {
@@ -215,8 +251,8 @@ namespace {
 		const auto expect_abort = [&](CompareProcessingDependencies dependencies,
 		                              std::string_view              label) -> void {
 			context.events.clear();
-			const auto result =
-			    howdy::native::compare_processing_internal::RunCompareProcessing(dependencies);
+			const auto result = howdy::native::compare_processing_internal::RunCompareProcessing(
+			    CompareSandboxProofTestAccess::ForgeLimitsForTest(), dependencies);
 			const auto *processing_exit = std::get_if<CompareExit>(&result);
 			ok &= Expect(processing_exit != nullptr && *processing_exit == CompareExit::kAbort,
 			             std::string(label) + " fails closed");
@@ -273,10 +309,10 @@ namespace {
 		                     "first inference",
 		                 },
 		             "successful privilege validation reaches every processing stage");
-		ok &=
-		    Expect(context.startup_overlapped && context.model_on_worker && context.camera_on_main,
-			       "model initialization overlaps camera setup on the main thread");
-		ok &= Expect(context.joined_before_drop, "model worker finishes before privilege drop");
+		ok &= Expect(context.model_on_main && context.camera_on_main,
+		             "model and camera setup stay on the main thread");
+		ok &= Expect(context.initialized_before_drop,
+		             "model initialization finishes before privilege drop");
 		ok &= Expect(context.warm_on_worker && context.read_on_main &&
 		                 context.warm_seen_during_read && context.joined_before_encode &&
 		                 context.warm_after_drop_and_reset,
@@ -303,7 +339,7 @@ namespace {
 		}
 		ok &= Expect(context.events == std::vector<std::string>{"open"},
 		             "open failure skips all later stages");
-		ok &= Expect(context.model_finished, "camera failure joins the model worker before return");
+		ok &= Expect(context.model_finished, "model initialization is complete on camera failure");
 		return ok;
 	}
 
@@ -331,12 +367,14 @@ namespace {
 		const auto result        = Run(context);
 
 		bool        ok               = true;
-		const auto *privilege_result = std::get_if<howdy::native::ComparePrivilegeResult>(&result);
+		const auto *privilege_result = std::get_if<ComparePrivilegeError>(&result);
 		ok &= Expect(privilege_result != nullptr, "capability failure returns privilege result");
 		if (privilege_result != nullptr) {
-			ok &= Expect(privilege_result->status == ComparePrivilegeStatus::kVerificationFailure,
+			ok &= Expect(privilege_result->result.status ==
+			                 ComparePrivilegeStatus::kVerificationFailure,
 			             "capability failure status is preserved");
-			ok &= Expect(privilege_result->error_message == "non-root process has capabilities",
+			ok &= Expect(privilege_result->result.error_message ==
+			                 "non-root process has capabilities",
 			             "capability failure diagnostic data is preserved");
 		}
 		ok &= Expect(context.events == std::vector<std::string>{"open", "drop"},
@@ -510,7 +548,7 @@ namespace {
 			             "model failure aborts and takes precedence over camera failure");
 			ok &=
 			    Expect(context.model_finished && context.events == std::vector<std::string>{"open"},
-				       "model failure joins worker and skips privilege drop and processing");
+				       "model failure skips privilege drop and processing");
 		}
 		return ok;
 	}
@@ -531,7 +569,7 @@ namespace {
 			ok &= Expect(caught, "startup exceptions propagate with model failure precedence");
 			ok &=
 			    Expect(context.model_finished && context.events == std::vector<std::string>{"open"},
-				       "startup exception joins worker and skips privilege drop and processing");
+				       "startup exception skips privilege drop and processing");
 		}
 		return ok;
 	}
@@ -554,7 +592,7 @@ namespace {
 }  // namespace
 
 auto main() -> int {
-	bool ok = true;
+	bool ok = TestInvalidLimitsFailBeforeStartup();
 	ok &= TestMissingDependenciesFailClosed();
 	ok &= TestSuccessfulPrivilegeValidationReachesProcessing();
 	ok &= TestSeccompFailureStopsBeforeWarmAndFrameLoop();

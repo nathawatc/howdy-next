@@ -1,6 +1,7 @@
 #include "auth_helper/command.hpp"
 #include "auth_helper_test/auth_helper_test_groups.hpp"
 #include "base/scoped_stream_capture.hpp"
+#include "command_contract.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>

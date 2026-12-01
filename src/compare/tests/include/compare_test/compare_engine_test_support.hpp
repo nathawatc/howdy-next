@@ -1,7 +1,8 @@
 #pragma once
 
-#include "compare/engine.hpp"
+#include "compare_privileges_testing/forge_proofs.hpp"
 #include "config_schema/runtime_config.hpp"
+#include "engine.hpp"
 #include "test_support.hpp"
 #include "vision/face_matching.hpp"
 
@@ -35,7 +36,10 @@ namespace howdy::test::compare_engine {
 
 	inline auto MakeFrameOnlyCompareEngine(howdy::native::VideoConfig config)
 	    -> howdy::native::CompareEngine {
-		return {std::move(config), {}, howdy::native::PreparedFaceMatcher{}};
+		return {howdy::native::ComparePrivilegeProofTestAccess::ForgeLockdownForTest(),
+		        std::move(config),
+		        {},
+		        howdy::native::PreparedFaceMatcher{}};
 	}
 
 }  // namespace howdy::test::compare_engine

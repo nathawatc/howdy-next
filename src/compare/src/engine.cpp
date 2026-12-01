@@ -1,6 +1,7 @@
-#include "compare/engine.hpp"
+#include "engine.hpp"
 
 #include "base/frame_limits.hpp"
+#include "compare_privileges/hardening_proofs.hpp"
 #include "config_schema/runtime_config.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_encoding.hpp"
@@ -51,7 +52,8 @@ namespace {
 
 namespace howdy::native {
 
-	CompareEngine::CompareEngine(VideoConfig config, FaceInferenceOperations inference,
+	CompareEngine::CompareEngine([[maybe_unused]] const LockedDownProof &lockdown,
+	                             VideoConfig config, FaceInferenceOperations inference,
 	                             PreparedFaceMatcher matcher, FaceMatchingOperations matching)
 	    : config_(std::move(config))
 	    , clahe_(MakeClahe(config_))

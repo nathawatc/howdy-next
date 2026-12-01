@@ -7,14 +7,14 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../config/AGENTS.md`](../conf
 ## Boundaries
 
 - The setuid helper calls the shared [runtime descriptor opener](../runtime_descriptors/AGENTS.md).
-- `src/bin/auth_helper.cpp` flushes output and calls `_exit` immediately after `command::Run` so
-  static teardown never runs.
+- `bin/howdy_auth_helper/main.cpp` flushes output and calls `_exit` immediately after `command::Run`
+  so static teardown never runs.
 
 ## Security Invariants
 
 - Trust only the real UID: `argv` user must match the `getuid()` passwd entry. Validate the username
-  and descriptor 3 through `protocol::ValidateHelperChannel` before opening any file
-  (INV-PROTO-002).
+  and descriptor 3 through `protocol::ValidateHelperChannel` before issuing an `AuthorizedRequest`.
+  The descriptor opener requires that request (INV-AUTH-001, INV-PROTO-002).
 - Rely on `runtime_paths` to ignore environment overrides while setuid so only installed paths
   open (INV-PATHS-002).
 - Send strictly one `protocol/runtime_descriptor_message.hpp` message on fd 3 (send nothing when

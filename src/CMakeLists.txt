@@ -5,79 +5,9 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 foreach(module IN ITEMS base version install_paths command_catalog pam_catalog support
                         protocol runtime_paths config_schema model_assets config_file
                         storage_readiness config runtime_descriptors config_defaults
-                        storage vision compare_sandbox compare_privileges)
+                        storage vision compare_sandbox compare_privileges compare auth_helper)
   add_subdirectory(${module})
 endforeach()
-
-add_library(howdy_compare_args STATIC compare/src/args.cpp)
-howdy_configure_native_target(howdy_compare_args)
-
-add_library(howdy_compare_logic STATIC compare/src/logic.cpp)
-howdy_configure_native_target(howdy_compare_logic)
-target_link_libraries(howdy_compare_logic PUBLIC howdy_opencv)
-
-add_library(howdy_compare_engine STATIC compare/src/engine.cpp)
-howdy_configure_native_target(howdy_compare_engine)
-target_link_libraries(
- howdy_compare_engine
- PUBLIC
-  howdy_opencv
-  howdy_config_schema
- PRIVATE
-  howdy_vision
-)
-
-add_library(
- howdy_compare_capture_session STATIC
- compare/src/capture_session.cpp
-)
-howdy_configure_native_target(howdy_compare_capture_session)
-target_link_libraries(
- howdy_compare_capture_session
- PUBLIC howdy_opencv
- PRIVATE howdy_vision
-)
-
-add_library(howdy_compare_processing STATIC compare/src/processing.cpp)
-howdy_configure_native_target(howdy_compare_processing)
-target_link_libraries(howdy_compare_processing PUBLIC howdy_opencv PRIVATE
-                      Threads::Threads)
-
-add_library(
- howdy_compare_entrypoint STATIC
- compare/src/entrypoint.cpp
- compare/src/entrypoint/descriptors.cpp
- compare/src/entrypoint/internal.hpp
- compare/src/entrypoint/reporting.cpp
-)
-howdy_configure_native_target(howdy_compare_entrypoint)
-target_link_libraries(howdy_compare_entrypoint PRIVATE howdy_support)
-target_link_libraries(
- howdy_compare_entrypoint
- PRIVATE
-  howdy_config
-  howdy_compare_args
-  howdy_compare_processing
-  howdy_compare_privileges
-  howdy_compare_sandbox
-  howdy_compare_capture_session
-  howdy_vision
-  howdy_runtime_paths
-  howdy_storage
-  howdy_compare_engine
-  howdy_compare_logic
-)
-
-
-add_library(howdy_auth_helper_core STATIC auth_helper/src/command.cpp)
-howdy_configure_native_target(howdy_auth_helper_core)
-target_link_libraries(howdy_auth_helper_core PRIVATE howdy_support)
-target_link_libraries(
- howdy_auth_helper_core
- PUBLIC howdy_runtime_descriptors
- PRIVATE howdy_runtime_paths howdy_protocol
-)
-
 
 add_library(
  howdy_cli_core

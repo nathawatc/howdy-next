@@ -1,4 +1,4 @@
-#include "compare/args.hpp"
+#include "args.hpp"
 
 #include "base/user_names.hpp"
 #include "protocol/compare_exit.hpp"

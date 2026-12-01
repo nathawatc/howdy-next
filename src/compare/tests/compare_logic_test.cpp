@@ -1,4 +1,4 @@
-#include "compare/logic.hpp"
+#include "logic.hpp"
 #include "protocol/compare_exit.hpp"
 #include "test_support.hpp"
 

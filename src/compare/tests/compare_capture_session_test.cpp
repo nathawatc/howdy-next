@@ -1,4 +1,4 @@
-#include "compare/capture_session.hpp"
+#include "capture_session.hpp"
 #include "config_schema/runtime_config.hpp"
 #include "test_support.hpp"
 

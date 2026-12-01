@@ -1,0 +1,10 @@
+stateDiagram-v2
+    Begin --> TracingDisabled
+    Begin --> Refused : fail closed
+    TracingDisabled --> LimitsApplied
+    TracingDisabled --> Refused : fail closed
+    LimitsApplied --> CredentialsDropped
+    LimitsApplied --> Refused : fail closed
+    CredentialsDropped --> LockedDown
+    CredentialsDropped --> Refused : fail closed
+    LockedDown --> EngineReady

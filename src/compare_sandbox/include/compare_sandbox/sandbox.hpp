@@ -34,12 +34,6 @@ namespace howdy::native {
 		int                    error_number = 0;
 	};
 
-	// Clears PR_SET_DUMPABLE and fails if a tracer is already attached to any thread. Run it before
-	// compare parses arguments or reads its config and model descriptors.
-	[[nodiscard]] auto CheckCompareTracing() -> CompareSandboxResult;
-
-	[[nodiscard]] auto ApplyCompareSandbox(int timeout_seconds) -> CompareSandboxResult;
-
 	struct CompareSandboxProofTestAccess;
 
 	class TracingDisabledProof final {
@@ -73,6 +67,10 @@ namespace howdy::native {
 		SandboxLimitsProof(SandboxLimitsProof &&other) noexcept
 		    : valid_(std::exchange(other.valid_, false)) {}
 
+		[[nodiscard]] auto Valid() const noexcept -> bool {
+			return valid_;
+		}
+
 		[[nodiscard]] auto Consume() && noexcept -> bool {
 			return std::exchange(valid_, false);
 		}
@@ -86,6 +84,7 @@ namespace howdy::native {
 		    -> std::expected<SandboxLimitsProof, CompareSandboxResult>;
 	};
 
+	// Clear dumpability and refuse a tracer attached to any task.
 	[[nodiscard]] auto DisableCompareTracing()
 	    -> std::expected<TracingDisabledProof, CompareSandboxResult>;
 

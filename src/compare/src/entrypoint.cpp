@@ -1,17 +1,20 @@
 #include "compare/entrypoint.hpp"
 
-#include "compare/args.hpp"
-#include "compare/capture_session.hpp"
-#include "compare/engine.hpp"
-#include "compare/entrypoint/dependencies.hpp"
-#include "compare/logic.hpp"
-#include "compare/processing.hpp"
+#include "args.hpp"
+#include "base/state_trace.hpp"
+#include "base/strong_types.hpp"
+#include "capture_session.hpp"
 #include "compare_privileges/hardening_proofs.hpp"
 #include "compare_privileges/privileges.hpp"
 #include "compare_sandbox/sandbox.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_schema/runtime_config.hpp"
+#include "engine.hpp"
+#include "entrypoint/dependencies.hpp"
+#include "entrypoint/hardening_states.hpp"
 #include "entrypoint/internal.hpp"
+#include "logic.hpp"
+#include "processing.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_exit.hpp"
 #include "runtime_paths/runtime_paths.hpp"
@@ -31,6 +34,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <expected>
 #include <functional>
 #include <iostream>
 #include <optional>
@@ -80,55 +84,37 @@ namespace {
 	}
 
 	auto DisableTracing(const howdy::native::CompareEntrypointDependencies *dependencies)
-	    -> howdy::native::CompareSandboxResult {
+	    -> std::expected<howdy::native::TracingDisabledProof, howdy::native::CompareSandboxResult> {
 		if (dependencies == nullptr) {
-			return howdy::native::CheckCompareTracing();
+			return howdy::native::DisableCompareTracing();
 		}
 		if (dependencies->disable_tracing != nullptr) {
 			return dependencies->disable_tracing(dependencies->context);
 		}
-		// Mirror apply_seccomp: a missing injected hook must not skip the check.
-		return {
+		return std::unexpected(howdy::native::CompareSandboxResult{
 		    .status       = howdy::native::CompareSandboxStatus::kInvalidDependencies,
-		    .resource     = howdy::native::CompareSandboxResource::kNone,
 		    .error_number = EINVAL,
-		};
+		});
 	}
 
-	auto DropCredentials(const CompareProductionContext &context)
-	    -> howdy::native::ComparePrivilegeResult {
-		if (context.dependencies != nullptr) {
-			if (context.dependencies->drop_privileges == nullptr) {
-				return {
-				    .status        = howdy::native::ComparePrivilegeStatus::kVerificationFailure,
-				    .error_message = "Injected compare privilege operation unavailable",
-				};
-			}
-			return context.dependencies->drop_privileges(context.dependencies->context);
-		}
-		return howdy::native::DropComparePrivileges();
-	}
-
-	auto DropPrivileges(void *raw_context) -> howdy::native::ComparePrivilegeResult {
+	auto DropPrivileges(void *raw_context, howdy::native::SandboxLimitsProof &&limits)
+	    -> std::expected<howdy::native::DroppedPrivilegesProof,
+		                 howdy::native::ComparePrivilegeError> {
 		auto const &context = *static_cast<CompareProductionContext *>(raw_context);
-		auto        result  = DropCredentials(context);
-		if (!howdy::native::ComparePrivilegeSucceeded(result)) {
-			return result;
+		if (context.dependencies == nullptr) {
+			return howdy::native::DropComparePrivileges(std::move(limits));
 		}
-		// The UID change made compare dumpable until DropComparePrivileges cleared it again, and
-		// a tracer that attached in between stays attached. Check again before seccomp.
-		const auto tracing_result = DisableTracing(context.dependencies);
-		if (tracing_result.status != howdy::native::CompareSandboxStatus::kOk) {
-			entrypoint_private::ReportSandboxFailure(tracing_result);
-			return {
-			    .status        = howdy::native::ComparePrivilegeStatus::kVerificationFailure,
-			    .error_message = "tracer check after credential change failed",
-			};
+		if (context.dependencies->drop_privileges != nullptr) {
+			return context.dependencies->drop_privileges(context.dependencies->context,
+			                                             std::move(limits));
 		}
-		return result;
+		return std::unexpected(howdy::native::ComparePrivilegeError{
+		    .result = {.error_message = "Injected compare privilege operation unavailable"},
+		    .tracing_failure = std::nullopt,
+		});
 	}
 
-	void ConstructEngine(void *raw_context) {
+	void ConstructEngine(void *raw_context, const howdy::native::LockedDownProof &lockdown) {
 		auto &context = *static_cast<CompareProductionContext *>(raw_context);
 		howdy::native::FaceInferenceOperations inference;
 		if (context.dependencies != nullptr) {
@@ -139,7 +125,7 @@ namespace {
 			return;
 		}
 		context.compare_engine.emplace(
-		    context.video_config.get(), inference,
+		    lockdown, context.video_config.get(), inference,
 		    howdy::native::PreparedFaceMatcher(std::move(context.stored_encodings.get().encodings),
 			                                   context.face_config.get().sface_metric,
 			                                   context.face_config.get().sface_threshold));
@@ -150,7 +136,8 @@ namespace {
 		context.capture_session.get().ResetTimeoutClock();
 	}
 
-	auto WarmModel(void *raw_context) -> bool {
+	auto WarmModel(void                                                  *raw_context,
+	               [[maybe_unused]] const howdy::native::LockedDownProof &lockdown) -> bool {
 		auto &context = *static_cast<CompareProductionContext *>(raw_context);
 		if (context.dependencies != nullptr) {
 			return context.dependencies->warm_model == nullptr
@@ -262,29 +249,19 @@ namespace {
 		return CompareExit::kAbort;
 	}
 
-	auto ApplySeccomp(void *raw_context) -> bool {
+	auto ApplySeccomp(void *raw_context, howdy::native::DroppedPrivilegesProof &&dropped)
+	    -> std::expected<howdy::native::LockedDownProof, howdy::native::CompareSeccompResult> {
 		auto const &context = *static_cast<CompareProductionContext *>(raw_context);
-		howdy::native::CompareSeccompResult seccomp_result;
 		if (context.dependencies == nullptr) {
-			seccomp_result = howdy::native::ApplyCompareSeccompFilter();
-		} else if (context.dependencies->apply_seccomp != nullptr) {
-			seccomp_result = context.dependencies->apply_seccomp(context.dependencies->context);
-		} else {
-			// A missing injected hook is a harness bug, not a kernel without seccomp; mirror
-			// DropPrivileges and fail closed instead of scanning with no filter.
-			seccomp_result.status = howdy::native::CompareSeccompStatus::kInvalidDependencies;
+			return howdy::native::InstallCompareSeccomp(std::move(dropped));
 		}
-		if (seccomp_result.status != howdy::native::CompareSeccompStatus::kOk) {
-			entrypoint_private::ReportSeccompFailure(seccomp_result);
-			// Only a kernel or build without seccomp filter support is tolerated; a filter
-			// that failed to build or install must not leave the scan running unsandboxed.
-			if (seccomp_result.status != howdy::native::CompareSeccompStatus::kUnsupported &&
-			    seccomp_result.status !=
-			        howdy::native::CompareSeccompStatus::kUnsupportedArchitecture) {
-				return false;
-			}
+		if (context.dependencies->apply_seccomp != nullptr) {
+			return context.dependencies->apply_seccomp(context.dependencies->context,
+			                                           std::move(dropped));
 		}
-		return true;
+		return std::unexpected(howdy::native::CompareSeccompResult{
+		    .status = howdy::native::CompareSeccompStatus::kInvalidDependencies,
+		});
 	}
 
 	auto RunFrameLoop(void *raw_context, std::function<void()> &before_first_encode)
@@ -329,7 +306,8 @@ namespace {
 	}
 
 	// Loads the runtime config from its descriptor and closes it.
-	auto LoadCompareConfig(entrypoint_private::RuntimeDescriptors &descriptors,
+	auto LoadCompareConfig([[maybe_unused]] const howdy::native::TracingDisabledProof &tracing,
+	                       entrypoint_private::RuntimeDescriptors                     &descriptors,
 	                       const uid_t owner_uid) -> howdy::native::RuntimeConfigLoadResult {
 		auto result = howdy::native::LoadRuntimeConfigFromFd(
 		    descriptors.config.Get(),
@@ -341,7 +319,9 @@ namespace {
 	}
 
 	// Loads the user's models from their descriptor and closes it.
-	auto LoadCompareModels(entrypoint_private::RuntimeDescriptors &descriptors,
+	auto LoadCompareModels([[maybe_unused]] const howdy::native::TracingDisabledProof &tracing,
+	                       [[maybe_unused]] const howdy::native::SandboxLimitsProof   &limits,
+	                       entrypoint_private::RuntimeDescriptors                     &descriptors,
 	                       const uid_t owner_uid) -> howdy::native::UserModelLoadResult {
 		auto result = howdy::native::LoadUserModelsFromFd(
 		    descriptors.model.Get(),
@@ -354,7 +334,8 @@ namespace {
 	}
 
 	// Returns an early exit code for --help or parse errors, or nullopt to continue the scan.
-	auto ParseEntrypointArgs(int argc, char **argv, bool protocol_mode) -> std::optional<int> {
+	auto ParseEntrypointArgs([[maybe_unused]] const howdy::native::TracingDisabledProof &tracing,
+	                         int argc, char **argv, bool protocol_mode) -> std::optional<int> {
 		const auto parse_result = howdy::native::ParseCompareArgs(
 		    argc, argv,
 		    protocol_mode ? howdy::native::CompareArgsMode::kProtocol
@@ -381,12 +362,19 @@ namespace {
 		try {
 			const auto start_time = std::chrono::steady_clock::now();
 			// First thing in the body: the model and config descriptors are already open.
-			const auto tracing_result = DisableTracing(dependencies);
-			if (tracing_result.status != howdy::native::CompareSandboxStatus::kOk) {
-				entrypoint_private::ReportSandboxFailure(tracing_result);
+			const auto trace =
+			    dependencies == nullptr ? howdy::native::StateTraceSink{} : dependencies->trace;
+			using entrypoint_private::TraceHardening;
+			using enum entrypoint_private::HardeningState;
+			const auto tracing = DisableTracing(dependencies);
+			if (!tracing) {
+				TraceHardening<kBegin, kRefused>(trace);
+				entrypoint_private::ReportSandboxFailure(tracing.error());
 				return static_cast<int>(CompareExit::kAbort);
 			}
-			if (const auto arg_exit = ParseEntrypointArgs(argc, argv, descriptors.protocol_mode);
+			TraceHardening<kBegin, kTracingDisabled>(trace);
+			if (const auto arg_exit =
+			        ParseEntrypointArgs(*tracing, argc, argv, descriptors.protocol_mode);
 			    arg_exit.has_value()) {
 				return *arg_exit;
 			}
@@ -394,7 +382,7 @@ namespace {
 				std::cerr << *error << "\n";
 				return static_cast<int>(CompareExit::kAbort);
 			}
-			auto config_result = LoadCompareConfig(descriptors, trusted_owner_uid);
+			auto config_result = LoadCompareConfig(*tracing, descriptors, trusted_owner_uid);
 			if (config_result.status != howdy::native::RuntimeConfigLoadStatus::kOk ||
 			    !config_result.config.has_value()) {
 				std::cerr << config_result.error_message << "\n";
@@ -402,13 +390,17 @@ namespace {
 			}
 			const auto &config = *config_result.config;
 
-			const auto sandbox_result = howdy::native::ApplyCompareSandbox(config.video.timeout);
-			if (sandbox_result.status != howdy::native::CompareSandboxStatus::kOk) {
-				entrypoint_private::ReportSandboxFailure(sandbox_result);
+			auto limits = howdy::native::ApplyCompareSandbox(
+			    *tracing, howdy::native::TimeoutSeconds{config.video.timeout});
+			if (!limits) {
+				TraceHardening<kTracingDisabled, kRefused>(trace);
+				entrypoint_private::ReportSandboxFailure(limits.error());
 				return static_cast<int>(CompareExit::kAbort);
 			}
 
-			auto loaded_models = LoadCompareModels(descriptors, trusted_owner_uid);
+			TraceHardening<kTracingDisabled, kLimitsApplied>(trace);
+			auto loaded_models =
+			    LoadCompareModels(*tracing, *limits, descriptors, trusted_owner_uid);
 			switch (loaded_models.status) {
 				case howdy::native::UserModelStatus::kOk:
 					break;
@@ -468,17 +460,19 @@ namespace {
 			    .dependencies     = dependencies,
 			};
 			const auto processing_result =
-			    howdy::native::compare_processing_internal::RunCompareProcessing({
-			        .context          = &processing_context,
-			        .initialize_model = InitializeModel,
-			        .open_capture     = OpenCapture,
-			        .drop_privileges  = DropPrivileges,
-			        .apply_seccomp    = ApplySeccomp,
-			        .construct_engine = ConstructEngine,
-			        .reset_timeout    = ResetTimeout,
-			        .warm_model       = WarmModel,
-			        .run_frame_loop   = RunFrameLoop,
-			    });
+			    howdy::native::compare_processing_internal::RunCompareProcessing(
+			        std::move(*limits), {
+			                                .context          = &processing_context,
+			                                .initialize_model = InitializeModel,
+			                                .trace            = trace,
+			                                .open_capture     = OpenCapture,
+			                                .drop_privileges  = DropPrivileges,
+			                                .apply_seccomp    = ApplySeccomp,
+			                                .construct_engine = ConstructEngine,
+			                                .reset_timeout    = ResetTimeout,
+			                                .warm_model       = WarmModel,
+			                                .run_frame_loop   = RunFrameLoop,
+			                            });
 			if (const auto *capture_open =
 			        std::get_if<howdy::native::CompareCaptureOpenResult>(&processing_result)) {
 				switch (capture_open->status) {
@@ -490,12 +484,13 @@ namespace {
 						return static_cast<int>(CompareExit::kAbort);
 				}
 			}
-			if (const auto *privilege_result =
-			        std::get_if<howdy::native::ComparePrivilegeResult>(&processing_result)) {
-				if (!howdy::native::ComparePrivilegeSucceeded(*privilege_result)) {
-					std::cerr << "Failed to drop compare privileges: "
-					          << privilege_result->error_message << "\n";
+			if (const auto *privilege_error =
+			        std::get_if<howdy::native::ComparePrivilegeError>(&processing_result)) {
+				if (privilege_error->tracing_failure) {
+					entrypoint_private::ReportSandboxFailure(*privilege_error->tracing_failure);
 				}
+				std::cerr << "Failed to drop compare privileges: "
+				          << privilege_error->result.error_message << "\n";
 				return static_cast<int>(CompareExit::kAbort);
 			}
 			return static_cast<int>(std::get<CompareExit>(processing_result));
@@ -541,7 +536,8 @@ auto howdy::native::RunCompareEntrypoint(int argc, char **argv, const uid_t trus
 	return RunCompareEntrypointImpl(argc, argv, trusted_owner_uid, nullptr);
 }
 
-auto howdy::native::RunCompareEntrypoint(int argc, char **argv, const uid_t trusted_owner_uid,
-                                         const CompareEntrypointDependencies &dependencies) -> int {
+auto howdy::native::RunCompareEntrypointWithDependencies(
+    int argc, char **argv, const uid_t trusted_owner_uid,
+    const CompareEntrypointDependencies &dependencies) -> int {
 	return RunCompareEntrypointImpl(argc, argv, trusted_owner_uid, &dependencies);
 }

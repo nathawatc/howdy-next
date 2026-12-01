@@ -1,34 +1,40 @@
-#include "compare/processing.hpp"
+#include "processing.hpp"
 
 #include "base/best_effort.hpp"
-#include "compare/capture_session.hpp"
-#include "compare_privileges/privileges.hpp"
+#include "capture_session.hpp"
+#include "compare_privileges/hardening_proofs.hpp"
+#include "compare_sandbox/sandbox.hpp"
+#include "entrypoint/hardening_states.hpp"
+#include "entrypoint/internal.hpp"
 #include "protocol/compare_exit.hpp"
 
 #include <exception>
 #include <functional>
 #include <thread>
+#include <utility>
 
 namespace howdy::native::compare_processing_internal {
 
-	auto RunCompareProcessing(const CompareProcessingDependencies &dependencies)
+	auto RunCompareProcessing(SandboxLimitsProof                 &&limits,
+	                          const CompareProcessingDependencies &dependencies)
 	    -> CompareProcessingResult {
-		if (dependencies.initialize_model == nullptr || dependencies.open_capture == nullptr ||
-		    dependencies.drop_privileges == nullptr || dependencies.apply_seccomp == nullptr ||
-		    dependencies.construct_engine == nullptr || dependencies.reset_timeout == nullptr ||
-		    dependencies.warm_model == nullptr || dependencies.run_frame_loop == nullptr) {
+		if (!limits.Valid() || dependencies.initialize_model == nullptr ||
+		    dependencies.open_capture == nullptr || dependencies.drop_privileges == nullptr ||
+		    dependencies.apply_seccomp == nullptr || dependencies.construct_engine == nullptr ||
+		    dependencies.reset_timeout == nullptr || dependencies.warm_model == nullptr ||
+		    dependencies.run_frame_loop == nullptr) {
 			return CompareExit::kAbort;
 		}
 
 		bool               model_ready = false;
 		std::exception_ptr model_error;
-		std::jthread       model_worker([&] -> void {
-			try {
-				model_ready = dependencies.initialize_model(dependencies.context);
-			} catch (...) {
-				model_error = std::current_exception();
-			}
-		});
+		// The camera and ONNX files require opens before seccomp; keep their startup on
+		// this thread so no application worker starts before lockdown (INV-CMP-ORDER-001).
+		try {
+			model_ready = dependencies.initialize_model(dependencies.context);
+		} catch (...) {
+			model_error = std::current_exception();
+		}
 
 		CompareCaptureOpenResult capture_open;
 		std::exception_ptr       capture_error;
@@ -37,8 +43,6 @@ namespace howdy::native::compare_processing_internal {
 		} catch (...) {
 			capture_error = std::current_exception();
 		}
-		// No model worker may survive privilege dropping, including on startup failure.
-		model_worker.join();
 		if (model_error) {
 			std::rethrow_exception(model_error);
 		}
@@ -52,15 +56,25 @@ namespace howdy::native::compare_processing_internal {
 			return capture_open;
 		}
 
-		auto privilege_result = dependencies.drop_privileges(dependencies.context);
-		if (!ComparePrivilegeSucceeded(privilege_result)) {
-			return privilege_result;
+		using compare_entrypoint_private::TraceHardening;
+		using enum compare_entrypoint_private::HardeningState;
+		auto dropped = dependencies.drop_privileges(dependencies.context, std::move(limits));
+		if (!dropped) {
+			TraceHardening<kLimitsApplied, kRefused>(dependencies.trace);
+			return std::move(dropped.error());
 		}
-		if (!dependencies.apply_seccomp(dependencies.context)) {
+		TraceHardening<kLimitsApplied, kCredentialsDropped>(dependencies.trace);
+		const auto lockdown = dependencies.apply_seccomp(dependencies.context, std::move(*dropped));
+		if (!lockdown) {
+			TraceHardening<kCredentialsDropped, kRefused>(dependencies.trace);
+			compare_entrypoint_private::ReportSeccompFailure(lockdown.error());
 			return CompareExit::kAbort;
 		}
+		TraceHardening<kCredentialsDropped, kLockedDown>(dependencies.trace);
+		compare_entrypoint_private::ReportSeccompFailure(lockdown->Result());
 
-		dependencies.construct_engine(dependencies.context);
+		dependencies.construct_engine(dependencies.context, *lockdown);
+		TraceHardening<kLockedDown, kEngineReady>(dependencies.trace);
 		dependencies.reset_timeout(dependencies.context);
 
 		// Warm-up is optional: real inference decides the outcome, so neither a warm-up that throws
@@ -69,7 +83,7 @@ namespace howdy::native::compare_processing_internal {
 		TryBestEffort<std::exception>([&] -> void {
 			warm_worker = std::jthread([&] -> void {
 				TryBestEffortNoexcept([&] -> void {
-					(void)dependencies.warm_model(dependencies.context);
+					(void)dependencies.warm_model(dependencies.context, *lockdown);
 				});
 			});
 		});

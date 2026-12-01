@@ -371,26 +371,12 @@ namespace howdy::native::compare_sandbox_internal {
 
 namespace howdy::native {
 
-	auto CheckCompareTracing() -> CompareSandboxResult {
-		return compare_sandbox_internal::DisableCompareTracing({
+	auto DisableCompareTracing() -> std::expected<TracingDisabledProof, CompareSandboxResult> {
+		const auto result = compare_sandbox_internal::DisableCompareTracing({
 		    .context         = nullptr,
 		    .prctl           = howdy::native::SystemPrctl,
 		    .find_tracer_pid = SystemFindTracerPid,
 		});
-	}
-
-	auto ApplyCompareSandbox(int timeout_seconds) -> CompareSandboxResult {
-		return compare_sandbox_internal::ApplyCompareSandbox(
-		    timeout_seconds, {
-		                         .context   = nullptr,
-		                         .getrlimit = SystemGetrlimit,
-		                         .setrlimit = SystemSetrlimit,
-		                         .prctl     = howdy::native::SystemPrctl,
-		                     });
-	}
-
-	auto DisableCompareTracing() -> std::expected<TracingDisabledProof, CompareSandboxResult> {
-		const auto result = CheckCompareTracing();
 		if (result.status != CompareSandboxStatus::kOk) {
 			return std::unexpected(result);
 		}
@@ -405,7 +391,13 @@ namespace howdy::native {
 			    .error_number = EINVAL,
 			});
 		}
-		const auto result = ApplyCompareSandbox(timeout.Get());
+		const auto result = compare_sandbox_internal::ApplyCompareSandbox(
+		    timeout.Get(), {
+		                       .context   = nullptr,
+		                       .getrlimit = SystemGetrlimit,
+		                       .setrlimit = SystemSetrlimit,
+		                       .prctl     = howdy::native::SystemPrctl,
+		                   });
 		if (result.status != CompareSandboxStatus::kOk) {
 			return std::unexpected(result);
 		}

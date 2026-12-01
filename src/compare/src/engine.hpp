@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compare_privileges/hardening_proofs.hpp"
 #include "config_schema/runtime_config.hpp"
 #include "vision/face_inference.hpp"
 #include "vision/face_matching.hpp"
@@ -47,8 +48,9 @@ namespace howdy::native {
 
 	class CompareEngine {
 	public:
-		CompareEngine(VideoConfig config, FaceInferenceOperations inference,
-		              PreparedFaceMatcher matcher, FaceMatchingOperations matching = {});
+		CompareEngine(const LockedDownProof &lockdown, VideoConfig config,
+		              FaceInferenceOperations inference, PreparedFaceMatcher matcher,
+		              FaceMatchingOperations matching = {});
 
 		// frame_number is one-based and preserves current rotation cadence.
 		[[nodiscard]] auto ProcessGrayFrame(cv::Mat gray_frame, int frame_number)

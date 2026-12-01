@@ -17,3 +17,7 @@ endfunction()
 
 check_trace(config_write src/config/tests/golden/config_write_states.mmd)
 check_trace(storage_transaction src/storage/tests/golden/transaction_states.mmd)
+
+if(CHECK_COMPARE_TRACE)
+  check_trace(compare_hardening src/compare/tests/golden/compare_hardening.mmd)
+endif()

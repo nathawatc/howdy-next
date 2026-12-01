@@ -1,14 +1,15 @@
-#include "compare/capture_session.hpp"
-#include "compare/entrypoint.hpp"
-#include "compare/entrypoint/dependencies.hpp"
+#include "capture_session.hpp"
 #include "compare_privileges/hardening_proofs.hpp"
 #include "compare_privileges/privileges.hpp"
 #include "compare_sandbox/sandbox.hpp"
 #include "compare_test/compare_descriptor_test_support.hpp"
+#include "compare_test/compare_entrypoint_hooks.hpp"
+#include "entrypoint/hardening_states.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_exit.hpp"
 #include "protocol/compare_verdict.hpp"
+#include "state_trace_test.hpp"
 #include "test_support.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_encoding.hpp"
@@ -22,6 +23,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -35,6 +37,7 @@
 #include <opencv2/core/types.hpp>
 #include <opencv2/imgproc.hpp>
 
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -186,7 +189,8 @@ namespace {
 		};
 	}
 
-	auto DependenciesFor(FixtureContext &context) -> howdy::native::CompareEntrypointDependencies {
+	auto DependenciesFor(FixtureContext &context)
+	    -> howdy::test::compare::CompareEntrypointTestHooks {
 		return {
 		    .capture =
 		        {
@@ -259,8 +263,9 @@ namespace {
 		explicit DescriptorRun(fs::path root)
 		    : root_(std::move(root)) {}
 
-		auto operator()(uid_t                                               owner,
-		                const howdy::native::CompareEntrypointDependencies &dependencies) -> int {
+		auto operator()(uid_t                                                   owner,
+		                const howdy::test::compare::CompareEntrypointTestHooks &dependencies)
+		    -> int {
 			namespace descriptors = howdy::native::compare_descriptors;
 			namespace verdict     = howdy::native::compare_verdict;
 			using howdy::test::compare::OpenAboveProtocol;
@@ -273,8 +278,8 @@ namespace {
 			const ScopedDescriptorAt   model_at(descriptors::kModelFd, model.Get());
 			std::array<std::string, 2> arguments{"howdy-compare", "fixture-user"};
 			std::array<char *, 2>      argv{arguments.at(0).data(), arguments.at(1).data()};
-			return howdy::native::RunCompareEntrypoint(static_cast<int>(argv.size()), argv.data(),
-			                                           owner, dependencies);
+			return howdy::test::compare::RunCompareEntrypointWithHooks(
+			    static_cast<int>(argv.size()), argv.data(), owner, dependencies);
 		}
 
 	private:
@@ -298,15 +303,31 @@ auto main() -> int {
 	if (!Expect(PrepareFixture(root), "prepare secure compare success fixture")) {
 		return 1;
 	}
-	bool          ok = true;
-	DescriptorRun run(root);
+	bool                       ok = true;
+	DescriptorRun              run(root);
+	howdy::test::StateEvidence evidence;
+	namespace detail     = howdy::native::compare_entrypoint_private;
+	const auto check_run = [&](std::string_view terminal, std::string_view label) -> bool {
+		return evidence.CheckRun(detail::kCompareHardening, detail::HardeningStateName,
+		                         {
+		                             .table    = "compare_hardening",
+		                             .entry    = "Begin",
+		                             .terminal = terminal,
+		                             .label    = label,
+		                         });
+	};
+	const auto run_traced = [&](uid_t                                            owner,
+	                            howdy::test::compare::CompareEntrypointTestHooks hooks) -> int {
+		hooks.trace = evidence.Sink();
+		return run(owner, hooks);
+	};
 
 	FixtureContext           success;
 	const std::ostringstream report;
 	int                      result = -1;
 	{
 		const howdy::test::StreamRedirect redirect(std::cout, report.rdbuf());
-		result = run(geteuid(), DependenciesFor(success));
+		result = run_traced(geteuid(), DependenciesFor(success));
 	}
 	ok &= Expect(result == static_cast<int>(howdy::native::CompareExit::kSuccess),
 	             "production compare entrypoint returns kSuccess after matching fixture face");
@@ -316,6 +337,7 @@ auto main() -> int {
 	        success.seccomp_calls == 1 && success.tracing_calls == 2 &&
 	        success.warm_calls.load() == 1 && success.encoded_after_warm,
 	    "entrypoint runs capture, preprocessing, inference, sandbox, and privilege stages");
+	ok &= check_run("EngineReady", "successful compare traces hardening in order");
 	ok &= Expect(report.str().contains("Winning model: 7 (\"fixture\")"),
 	             "success report identifies the model read from its descriptor");
 
@@ -337,7 +359,7 @@ auto main() -> int {
 	const std::ostringstream traced_after_drop_error;
 	{
 		const howdy::test::StreamRedirect redirect(std::cerr, traced_after_drop_error.rdbuf());
-		result = run(geteuid(), DependenciesFor(traced_after_drop));
+		result = run_traced(geteuid(), DependenciesFor(traced_after_drop));
 	}
 	ok &= Expect(
 	    result == static_cast<int>(howdy::native::CompareExit::kAbort) &&
@@ -347,6 +369,7 @@ auto main() -> int {
 	            "Compare is being traced; refusing to authenticate") &&
 	        traced_after_drop_error.str().contains("tracer check after credential change failed"),
 	    "tracer attached during the privilege drop aborts before seccomp or any frame");
+	ok &= check_run("Refused", "post-drop tracer prevents a credential proof");
 
 	FixtureContext unsupported;
 	auto           unsupported_dependencies = DependenciesFor(unsupported);
@@ -387,12 +410,13 @@ auto main() -> int {
 	const std::ostringstream failed_error;
 	{
 		const howdy::test::StreamRedirect redirect(std::cerr, failed_error.rdbuf());
-		result = run(geteuid(), failed_dependencies);
+		result = run_traced(geteuid(), failed_dependencies);
 	}
 	ok &= Expect(result == static_cast<int>(howdy::native::CompareExit::kAbort) &&
 	                 failed.seccomp_calls == 1 && failed.warm_calls.load() == 0 &&
 	                 failed.read_calls == 0,
 	             "seccomp installation failure aborts before warm-up or reading any frame");
+	ok &= check_run("Refused", "filter failure prevents a lockdown proof");
 
 	FixtureContext invalid;
 	auto           invalid_dependencies = DependenciesFor(invalid);
@@ -424,9 +448,9 @@ auto main() -> int {
 		                  context.read_calls == 0 && case_error.str().contains(diagnostic),
 		              label);
 	};
-	const auto keep = [](howdy::native::CompareEntrypointDependencies &) -> void {};
+	const auto keep = [](howdy::test::compare::CompareEntrypointTestHooks &) -> void {};
 	const auto fail_drop =
-	    [](howdy::native::CompareEntrypointDependencies &case_dependencies) -> void {
+	    [](howdy::test::compare::CompareEntrypointTestHooks &case_dependencies) -> void {
 		case_dependencies.drop_privileges = [](void *) -> howdy::native::ComparePrivilegeResult {
 			return {
 			    .status        = howdy::native::ComparePrivilegeStatus::kVerificationFailure,
@@ -435,19 +459,58 @@ auto main() -> int {
 		};
 	};
 	const auto missing_seccomp =
-	    [](howdy::native::CompareEntrypointDependencies &case_dependencies) -> void {
+	    [](howdy::test::compare::CompareEntrypointTestHooks &case_dependencies) -> void {
 		case_dependencies.apply_seccomp = nullptr;
 	};
 	const auto traced =
-	    [](howdy::native::CompareEntrypointDependencies &case_dependencies) -> void {
+	    [](howdy::test::compare::CompareEntrypointTestHooks &case_dependencies) -> void {
 		case_dependencies.disable_tracing = [](void *) -> howdy::native::CompareSandboxResult {
 			return {.status = howdy::native::CompareSandboxStatus::kTracerAttached};
 		};
 	};
 	const auto missing_tracing =
-	    [](howdy::native::CompareEntrypointDependencies &case_dependencies) -> void {
+	    [](howdy::test::compare::CompareEntrypointTestHooks &case_dependencies) -> void {
 		case_dependencies.disable_tracing = nullptr;
 	};
+	{
+		FixtureContext context;
+		auto           hooks = DependenciesFor(context);
+		traced(hooks);
+		const std::ostringstream          error;
+		const howdy::test::StreamRedirect redirect(std::cerr, error.rdbuf());
+		ok &= Expect(run_traced(geteuid(), hooks) ==
+		                     static_cast<int>(howdy::native::CompareExit::kAbort) &&
+		                 context.open_calls == 0 && context.drop_calls == 0 &&
+		                 error.str().contains("Compare is being traced"),
+		             "initial tracer refusal prevents capture and credential drop");
+		ok &= check_run("Refused", "initial tracer refusal is traced");
+	}
+	{
+		// Lower only the soft limit so the original ceiling can be restored after the run.
+		rlimit inherited{};
+		if (!Expect(getrlimit(RLIMIT_NOFILE, &inherited) == 0, "inspect test FD limits")) {
+			return 1;
+		}
+		auto lowered     = inherited;
+		lowered.rlim_cur = 15;
+		if (!Expect(setrlimit(RLIMIT_NOFILE, &lowered) == 0,
+		            "lower FD limit below sandbox minimum")) {
+			return 1;
+		}
+		FixtureContext                    context;
+		const std::ostringstream          error;
+		const howdy::test::StreamRedirect redirect(std::cerr, error.rdbuf());
+		const auto                        status = run_traced(geteuid(), DependenciesFor(context));
+		ok &= Expect(setrlimit(RLIMIT_NOFILE, &inherited) == 0, "restore test FD limits");
+		ok &= Expect(status == static_cast<int>(howdy::native::CompareExit::kAbort) &&
+		                 context.open_calls == 0 && context.drop_calls == 0 &&
+		                 error.str().contains("file-descriptor limit is below"),
+		             "low inherited FD limit aborts before capture or credential drop");
+		ok &= check_run("Refused", "sandbox limits refusal is traced");
+	}
+	ok &= evidence.Finish(detail::kCompareHardening, detail::HardeningStateName,
+	                      fs::path(HOWDY_COMPARE_STATE_TRACE_PATH));
+
 	const auto config_file = root / "config.ini";
 	const auto model_file  = root / "models" / "fixture-user.dat";
 
