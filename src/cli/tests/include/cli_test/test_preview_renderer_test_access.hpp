@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "storage/user_model_types.hpp"
 #include "test/preview_renderer.hpp"
 

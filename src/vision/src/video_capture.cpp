@@ -2,7 +2,7 @@
 
 #include "base/capture_device_path_syntax.hpp"
 #include "base/frame_limits.hpp"
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "support/capture_device_path.hpp"
 #include "vision/frame_validation.hpp"
 

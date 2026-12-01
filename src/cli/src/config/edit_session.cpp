@@ -1,11 +1,11 @@
 #include "cli/config/edit_session.hpp"
 
 #include "base/error_message.hpp"
-#include "config/config_limits.hpp"
 #include "config/config_utils.hpp"
-#include "config/runtime_paths.hpp"
 #include "config_file/secure_config_open.hpp"
+#include "config_schema/config_limits.hpp"
 #include "internal.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 #include "support/fd_io.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"

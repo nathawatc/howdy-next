@@ -37,12 +37,14 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | config          | 2    | `src/config`          |
 | config_defaults | 1    | `src/config_defaults` |
 | config_file     | 2    | `src/config_file`     |
+| config_schema   | 1    | `src/config_schema`   |
 | docs            | 1    | `src/docs`            |
 | install_paths   | 2    | `src/install_paths`   |
 | model_assets    | 2    | `src/model_assets`    |
 | pam             | 2    | `src/pam`             |
 | pam_catalog     | 1    | `src/pam_catalog`     |
 | protocol        | 2    | `src/protocol`        |
+| runtime_paths   | 2    | `src/runtime_paths`   |
 | storage         | 2    | `src/storage`         |
 | support         | 2    | `src/support`         |
 | tools           | 1    | `tools`               |
@@ -88,6 +90,9 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | INV-CMP-SECCOMP-001 | The compare seccomp filter changes only through its reviewed golden listing | compare | 2 | `native-compare-seccomp-allowlist`, `native-compare-sandbox-unsupported-arch` | enforced |
 | INV-AUTH-001 | The setuid helper validates the username and descriptor 3 before opening any file, and fails closed | auth_helper | 2 | `native-auth-helper`, `native-auth-helper-open-guard` | enforced |
 | INV-PROTO-001 | Cross-process wire formats go through the shared codec and reject any deviation | protocol | 2 | `native-runtime-descriptor-message`, `native-runtime-descriptor-message-fuzz-replay` | enforced |
+| INV-PROTO-002 | The helper validates and pins an AF_UNIX SOCK_SEQPACKET socket before opening any runtime file | protocol | 2 | `native-helper-channel`, `native-auth-helper-open-guard` | enforced |
+| INV-PATHS-002 | Runtime path overrides are read only with matching real and effective IDs and an environment accepted by secure_getenv | runtime_paths | 2 | `native-runtime-paths`, `native-pam-explicit-config-guard` | enforced |
+| INV-SCHEMA-001 | Option metadata, packaged defaults, and runtime config values share one pure module whose only dependency is base | config_schema | 1 | `configure:howdy_finalize_modules`, `native-config-schema`, `native-config-template` | enforced |
 | INV-MODEL-001 | Model readiness and integrity are checked before inference or authentication | model_assets | 2 | `native-model-file`, `native-model-provenance` | enforced |
 | INV-SUP-001 | Path security parses and normalizes once at the `file_security` boundary; every entry point rejects the shared malformed-path matrix | support | 2 | `native-file-security` | enforced |
 | INV-CAP-001 | A capture device setting is parsed once for spelling (`CaptureDevicePathSyntax`: none, `/dev/video*`, one `/dev/v4l/by-{path,id}` entry, no NUL, no normalization) and verified once against the filesystem (`VerifyCaptureDevice`); config_schema and docs see only the syntax | base | 1 | `native-capture-device-path-syntax`, `native-capture-device-path`, `native-config-reader` | enforced |
@@ -130,3 +135,4 @@ reviewed through their artifacts (goldens, state, fault matrices).
 | `ScopedEffectiveIdentity` | support | `AssumeEffectiveIdentity` | Probes with temporary effective credentials |
 | `PermanentlyDroppedPrivileges` | support | `DropPrivilegesPermanently` | `RunChildAsUser` |
 | `VerifiedCaptureDevice` | support | `VerifyCaptureDevice` | Capture paths checked before opening a camera |
+| `HelperChannel` | protocol | `ValidateHelperChannel` | Auth-helper descriptor sends |

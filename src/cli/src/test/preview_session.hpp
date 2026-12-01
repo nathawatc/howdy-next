@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "test/internal.hpp"
 #include "vision/preview_engine.hpp"
 

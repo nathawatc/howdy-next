@@ -2,11 +2,11 @@
 
 #include "base/error_message.hpp"
 #include "base/face_metric.hpp"
-#include "config/config_schema.hpp"
 #include "config/config_utils.hpp"
-#include "config/runtime_config.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_reader/internal.hpp"
+#include "config_schema/config_schema.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "config_validation/internal.hpp"
 #include "runtime_config_loader/internal.hpp"
 #include "support/file_security.hpp"

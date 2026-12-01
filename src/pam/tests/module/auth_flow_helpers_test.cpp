@@ -1,4 +1,4 @@
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "module/auth_flow.hpp"
 #include "pam_test/module/auth_flow_test_groups.hpp"
 #include "pam_test/module/auth_flow_test_support.hpp"

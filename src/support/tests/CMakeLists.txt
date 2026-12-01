@@ -102,36 +102,6 @@ howdy_add_native_test(
  cpu_topology_test.cpp
 )
 
-howdy_add_native_test(
- howdy_runtime_descriptor_message_test
- native-runtime-descriptor-message
- ${PROJECT_SOURCE_DIR}/src/protocol/tests/runtime_descriptor_message_test.cpp
-)
-target_link_libraries(
- howdy_runtime_descriptor_message_test
- PRIVATE howdy_runtime_descriptor_message
-)
-
-# The fuzz entry, run over fixed inputs so every build exercises it.
-howdy_add_native_test(
- howdy_runtime_descriptor_message_fuzz_replay
- native-runtime-descriptor-message-fuzz-replay
- ${PROJECT_SOURCE_DIR}/src/protocol/tests/runtime_descriptor_message_fuzz.cpp
- ${PROJECT_SOURCE_DIR}/src/protocol/tests/runtime_descriptor_message_fuzz_replay.cpp
-)
-target_link_libraries(
- howdy_runtime_descriptor_message_fuzz_replay
- PRIVATE howdy_runtime_descriptor_message
-)
-
-if(HOWDY_BUILD_FUZZERS)
-  howdy_add_native_fuzzer(
-  howdy_runtime_descriptor_message_fuzzer
-  ${PROJECT_SOURCE_DIR}/src/protocol/tests/runtime_descriptor_message_fuzz.cpp
-  ${PROJECT_SOURCE_DIR}/src/protocol/src/runtime_descriptor_message.cpp
- )
-endif()
-
 add_executable(howdy_syscall_fault_matrix_test syscall_fault_matrix_test.cpp)
 howdy_configure_native_test_target(howdy_syscall_fault_matrix_test)
 target_link_libraries(howdy_syscall_fault_matrix_test PRIVATE howdy_support_testing)

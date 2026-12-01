@@ -48,6 +48,8 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
   and `howdy_compare_sandbox_unsupported_arch_test`. `HOWDY_LEGACY_INCLUDE_DIRS` (root
   `CMakeLists.txt`) still puts every module's `include/` and `src/` on each target's path; include
   another module's private `src/` headers only where the code already did.
+- `config_schema` owns the typed config values and defaults. `runtime_paths` owns environment
+  overrides and installed-path fallback (INV-PATHS-002).
 - `docs/CMakeLists.txt` (`howdy_docs`) generates `howdy.1`, `howdy.ini.5`, and `pam_howdy.8`
   from `howdy_command_catalog`, `howdy_pam_catalog`, `howdy_config_schema`, and `docs/man/*.in`
   templates; update catalogs, schema, or templates rather than generated output.

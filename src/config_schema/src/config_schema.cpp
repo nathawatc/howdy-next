@@ -1,4 +1,4 @@
-#include "config/config_schema.hpp"
+#include "config_schema/config_schema.hpp"
 
 #include "base/ascii.hpp"
 #include "base/capture_device_path_syntax.hpp"

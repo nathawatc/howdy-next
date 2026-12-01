@@ -1,7 +1,7 @@
 #pragma once
 
 #include "compare/engine.hpp"
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "test_support.hpp"
 #include "vision/face_matching.hpp"
 

@@ -39,7 +39,7 @@ if(HOWDY_HAVE_PIDFD_SPAWN)
 endif()
 target_link_libraries(
  pam_runtime
- PUBLIC PAM::PAM howdy_runtime_descriptor_message
+ PUBLIC PAM::PAM howdy_protocol
  PRIVATE howdy_runtime_config_loader howdy_runtime_descriptors pam_explicit_config_path
          howdy_install_paths
 )

@@ -1,7 +1,7 @@
 #include "config_defaults/runtime_config_defaults.hpp"
 
 #include "config/runtime_config_loader.hpp"
-#include "config/runtime_paths.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 #include "support/file_security.hpp"
 
 namespace howdy::native {

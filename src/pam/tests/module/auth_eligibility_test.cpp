@@ -1,4 +1,4 @@
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "module/auth_eligibility.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/lid_probe.hpp"

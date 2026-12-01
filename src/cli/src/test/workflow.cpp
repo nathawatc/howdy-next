@@ -1,7 +1,7 @@
 #include "base/capture_device_path_syntax.hpp"
 #include "command_catalog/command_invocation.hpp"
-#include "config/runtime_config.hpp"
 #include "config/runtime_config_loader.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "storage/user_model_status.hpp"
 #include "support/invoking_user_env.hpp"
 #include "test/internal.hpp"

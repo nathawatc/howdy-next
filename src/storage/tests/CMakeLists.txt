@@ -1,22 +1,4 @@
 howdy_add_native_test(
- howdy_model_file_test
- native-model-file
- ${PROJECT_SOURCE_DIR}/src/model_assets/tests/model_file_test.cpp
-)
-target_link_libraries(howdy_model_file_test PRIVATE
- howdy_model_file howdy_opencv)
-
-howdy_add_native_test(
- howdy_model_provenance_test
- native-model-provenance
- ${PROJECT_SOURCE_DIR}/src/model_assets/tests/opencv_model_provenance_test.cpp
-)
-target_compile_definitions(
- howdy_model_provenance_test
- PRIVATE "HOWDY_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
-)
-
-howdy_add_native_test(
  howdy_user_models_test
  native-user-models
  user_models_test.cpp

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "command_catalog/command_catalog.hpp"
-#include "config/config_schema.hpp"
+#include "config_schema/config_schema.hpp"
 #include "pam_catalog/pam_option_catalog.hpp"
 
 #include <span>

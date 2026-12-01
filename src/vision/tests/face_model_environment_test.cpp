@@ -1,4 +1,4 @@
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "model_assets/model_file.hpp"
 #include "test_support.hpp"
 #include "vision/face_model.hpp"

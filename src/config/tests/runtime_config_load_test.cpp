@@ -1,9 +1,9 @@
-#include "config/config_limits.hpp"
 #include "config/runtime_config_loader.hpp"
-#include "config/runtime_paths.hpp"
 #include "config_defaults/runtime_config_defaults.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_file_testing/open_hooks.hpp"
+#include "config_schema/config_limits.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 #include "support/file_security.hpp"
 #include "test_support.hpp"
 

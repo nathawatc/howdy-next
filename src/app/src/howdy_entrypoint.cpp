@@ -1,5 +1,5 @@
 #include "app/howdy.hpp"
-#include "config/runtime_paths.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 
 #include <exception>
 #include <iostream>

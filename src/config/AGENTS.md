@@ -6,7 +6,7 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 
 - `config_schema` is the single source of truth for option metadata and packaged defaults; generate
   packaged `config.ini` through `howdy_config_generator` rather than hand-editing defaults.
-- Link consumers that only need typed values to `howdy_runtime_config`, not
+- Link consumers that only need typed values to `howdy_config_schema`, not
   `howdy_runtime_config_loader`. Keep filesystem access, UID checks, INI parsing, and validation
   behind the loader and private `src/config/<component>/internal.hpp` headers; keep `INIReader` out
   of public headers.
@@ -20,9 +20,6 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 
 ## Invariants
 
-- `runtime_paths.cpp` honors `HOWDY_CONFIG`, `HOWDY_MODELS_DIR`, `HOWDY_USER_MODELS_DIR`, and
-  `HOWDY_LOG_PATH` only while `geteuid() == getuid()` and `getegid() == getgid()` and via
-  `secure_getenv()` (ignored when setuid, setgid, or `AT_SECURE`).
 - Validate the config `.lock` with `fstat` before `flock`: a regular file owned by the trusted
   owner with `st_nlink == 1` and no group/other permission bits. Fail closed with a reason instead
   of repairing it. After `flock`, fail closed unless the path still names the locked file.

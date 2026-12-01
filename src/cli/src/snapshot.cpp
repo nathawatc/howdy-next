@@ -2,10 +2,10 @@
 
 #include "cli/snapshot/internal.hpp"
 #include "command_catalog/command_invocation.hpp"
-#include "config/runtime_config.hpp"
 #include "config/runtime_config_loader.hpp"
-#include "config/runtime_paths.hpp"
 #include "config_defaults/runtime_config_defaults.hpp"
+#include "config_schema/runtime_config.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 #include "support/atomic_files.hpp"
 #include "support/capture_exposure.hpp"
 #include "vision/video_capture.hpp"

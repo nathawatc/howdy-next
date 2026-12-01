@@ -1,6 +1,6 @@
-#include "config/config_schema.hpp"
-#include "config/config_template.hpp"
 #include "config_reader/internal.hpp"
+#include "config_schema/config_schema.hpp"
+#include "config_schema/config_template.hpp"
 #include "config_validation/internal.hpp"
 #include "test_support.hpp"
 

@@ -1,7 +1,7 @@
 #include "app_test/howdy_dispatch_test_support.hpp"
 #include "command_catalog/command_catalog.hpp"
 #include "command_catalog/command_mains.hpp"
-#include "config/config_schema.hpp"
+#include "config_schema/config_schema.hpp"
 #include "howdy/version.hpp"
 #include "howdy/version_format.hpp"
 #include "test_support.hpp"

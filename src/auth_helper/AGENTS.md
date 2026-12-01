@@ -14,9 +14,10 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../config/AGENTS.md`](../conf
 ## Security Invariants
 
 - Trust only the real UID: `argv` user must match the `getuid()` passwd entry. Validate the username
-  and descriptor 3 (`AF_UNIX` `SOCK_SEQPACKET`) before opening any file.
-- Rely on `config/runtime_paths.cpp` ignoring env overrides while setuid so only installed paths
-  open.
+  and descriptor 3 through `protocol::ValidateHelperChannel` before opening any file
+  (INV-PROTO-002).
+- Rely on `runtime_paths` to ignore environment overrides while setuid so only installed paths
+  open (INV-PATHS-002).
 - Open config with `O_NOFOLLOW` then check ancestors (`CheckSecureConfigFd`), up to four more
   times while writes keep replacing it (`ConfigFdWasReplaced`); open the user model
   through `UserModelStore::OpenRuntimeDescriptor`. Keep both descriptors read-only and `O_CLOEXEC`.

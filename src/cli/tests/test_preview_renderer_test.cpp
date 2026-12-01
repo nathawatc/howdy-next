@@ -1,6 +1,6 @@
 #include "cli_test/test_preview_renderer_test_access.hpp"
 #include "cli_test/test_preview_test_groups.hpp"
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "storage/user_model_types.hpp"
 #include "test/preview_renderer.hpp"
 #include "test_support.hpp"

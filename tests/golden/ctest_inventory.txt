@@ -53,6 +53,7 @@ native-fd-io
 native-file-security
 native-frame-processing
 native-fuzzing-option
+native-helper-channel
 native-howdy-auth-helper-needed-libraries labels=golden,no-sanitizer
 native-howdy-bash-completion
 native-howdy-compare-needed-libraries labels=golden,no-sanitizer

@@ -2,7 +2,8 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/cmake_install_prefix_guard.cmake")
 install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 
 # Converted modules, leaves first; each folder is one howdy_add_module() target.
-foreach(module IN ITEMS base version install_paths command_catalog pam_catalog support)
+foreach(module IN ITEMS base version install_paths command_catalog pam_catalog support
+                        protocol runtime_paths config_schema model_assets)
   add_subdirectory(${module})
 endforeach()
 
@@ -19,21 +20,6 @@ target_include_directories(
   howdy_config_file_testing INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/config_file/testing/include"
 )
 target_link_libraries(howdy_config_file_testing INTERFACE howdy_config_file)
-
-add_library(howdy_config_schema STATIC
- config/src/config_schema.cpp
- config/src/config_schema/internal.hpp
- config/src/config_schema/validation.cpp
-)
-howdy_configure_native_target(howdy_config_schema)
-
-add_library(howdy_config_template STATIC config/src/config_template.cpp)
-howdy_configure_native_target(howdy_config_template)
-target_link_libraries(howdy_config_template PUBLIC howdy_config_schema)
-
-add_library(howdy_runtime_config STATIC config/src/runtime_config.cpp)
-howdy_configure_native_target(howdy_runtime_config)
-target_link_libraries(howdy_runtime_config PRIVATE howdy_config_schema)
 
 add_library(
  howdy_config
@@ -58,10 +44,6 @@ target_link_libraries(
 )
 
 
-add_library(howdy_runtime_paths STATIC config/src/runtime_paths.cpp)
-howdy_configure_native_target(howdy_runtime_paths)
-target_link_libraries(howdy_runtime_paths PUBLIC howdy_install_paths)
-
 add_library(
  howdy_runtime_config_loader STATIC
  config/src/runtime_config_loader.cpp
@@ -71,7 +53,7 @@ howdy_configure_native_target(howdy_runtime_config_loader)
 target_link_libraries(howdy_runtime_config_loader PRIVATE howdy_support)
 target_link_libraries(
  howdy_runtime_config_loader
- PUBLIC howdy_runtime_config
+ PUBLIC howdy_config_schema
  PRIVATE howdy_config howdy_config_file PkgConfig::INIREADER
 )
 
@@ -84,10 +66,6 @@ target_link_libraries(
   howdy_config_defaults PUBLIC howdy_runtime_config_loader PRIVATE howdy_runtime_paths
 )
 
-add_library(howdy_model_file STATIC model_assets/src/model_file.cpp)
-howdy_configure_native_target(howdy_model_file)
-target_link_libraries(howdy_model_file PRIVATE howdy_support)
-
 add_library(
  howdy_vision_core
  STATIC
@@ -98,12 +76,12 @@ add_library(
 howdy_configure_native_target(howdy_vision_core)
 target_link_libraries(howdy_vision_core PRIVATE howdy_support)
 target_link_libraries(howdy_vision_core PUBLIC howdy_opencv
-                      howdy_runtime_config)
+                      howdy_config_schema)
 
 add_library(howdy_frame_processing STATIC vision/src/frame_processing.cpp)
 howdy_configure_native_target(howdy_frame_processing)
 target_link_libraries(howdy_frame_processing PUBLIC howdy_opencv
-                      howdy_runtime_config)
+                      howdy_config_schema)
 
 add_library(howdy_preview_engine STATIC vision/src/preview_engine.cpp)
 howdy_configure_native_target(howdy_preview_engine)
@@ -128,8 +106,8 @@ add_library(
 howdy_configure_native_target(howdy_face_model)
 target_link_libraries(
  howdy_face_model
- PUBLIC howdy_opencv howdy_runtime_config
- PRIVATE howdy_runtime_paths howdy_model_file howdy_vision_core
+ PUBLIC howdy_opencv howdy_config_schema
+ PRIVATE howdy_runtime_paths howdy_model_assets howdy_vision_core
 )
 
 # Readiness, the store constructor, and the runtime descriptor open, without the codec or the
@@ -189,7 +167,7 @@ target_link_libraries(
  howdy_compare_engine
  PUBLIC
   howdy_opencv
-  howdy_runtime_config
+  howdy_config_schema
  PRIVATE
   howdy_frame_processing
 )
@@ -253,15 +231,6 @@ target_link_libraries(
 )
 
 
-# The auth helper's one-message result (protocol/runtime_descriptor_message.hpp), shared by
-# the helper and the PAM module.
-add_library(
- howdy_runtime_descriptor_message STATIC
- protocol/src/runtime_descriptor_message.cpp
-)
-howdy_configure_native_target(howdy_runtime_descriptor_message)
-target_link_libraries(howdy_runtime_descriptor_message PRIVATE howdy_support)
-
 # Opens the runtime config and model descriptors; used by the helper's open and by a root PAM
 # module in-process.
 add_library(howdy_runtime_descriptors STATIC auth_helper/src/runtime_descriptors.cpp)
@@ -269,7 +238,7 @@ howdy_configure_native_target(howdy_runtime_descriptors)
 target_link_libraries(howdy_runtime_descriptors PRIVATE howdy_support)
 target_link_libraries(
  howdy_runtime_descriptors
- PUBLIC howdy_runtime_descriptor_message howdy_user_model_readiness
+ PUBLIC howdy_protocol howdy_user_model_readiness
  PRIVATE howdy_config_file
 )
 
@@ -279,7 +248,7 @@ target_link_libraries(howdy_auth_helper_core PRIVATE howdy_support)
 target_link_libraries(
  howdy_auth_helper_core
  PUBLIC howdy_runtime_descriptors
- PRIVATE howdy_runtime_paths
+ PRIVATE howdy_runtime_paths howdy_protocol
 )
 
 
@@ -370,7 +339,8 @@ if(BUILD_TESTING)
   endfunction()
 
   foreach(module IN ITEMS base command_catalog config_file app auth_helper compare config
-                          storage vision cli support)
+                          storage vision cli protocol runtime_paths config_schema model_assets
+                          support)
     add_subdirectory(${module}/tests)
   endforeach()
 endif()

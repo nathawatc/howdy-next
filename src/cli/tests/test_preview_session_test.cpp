@@ -1,5 +1,5 @@
 #include "cli_test/test_preview_test_groups.hpp"
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "test/internal.hpp"
 #include "test/preview_session.hpp"
 #include "test_support.hpp"

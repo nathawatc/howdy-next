@@ -1,5 +1,5 @@
 #include "compare/capture_session.hpp"
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "test_support.hpp"
 
 #include <chrono>

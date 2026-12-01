@@ -2,7 +2,7 @@
 #	define _GNU_SOURCE
 #endif
 
-#include "config/runtime_paths.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 
 #include "install_paths/install_paths.hpp"
 

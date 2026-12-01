@@ -1,6 +1,6 @@
-#include "config/runtime_paths.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "install_paths/install_paths.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 #include "support/file_security.hpp"
 #include "test_support.hpp"
 

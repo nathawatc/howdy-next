@@ -3,8 +3,9 @@
 #include "auth_helper/runtime_descriptors.hpp"
 #include "base/scoped_stream_capture.hpp"
 #include "base/user_names.hpp"
-#include "config/runtime_paths.hpp"
+#include "protocol/helper_channel.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 #include "storage/user_model_location.hpp"
 #include "support/passwd_lookup.hpp"
 
@@ -24,8 +25,6 @@
 
 #include <unistd.h>
 
-#include <sys/socket.h>
-#include <sys/stat.h>
 #include <sys/syslog.h>
 
 namespace howdy::native::auth_helper::command {
@@ -106,22 +105,6 @@ namespace howdy::native::auth_helper::command {
 			}
 		}
 
-		// An AF_UNIX SOCK_SEQPACKET socket, as PAM hands the helper on descriptor 3.
-		auto ValidSeqpacketSocket(int fd) -> bool {
-			struct stat stat{};
-			if (fstat(fd, &stat) != 0 || !S_ISSOCK(stat.st_mode)) {
-				return false;
-			}
-			int       type = 0;
-			socklen_t size = sizeof(type);
-			if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &size) != 0 || type != SOCK_SEQPACKET) {
-				return false;
-			}
-			sockaddr address{};
-			size = sizeof(address);
-			return getsockname(fd, &address, &size) == 0 && address.sa_family == AF_UNIX;
-		}
-
 	}  // namespace
 
 	void SyslogDiagnosticLines(std::string_view text) {
@@ -174,7 +157,8 @@ namespace howdy::native::auth_helper::command {
 				return FailAndLog(
 				    "howdy-auth-helper can only open runtime files for the calling user");
 			}
-			if (!ValidSeqpacketSocket(message::kHelperSocketFd)) {
+			const auto channel = protocol::ValidateHelperChannel(message::kHelperSocketFd);
+			if (!channel) {
 				return FailAndLog(
 				    "howdy-auth-helper requires an inherited descriptor socket on descriptor 3");
 			}
@@ -198,12 +182,11 @@ namespace howdy::native::auth_helper::command {
 				if (!opened.model_message.empty()) {
 					std::cerr << opened.model_message << "\n";
 				}
-				if (!message::SendMessage(message::kHelperSocketFd,
-				                          {
-				                              .model_state = opened.model_state,
-				                              .config_fd   = opened.config.Get(),
-				                              .model_fd    = opened.model.Get(),
-				                          })) {
+				if (!message::SendMessage(*channel, {
+				                                        .model_state = opened.model_state,
+				                                        .config_fd   = opened.config.Get(),
+				                                        .model_fd    = opened.model.Get(),
+				                                    })) {
 					std::cerr << "Failed to send the runtime descriptors\n";
 					return false;
 				}

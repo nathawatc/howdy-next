@@ -1,6 +1,6 @@
 #include "command_catalog/command_catalog.hpp"
 #include "completion/internal.hpp"
-#include "config/config_schema.hpp"
+#include "config_schema/config_schema.hpp"
 
 #include <algorithm>
 #include <array>

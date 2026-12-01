@@ -1,6 +1,6 @@
 #include "vision/frame_processing.hpp"
 
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 
 #include <algorithm>
 #include <array>

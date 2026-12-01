@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/helper_channel.hpp"
 #include "support/scoped_fd.hpp"
 
 #include <cstddef>
@@ -78,6 +79,11 @@ namespace howdy::native::runtime_descriptor_message {
 
 	// Sends the one message; false, without sending, when it breaks the format.
 	auto SendMessage(int socket_fd, const OutgoingMessage &outgoing) -> bool;
+
+	inline auto SendMessage(const protocol::HelperChannel &channel, const OutgoingMessage &outgoing)
+	    -> bool {
+		return SendMessage(channel.Get(), outgoing);
+	}
 
 	enum class ReceiveStatus : std::uint8_t {
 		kMessage,

@@ -1,7 +1,7 @@
 #include "config_test/config_key_file_fuzz.hpp"
 
-#include "config/config_schema.hpp"
 #include "config_reader/internal.hpp"
+#include "config_schema/config_schema.hpp"
 #include "config_utils/internal.hpp"
 
 #include <algorithm>

@@ -1,8 +1,8 @@
 #include "module/auth_flow.hpp"
 
 #include "base/bit_flags.hpp"
-#include "config/runtime_config.hpp"
 #include "config/runtime_config_loader.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "install_paths/install_paths.hpp"
 #include "module/auth_eligibility.hpp"
 #include "module/confirmation_message.hpp"

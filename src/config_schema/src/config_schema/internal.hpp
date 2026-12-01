@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_schema.hpp"
+#include "config_schema/config_schema.hpp"
 
 #include <optional>
 #include <span>

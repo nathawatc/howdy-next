@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "vision/video_capture.hpp"
 
 #include <chrono>

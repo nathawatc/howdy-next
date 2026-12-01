@@ -1,9 +1,9 @@
 #include "config/config_utils.hpp"
 
-#include "config/config_limits.hpp"
-#include "config/config_schema.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_reader/internal.hpp"
+#include "config_schema/config_limits.hpp"
+#include "config_schema/config_schema.hpp"
 #include "config_utils/internal.hpp"
 #include "support/atomic_files.hpp"
 #include "support/file_lock.hpp"

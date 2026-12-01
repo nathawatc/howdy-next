@@ -1,6 +1,6 @@
 #include "storage/user_model_store.hpp"
 
-#include "config/runtime_paths.hpp"
+#include "runtime_paths/runtime_paths.hpp"
 #include "storage/user_model_limits.hpp"
 #include "storage/user_model_status.hpp"
 #include "storage/user_model_types.hpp"

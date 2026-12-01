@@ -1,8 +1,8 @@
 #pragma once
 
 #include "base/ascii.hpp"
-#include "config/config_schema.hpp"
 #include "config_reader/internal.hpp"
+#include "config_schema/config_schema.hpp"
 
 #include <algorithm>
 #include <cstdlib>

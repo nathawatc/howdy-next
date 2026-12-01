@@ -5,7 +5,7 @@ howdy_configure_pam_test_target(pam_installed_path_validator)
 add_executable(pam_installed_state_verifier
                installed_pam_state_verifier.cpp)
 howdy_configure_pam_test_target(pam_installed_state_verifier)
-target_link_libraries(pam_installed_state_verifier PRIVATE howdy_runtime_descriptor_message)
+target_link_libraries(pam_installed_state_verifier PRIVATE howdy_protocol)
 add_test(
  NAME pam-installed-setuid-path-validation
  COMMAND pam_installed_path_validator --self-test

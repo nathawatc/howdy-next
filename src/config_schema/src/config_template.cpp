@@ -1,7 +1,7 @@
-#include "config/config_template.hpp"
+#include "config_schema/config_template.hpp"
 
 #include "base/ascii.hpp"
-#include "config/config_schema.hpp"
+#include "config_schema/config_schema.hpp"
 
 #include <algorithm>
 #include <optional>

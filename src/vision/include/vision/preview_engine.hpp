@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/runtime_config.hpp"
+#include "config_schema/runtime_config.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_inference.hpp"
 #include "vision/face_matching.hpp"

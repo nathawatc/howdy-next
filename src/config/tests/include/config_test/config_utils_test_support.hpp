@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_limits.hpp"
+#include "config_schema/config_limits.hpp"
 #include "test_support.hpp"
 
 #include <filesystem>
