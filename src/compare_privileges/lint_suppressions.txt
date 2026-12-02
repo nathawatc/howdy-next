@@ -1,3 +1,0 @@
-# The ioctl request macros resolve through UAPI sub-headers.
-SUP-OSB|src/compare_privileges/src/seccomp/seccomp.cpp|#include <sys/ioctl.h>  // NOLINT(misc-include-cleaner)|UPS-003
-SUP-OSB|src/compare_privileges/src/seccomp/seccomp.cpp|#include <linux/ioctl.h>  // NOLINT(misc-include-cleaner)|UPS-003

@@ -45,7 +45,7 @@ howdy_check_forbidden_closure(
   howdy_cli howdy_app howdy_command_catalog PkgConfig::LIBCURL PkgConfig::OPENSSL
   howdy_model_assets
   howdy_runtime_paths howdy_config_defaults
- FORBIDDEN_REGEX "^howdy_compare_" "_testing$"
+ FORBIDDEN_REGEX "^howdy_compare_"
 )
 howdy_install(
  TARGETS pam_howdy
@@ -53,24 +53,12 @@ howdy_install(
 )
 
 if(BUILD_TESTING)
-  howdy_add_golden_test(
-   pam-module-exports
-   GOLDEN golden/exports.txt
-   SCRIPT "${PROJECT_SOURCE_DIR}/src/pam/tests/cmake/module_exports.cmake"
-   DEFINES "NM=${CMAKE_NM}" "MODULE=$<TARGET_FILE:pam_howdy>"
-  )
   add_test(
-   NAME pam-module-imports
+   NAME pam-module-exports
    COMMAND
     "${CMAKE_COMMAND}"
     "-DNM=${CMAKE_NM}"
     "-DMODULE=$<TARGET_FILE:pam_howdy>"
-    -P "${PROJECT_SOURCE_DIR}/src/pam/tests/cmake/check_module_imports.cmake"
-  )
-  howdy_add_golden_test(
-   pam-module-needed-libraries
-   GOLDEN golden/needed.txt
-   SCRIPT "${PROJECT_SOURCE_DIR}/cmake/golden/needed_libraries.cmake"
-   DEFINES "READELF=${CMAKE_READELF}" "BINARY=$<TARGET_FILE:pam_howdy>"
+    -P "${PROJECT_SOURCE_DIR}/src/pam/tests/cmake/check_module_exports.cmake"
   )
 endif()

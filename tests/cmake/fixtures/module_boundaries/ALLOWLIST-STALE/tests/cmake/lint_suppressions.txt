@@ -1,2 +1,0 @@
-# Fixture allowlist.
-CMAKE-HATCH|CMakeLists.txt|gone()|INV-FIX-001

@@ -8,7 +8,6 @@
 #include "base/error_message.hpp"
 #include "protocol/compare_exit.hpp"
 #include "runtime/child_process.hpp"
-#include "runtime/child_process/states.hpp"
 #include "runtime/compare_launch.hpp"
 #include "support/eintr.hpp"
 #include "support/process_status.hpp"
@@ -35,20 +34,6 @@ namespace {
 	using howdy::native::CompareExit;
 
 	using howdy::pam::runtime::ChildState;
-
-	using howdy::pam::state::TraceChildLifecycle;
-	using enum howdy::pam::state::ChildLifecycleState;
-
-	template <howdy::pam::state::ChildLifecycleState from>
-	void TraceChildFinish(bool reaped, bool reaped_elsewhere) {
-		if (reaped) {
-			TraceChildLifecycle<from, kReaped>();
-		} else if (reaped_elsewhere) {
-			TraceChildLifecycle<from, kExternallyReaped>();
-		} else {
-			TraceChildLifecycle<from, kRefused>();
-		}
-	}
 
 	// The compare child with this module's logging and status policy; the pidfd and PID-fallback
 	// rules live in runtime::TrackedChild. `verdict_fd` is the borrowed PAM end of the verdict
@@ -108,10 +93,8 @@ namespace {
 		// Reap for a child that exited on its own, whose status is the result.
 		auto ReapExited() -> int {
 			if (const auto status = Reap()) {
-				TraceChildFinish<kTracked>(true, false);
 				return *status;
 			}
-			TraceChildFinish<kTracked>(false, Gone());
 			return Gone() ? ReapedElsewhereStatus()
 			              : howdy::native::EncodeWaitExitStatus(CompareExit::kAbort);
 		}
@@ -267,7 +250,6 @@ namespace {
 		// A child that is gone, reaped by this wait or by the application, ends with the decision;
 		// one that may still be running ends with an abort.
 		const auto end = [&](bool reaped) -> int {
-			TraceChildFinish<kStopping>(reaped, child.Gone());
 			if (child.Gone()) {
 				syslog(LOG_AUTHPRIV | LOG_NOTICE,
 				       "pam_howdy: compare process was reaped elsewhere after the wait ended");
@@ -304,8 +286,7 @@ namespace {
 			}
 			// A blocking reap would wait forever on a child that was never signalled; still
 			// collect it if it has exited meanwhile.
-			const auto final_state = child.TryWait(&status);
-			TraceChildFinish<kStopping>(final_state == ChildState::kReaped, child.Gone());
+			(void)child.TryWait(&status);
 			return abort_status;
 		}
 		return end(child.Reap().has_value());
@@ -324,7 +305,6 @@ namespace {
 		using Clock            = std::chrono::steady_clock;
 		const int abort_status = howdy::native::EncodeWaitExitStatus(CompareExit::kAbort);
 		if (child_pid <= 0) {
-			TraceChildLifecycle<kBegin, kRefused>();
 			syslog(LOG_AUTHPRIV | LOG_ERR, "pam_howdy: Invalid compare child pid: %d", child_pid);
 			return abort_status;
 		}
@@ -334,17 +314,14 @@ namespace {
 		if (child_pidfd < 0) {
 			syslog(LOG_AUTHPRIV | LOG_ERR, "pam_howdy: No pidfd for compare process %d", child_pid);
 			KillAndReapCompare(child_pid, -1);
-			TraceChildLifecycle<kBegin, kRefused>();
 			return abort_status;
 		}
 
 		// Preserve exit-before-cancellation precedence and the terminal decision once made.
-		TraceChildLifecycle<kBegin, kTracked>();
 		CompareChild child({.pid = child_pid, .pidfd = child_pidfd}, verdict_fd);
 		int          status = 0;
 		const auto   first  = child.TryWaitForResult(&status);
 		if (first != ChildState::kRunning) {
-			TraceChildFinish<kTracked>(first == ChildState::kReaped, child.Gone());
 			return status;
 		}
 		WaitOutcome outcome = WaitOutcome::kTimeout;
@@ -356,7 +333,6 @@ namespace {
 		if (outcome == WaitOutcome::kExited) {
 			return child.ReapExited();
 		}
-		TraceChildLifecycle<kTracked, kStopping>();
 		return EndUnfinishedCompare(child, child_pidfd, outcome);
 	}
 

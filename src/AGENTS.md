@@ -21,9 +21,9 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 
 ## Package Invariants
 
-- Keep direct POSIX and Linux operations in the owning OS boundary. The
-  `native-howdy-module-boundaries` test checks system header imports and raw security
-  parameters (INV-MOD-005, INV-MOD-006).
+- Keep direct POSIX and Linux operations in the owning OS boundary. Clang-tidy checks system
+  headers and direct OS calls (INV-MOD-005). The `native-howdy-module-boundaries` test checks
+  raw security parameters (INV-MOD-006).
 - Use the factories in [the capability index](../docs/INVARIANTS.md#capabilities) at trust
   boundaries. Runtime path overrides supply `AbsolutePath` values or a lexical error.
 - Reuse `support/fd_io.hpp`, `support/atomic_files.hpp`, and `support/file_security.hpp` for bounded

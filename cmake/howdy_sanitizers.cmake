@@ -2,8 +2,8 @@
 # The asan preset sets both. Errors abort instead of recovering, so a finding fails its test.
 #
 # pam_howdy is instrumented too: its static libraries are, and a module cannot link instrumented
-# objects without the runtime. Tests that read its ELF dependencies, run under seccomp, or need
-# privileges carry the no-sanitizer label, which the asan test preset excludes.
+# objects without the runtime. Tests that cannot run with sanitizers carry the no-sanitizer label,
+# which the asan test preset excludes.
 set(HOWDY_SANITIZE "" CACHE STRING "Sanitizers for every target: address, undefined, or both")
 
 function(howdy_enable_sanitizers)

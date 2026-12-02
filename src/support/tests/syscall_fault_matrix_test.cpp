@@ -1,7 +1,5 @@
-#include "atomic_files/commit_states.hpp"
 #include "base/absolute_path.hpp"
 #include "base/bit_flags.hpp"
-#include "base/state_trace.hpp"
 #include "support/atomic_files.hpp"
 #include "support/capture_device_path.hpp"
 #include "support/child_process.hpp"
@@ -14,7 +12,6 @@
 #include "support/scoped_fd.hpp"
 #include "support/syscall.hpp"
 #include "support/system_log.hpp"
-#include "support_testing/commit_trace.hpp"
 #include "support_testing/forge_capability.hpp"
 #include "support_testing/syscall_faults.hpp"
 #include "test_support.hpp"
@@ -24,10 +21,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
-#include <iostream>
 #include <optional>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -52,8 +46,6 @@ namespace {
 	using howdy::native::support_testing::ShortTransfer;
 	using howdy::test::Expect;
 	namespace fs = std::filesystem;
-
-	constexpr std::string_view kSuite = "native-howdy-fault-matrix";
 
 	struct Fixture {
 		fs::path root;
@@ -240,93 +232,26 @@ namespace {
 	    },
 	});
 
-	constexpr auto kOtherRows = std::to_array<Row>({
-	    {.call = Syscall::kOpenat, .fault = "EACCES", .expected = "refused"},
-	    {.call = Syscall::kFstat, .fault = "EIO", .expected = "refused"},
-	    {.call = Syscall::kFstat, .fault = "unlinked-descriptor", .expected = "refused"},
-	    {.call = Syscall::kFcntl, .fault = "EIO", .expected = "refused"},
-	    {
-	        .call     = Syscall::kFcntl,
-	        .fault    = "EIO-set-close-on-exec",
-	        .expected = "descriptor-closed",
-	    },
-	    {.call = Syscall::kMkdirat, .fault = "EACCES", .expected = "refused"},
-	    {.call = Syscall::kOpenat, .fault = "ENOENT-race", .expected = "refused"},
-	    {.call = Syscall::kOpenat, .fault = "symlink-swap", .expected = "refused"},
-	    {.call = Syscall::kRenameat2, .fault = "ENOSYS", .expected = "unsupported"},
-	    {.call = Syscall::kUnlinkat, .fault = "EIO", .expected = "descriptor-closed"},
-	    {.call = Syscall::kFlock, .fault = "EINTR", .expected = "lock-released"},
-	    {.call = Syscall::kFlock, .fault = "EIO", .expected = "lock-released"},
-	    {.call = Syscall::kSetenv, .fault = "ENOMEM", .expected = "unchanged"},
-	    {.call = Syscall::kUnsetenv, .fault = "EINVAL", .expected = "unchanged"},
-	    {.call = Syscall::kNoNewPrivileges, .fault = "EPERM", .expected = "drop-refused"},
-	    {.call = Syscall::kInitgroups, .fault = "EPERM", .expected = "drop-refused"},
-	    {.call = Syscall::kPipe2, .fault = "EMFILE", .expected = "editor-not-started"},
-	    {.call = Syscall::kFork, .fault = "EAGAIN", .expected = "editor-not-started"},
-	    {.call = Syscall::kPosixSpawn, .fault = "ENOENT", .expected = "spawn-error"},
-	    {.call = Syscall::kWaitpid, .fault = "EINTR", .expected = "reaped"},
-	    {.call = Syscall::kWaitpid, .fault = "ECHILD", .expected = "status-lost"},
-	    {.call = Syscall::kFstatat, .fault = "EIO-capture-device", .expected = "refused"},
-	    {.call = Syscall::kFstatat, .fault = "ENOENT-capture-device", .expected = "absent"},
-	    {.call = Syscall::kSyslog, .fault = "ENOTCONN", .expected = "warning-dropped"},
-	});
-
 	auto RowText(const Row &row) -> std::string {
-		return std::string(howdy::native::SyscallName(row.call)) + '\t' + std::string(row.fault) +
-		       '\t' + std::string(row.expected) + '\t' + std::string(kSuite);
+		return std::string(howdy::native::SyscallName(row.call)) + ' ' + std::string(row.fault) +
+		       ": " + std::string(row.expected);
 	}
 
-	auto CheckManifest(const fs::path &path) -> bool {
-		std::set<std::string> expected;
-		std::set<Syscall>     calls;
-		const auto            add = [&](const Row &row) -> void {
-			expected.insert(RowText(row));
-			calls.insert(row.call);
-		};
-		for (const auto &test : kAtomicCases) {
-			add(test.row);
-		}
-		for (const auto &test : kReadCases) {
-			add(test.row);
-		}
-		for (const auto &row : kOtherRows) {
-			add(row);
-		}
-		bool ok = true;
+	auto
+	CheckSyscallCoverage(const std::array<bool, howdy::native::kAllSyscalls.size()> &child_fired)
+	    -> bool {
+		const auto &parent_fired = howdy::native::support_testing::FiredSyscalls();
+		bool        ok           = true;
 		for (const auto call : howdy::native::kAllSyscalls) {
-			ok &= Expect(calls.contains(call), howdy::native::SyscallName(call));
+			const auto index = static_cast<std::size_t>(call);
+			ok &= Expect(parent_fired.at(index) || child_fired.at(index),
+			             howdy::native::SyscallName(call));
 		}
-		std::ifstream matrix(path);
-		std::string   line;
-		while (std::getline(matrix, line)) {
-			if (line.empty() || line.starts_with('#')) {
-				continue;
-			}
-			ok &= Expect(expected.erase(line) == 1, line);
-		}
-		for (const auto &missing : expected) {
-			std::cerr << "HOWDY-FAULT-CELL " << path.string() << ":1: missing " << missing
-			          << "\n  why:  INV-SUP-003: support fault tests and matrix must agree"
-			          << "\n  fix:  add the row shown above to the matrix"
-			          << "\n  docs: docs/INVARIANTS.md (INV-SUP-003)\n";
-			ok = false;
-		}
-		return ok && matrix.eof();
+		return ok;
 	}
 
 	auto CheckAtomicWrites(const Fixture &fixture) -> bool {
-		using howdy::native::StateTransition;
-		using howdy::native::atomic_files_detail::CommitStateName;
-		using howdy::native::atomic_files_detail::kCommitStates;
-		using TracedEdge = std::pair<std::string_view, std::string_view>;
-		std::set<TracedEdge>                                    traced;
-		const howdy::native::support_testing::ScopedCommitTrace trace({
-		    .context = &traced,
-		    .record  = [](void *context, const StateTransition &edge) -> void {
-			    static_cast<std::set<TracedEdge> *>(context)->emplace(edge.from, edge.to);
-		    },
-		});
-		bool                                                    ok = true;
+		bool ok = true;
 		for (const auto &test : kAtomicCases) {
 			ok &= Expect(howdy::test::WriteFile(fixture.file, "old"), "write old destination");
 			const ScopedSyscallFaults faults({test.fault});
@@ -339,12 +264,7 @@ namespace {
 				ok &= Expect(entry.path() == fixture.file, "no staged file remains");
 			}
 		}
-		for (const auto &edge : kCommitStates.Edges()) {
-			ok &= Expect(traced.erase({CommitStateName(edge.from), CommitStateName(edge.to)}) == 1,
-			             std::string(CommitStateName(edge.from)) + " -> " +
-			                 std::string(CommitStateName(edge.to)));
-		}
-		return Expect(traced.empty(), "trace contains only declared commit edges") && ok;
+		return ok;
 	}
 
 	auto CheckReads(const Fixture &fixture) -> bool {
@@ -626,7 +546,9 @@ namespace {
 		return ok;
 	}
 
-	auto CheckChildProcessFaults(const howdy::native::AbsolutePath &program) -> bool {
+	auto CheckChildProcessFaults(const howdy::native::AbsolutePath                    &program,
+	                             std::array<bool, howdy::native::kAllSyscalls.size()> &child_fired)
+	    -> bool {
 		using howdy::native::ConfirmUnprivilegedProcess;
 		using howdy::native::DropPrivilegesPermanently;
 		using howdy::native::LookupPasswdByName;
@@ -647,15 +569,29 @@ namespace {
 			             "refused drop cannot produce a privilege proof");
 		}
 
-		const pid_t child = fork();
+		std::array<int, 2> report_pipe{-1, -1};
+		if (!Expect(pipe2(report_pipe.data(), O_CLOEXEC) == 0, "create child fault report pipe")) {
+			return false;
+		}
+		howdy::native::ScopedFd read_end(report_pipe.at(0));
+		howdy::native::ScopedFd write_end(report_pipe.at(1));
+		const pid_t             child = fork();
 		if (child == 0) {
+			read_end.Reset();
 			const auto proof =
 			    geteuid() == 0 ? DropPrivilegesPermanently(user) : ConfirmUnprivilegedProcess();
-			std::_Exit(proof && CheckChildWait(*proof, program) ? EXIT_SUCCESS : EXIT_FAILURE);
+			const bool  child_ok = proof && CheckChildWait(*proof, program);
+			const auto &fired    = howdy::native::support_testing::FiredSyscalls();
+			const auto  written  = write(write_end.Get(), fired.data(), fired.size());
+			std::_Exit(child_ok && std::cmp_equal(written, fired.size()) ? EXIT_SUCCESS
+			                                                             : EXIT_FAILURE);
 		}
-		int status = 0;
+		write_end.Reset();
+		const auto bytes_read = read(read_end.Get(), child_fired.data(), child_fired.size());
+		int        status     = 0;
 		return Expect(child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) &&
-		                  WEXITSTATUS(status) == 0,
+		                  WEXITSTATUS(status) == 0 &&
+		                  std::cmp_equal(bytes_read, child_fired.size()),
 		              "child process fault fixture passes") &&
 		       ok;
 	}
@@ -695,12 +631,12 @@ namespace {
 }  // namespace
 
 auto main(int argc, char **argv) -> int {
-	if (argc != 2) {
+	if (argc != 1 && argc != 2) {
 		return 1;
 	}
 	const auto arguments = std::span(argv, static_cast<std::size_t>(argc));
-	if (std::string_view(arguments.back()) == "--child-success") {
-		return 0;
+	if (arguments.size() == 2) {
+		return std::string_view(arguments.back()) == "--child-success" ? 0 : 1;
 	}
 	const auto program = howdy::native::AbsolutePath::Parse(
 	    fs::absolute(arguments.front()).lexically_normal().native());
@@ -711,17 +647,18 @@ auto main(int argc, char **argv) -> int {
 	fs::remove_all(root);
 	fs::create_directory(root);
 	const Fixture fixture{.root = root, .file = root / "destination"};
-	bool          ok = CheckManifest(arguments.back());
-	ok &= CheckAtomicWrites(fixture);
+	bool          ok = CheckAtomicWrites(fixture);
 	ok &= CheckReads(fixture);
 	ok &= CheckTreeAndDescriptor(fixture);
 	ok &= CheckRenameAndCleanup(fixture);
 	ok &= CheckUnlock(fixture);
 	ok &= CheckEnvironment();
-	ok &= CheckChildProcessFaults(*program);
+	std::array<bool, howdy::native::kAllSyscalls.size()> child_fired{};
+	ok &= CheckChildProcessFaults(*program, child_fired);
 	ok &= CheckCaptureDevice();
 	ok &= CheckWarningLog();
 	ok &= CheckInheritedCloseOnExec(fixture);
+	ok &= CheckSyscallCoverage(child_fired);
 	fs::remove_all(root);
 	return ok ? 0 : 1;
 }

@@ -2,6 +2,7 @@
 
 #include "support/syscall.hpp"
 
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -54,5 +55,8 @@ namespace howdy::native::support_testing {
 		struct State;
 		std::unique_ptr<State> state_;
 	};
+
+	// Syscalls that have had at least one fault fire on the current thread.
+	[[nodiscard]] auto FiredSyscalls() noexcept -> const std::array<bool, kAllSyscalls.size()> &;
 
 }  // namespace howdy::native::support_testing

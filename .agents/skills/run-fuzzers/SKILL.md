@@ -12,24 +12,19 @@ the Clang libFuzzer + ASan/UBSan binaries.
 
 ## Steps
 
-1. **Run through the entrypoint** — G6 builds the `fuzz` preset (Clang, `HOWDY_ENABLE_FUZZING=ON`,
-   which fails closed if libFuzzer cannot link) and runs each fuzz target whose code changed for
-   `FUZZ_SECONDS` (default 60); `SCOPE=all` runs every target:
-
-   ```sh
-   cmake -DGATES=G6 -DSCOPE=all -DFUZZ_SECONDS=300 -P cmake/verify.cmake
-   ```
-
-   Register fuzz targets with `howdy_add_module_fuzzer()`. Targets land in
-   `build/fuzz/fuzzers/` and keep their corpus in `build/fuzz/corpus/<target>/`.
-   `cmake/verify_tier.cmake` (`HOWDY_FUZZER_PATHS`) maps each target to the paths that select it.
-
-2. **Run one target by hand** when reproducing a crash:
+1. **Build the fuzz targets** with the Clang `fuzz` preset:
 
    ```sh
    cmake --preset fuzz
-   cmake --build --preset fuzz --target howdy_config_key_file_fuzzer
-   ./build/fuzz/fuzzers/howdy_config_key_file_fuzzer -max_total_time=30 build/fuzz/corpus/howdy_config_key_file_fuzzer
+   cmake --build --preset fuzz --target howdy_runtime_descriptor_message_fuzzer howdy_config_key_file_fuzzer
+   ```
+
+2. **Run the affected target** with a corpus directory and a time budget:
+
+   ```sh
+   mkdir -p build/fuzz/corpus/howdy_config_key_file_fuzzer
+   ./build/fuzz/fuzzers/howdy_config_key_file_fuzzer \
+     -max_total_time=60 build/fuzz/corpus/howdy_config_key_file_fuzzer
    ```
 
 3. **Add regression inputs** — if fuzzing finds a crash or sanitizer issue, add a minimal replay

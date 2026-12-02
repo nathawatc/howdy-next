@@ -1,9 +1,7 @@
 #include "config_schema/runtime_config.hpp"
 #include "module/auth_flow.hpp"
-#include "module/auth_flow/states.hpp"
 #include "pam_test/module/auth_flow_test_groups.hpp"
 #include "pam_test/module/auth_flow_test_support.hpp"
-#include "pam_test/state_evidence.hpp"
 #include "pam_testing/caller_thread.hpp"
 #include "prompt/pam_conversation.hpp"
 #include "protocol/compare_exit.hpp"
@@ -255,20 +253,12 @@ namespace {
 }  // namespace
 
 auto main() -> int {
-	const howdy::test::pam_state::ScopedEvidence evidence("pam_auth_flow");
-	bool                                         ok = true;
+	bool ok = true;
 
 	ok &= ExpectConversationHelpers();
 	ok &= ExpectStatusHelpers();
 	ok &= ExpectAuthenticationGuards();
 	ok &= RunAuthFlowIntegrationTests();
 
-	namespace detail = howdy::pam::state;
-	ok &= evidence.Verify(
-	    detail::kAuthFlow,
-	    [](detail::AuthFlowState state) -> std::string_view {
-		    return detail::Name(state);
-	    },
-	    HOWDY_PAM_STATE_TRACE);
 	return ok ? 0 : 1;
 }

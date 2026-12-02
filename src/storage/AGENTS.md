@@ -21,5 +21,5 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Child:
 - `LoadUserModelsFromFd` enforces the `LoadRuntimeConfigFromFd` descriptor contract (see
   [`../config/AGENTS.md`](../config/AGENTS.md)) plus non-empty size (an empty model file is damaged
   storage).
-- The transaction state table generates the diagram and names the expected rollback and fail-closed
-  edges. The fault matrix checks the result, canonical model, staged files, and trace (INV-STO-001).
+- The fault matrix checks mutation results, canonical model contents, and staged file cleanup
+  across rollback and fail-closed paths (INV-STO-001).

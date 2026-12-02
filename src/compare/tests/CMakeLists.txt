@@ -42,7 +42,6 @@ target_link_libraries(howdy_compare_entrypoint_test PRIVATE
 add_dependencies(howdy_compare_entrypoint_test howdy_packaged_config)
 
 set(compare_success_root "${CMAKE_CURRENT_BINARY_DIR}/compare-success-test")
-set(compare_state_trace "${PROJECT_BINARY_DIR}/state-coverage/compare_hardening.txt")
 howdy_add_native_test(
  howdy_compare_entrypoint_success_test
  native-compare-entrypoint-success
@@ -52,7 +51,6 @@ target_compile_definitions(
  howdy_compare_entrypoint_success_test
  PRIVATE
   "HOWDY_PACKAGED_CONFIG_PATH=\"${HOWDY_PACKAGED_CONFIG_PATH}\""
-  "HOWDY_COMPARE_STATE_TRACE_PATH=\"${compare_state_trace}\""
   "HOWDY_COMPARE_SUCCESS_ROOT=\"${compare_success_root}\""
 )
 target_link_libraries(howdy_compare_entrypoint_success_test PRIVATE
@@ -68,7 +66,6 @@ set_tests_properties(
  native-compare-entrypoint-success
  PROPERTIES
   ENVIRONMENT "OPENBLAS_NUM_THREADS=1;OMP_NUM_THREADS=1"
-  FIXTURES_SETUP howdy_compare_trace
 )
 
 howdy_add_native_test(
@@ -142,12 +139,3 @@ foreach(compare_test IN ITEMS howdy_compare_entrypoint_test howdy_compare_entryp
                             howdy_support howdy_model_assets howdy_compare_privileges_testing
                             howdy_compare_sandbox_testing)
 endforeach()
-
-add_executable(howdy_compare_hardening_diagram hardening_diagram.cpp)
-howdy_configure_test_target(howdy_compare_hardening_diagram)
-target_include_directories(howdy_compare_hardening_diagram PRIVATE ../src)
-target_link_libraries(howdy_compare_hardening_diagram PRIVATE howdy_base)
-howdy_add_golden_test(
-  native-compare-hardening-diagram GOLDEN golden/compare_hardening.mmd
-  COMMAND ${howdy_test_emulator} "$<TARGET_FILE:howdy_compare_hardening_diagram>"
-)

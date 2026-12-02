@@ -1,6 +1,5 @@
 #include "support/staged_file.hpp"
 
-#include "atomic_files/commit_states.hpp"
 #include "base/bit_flags.hpp"
 #include "base/path_component.hpp"
 #include "support/fd_io.hpp"
@@ -74,34 +73,24 @@ namespace howdy::native {
 	}
 
 	auto ValidatedStagedFile::Commit() && -> CommitOutcome {
-		using atomic_files_detail::TraceCommit;
-		using enum atomic_files_detail::CommitState;
 		if (!pending_ || !SyncFd(staged_.Get())) {
 			Cleanup();
-			TraceCommit<kStaged, kAborted>();
 			return CommitOutcome::kFailed;
 		}
-		TraceCommit<kStaged, kFileSynced>();
 		if (!StillNamed() || !staged_.Close()) {
 			Cleanup();
-			TraceCommit<kFileSynced, kAborted>();
 			return CommitOutcome::kFailed;
 		}
-		TraceCommit<kFileSynced, kFileClosed>();
 		const int dir = directory_.Get();
 		if (syscalls::Renameat({.directory_fd = dir, .path = names_.staged.CStr()},
 		                       {.directory_fd = dir, .path = names_.destination.CStr()}) != 0) {
 			Cleanup();
-			TraceCommit<kFileClosed, kAborted>();
 			return CommitOutcome::kFailed;
 		}
 		pending_ = false;
-		TraceCommit<kFileClosed, kRenamed>();
 		if (SyncFd(dir)) {
-			TraceCommit<kRenamed, kDurable>();
 			return CommitOutcome::kDurable;
 		}
-		TraceCommit<kRenamed, kDurabilityUncertain>();
 		return CommitOutcome::kMayHaveCommitted;
 	}
 

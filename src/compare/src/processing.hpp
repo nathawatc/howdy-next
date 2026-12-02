@@ -1,6 +1,5 @@
 #pragma once
 
-#include "base/state_trace.hpp"
 #include "capture_session.hpp"
 #include "compare_privileges/hardening_proofs.hpp"
 #include "compare_privileges/privileges.hpp"
@@ -31,7 +30,6 @@ namespace howdy::native::compare_processing_internal {
 	struct CompareProcessingDependencies {
 		void             *context          = nullptr;
 		InitializeModelFn initialize_model = nullptr;
-		StateTraceSink    trace{};
 		OpenCaptureFn     open_capture     = nullptr;
 		DropPrivilegesFn  drop_privileges  = nullptr;
 		ApplySeccompFn    apply_seccomp    = nullptr;

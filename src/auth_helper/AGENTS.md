@@ -8,7 +8,8 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../config/AGENTS.md`](../conf
 
 - The setuid helper calls the shared [runtime descriptor opener](../runtime_descriptors/AGENTS.md).
 - `bin/howdy_auth_helper/main.cpp` flushes output and calls `_exit` immediately after `command::Run`
-  so static teardown never runs.
+  so static teardown never runs. `bin/howdy_auth_helper/CMakeLists.txt` enforces its forbidden link
+  closure at configure time (INV-AUTH-001).
 
 ## Security Invariants
 

@@ -1,7 +1,6 @@
 #include "compare/entrypoint.hpp"
 
 #include "args.hpp"
-#include "base/state_trace.hpp"
 #include "base/strong_types.hpp"
 #include "capture_session.hpp"
 #include "compare_privileges/hardening_proofs.hpp"
@@ -12,7 +11,6 @@
 #include "config_schema/runtime_config.hpp"
 #include "engine.hpp"
 #include "entrypoint/dependencies.hpp"
-#include "entrypoint/hardening_states.hpp"
 #include "entrypoint/internal.hpp"
 #include "logic.hpp"
 #include "model_assets/verified_model_asset.hpp"
@@ -392,17 +390,11 @@ namespace {
 		try {
 			const auto start_time = std::chrono::steady_clock::now();
 			// First thing in the body: the model and config descriptors are already open.
-			const auto trace =
-			    dependencies == nullptr ? howdy::native::StateTraceSink{} : dependencies->trace;
-			using entrypoint_private::TraceHardening;
-			using enum entrypoint_private::HardeningState;
 			const auto tracing = DisableTracing(dependencies);
 			if (!tracing) {
-				TraceHardening<kBegin, kRefused>(trace);
 				entrypoint_private::ReportSandboxFailure(tracing.error());
 				return static_cast<int>(CompareExit::kAbort);
 			}
-			TraceHardening<kBegin, kTracingDisabled>(trace);
 			if (const auto arg_exit =
 			        ParseEntrypointArgs(*tracing, argc, argv, descriptors.protocol_mode);
 			    arg_exit.has_value()) {
@@ -423,12 +415,10 @@ namespace {
 			auto limits = howdy::native::ApplyCompareSandbox(
 			    *tracing, howdy::native::TimeoutSeconds{config.video.timeout});
 			if (!limits) {
-				TraceHardening<kTracingDisabled, kRefused>(trace);
 				entrypoint_private::ReportSandboxFailure(limits.error());
 				return static_cast<int>(CompareExit::kAbort);
 			}
 
-			TraceHardening<kTracingDisabled, kLimitsApplied>(trace);
 			auto loaded_models =
 			    LoadCompareModels(*tracing, *limits, descriptors, trusted_owner_uid);
 			switch (loaded_models.status) {
@@ -494,7 +484,6 @@ namespace {
 			        std::move(*limits), {
 			                                .context          = &processing_context,
 			                                .initialize_model = InitializeModel,
-			                                .trace            = trace,
 			                                .open_capture     = OpenCapture,
 			                                .drop_privileges  = DropPrivileges,
 			                                .apply_seccomp    = ApplySeccomp,

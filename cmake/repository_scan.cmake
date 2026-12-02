@@ -1,5 +1,4 @@
-# Shared helpers for the repository rule checks (cmake/module_boundaries.cmake and
-# cmake/invariant_registry.cmake). Script mode only.
+# Shared helpers for cmake/module_boundaries.cmake. Script mode only.
 #
 # File contents are matched as whole strings, not as CMake lists: source lines contain ';', '[' and
 # ']', which list operations treat as separators or brackets. howdy_scan_encode() replaces them
@@ -113,19 +112,4 @@ function(howdy_scan_report counter rule location what why fix docs)
                  "  docs: ${docs}")
   math(EXPR count "${${counter}} + 1")
   set(${counter} ${count} PARENT_SCOPE)
-endfunction()
-
-# Sets <output> to the IDs in the Invariants table of <root>/docs/INVARIANTS.md.
-function(howdy_registry_ids root output)
-  set(ids)
-  set(registry "${root}/docs/INVARIANTS.md")
-  if(EXISTS "${registry}")
-    file(READ "${registry}" text)
-    string(REGEX MATCHALL "\n\\| (INV-[A-Z0-9][A-Z0-9-]*|UPS-[0-9][0-9][0-9]) +\\|" rows "${text}")
-    foreach(row IN LISTS rows)
-      string(REGEX REPLACE "^\n\\| ([^ ]+) +\\|$" "\\1" id "${row}")
-      list(APPEND ids "${id}")
-    endforeach()
-  endif()
-  set(${output} "${ids}" PARENT_SCOPE)
 endfunction()

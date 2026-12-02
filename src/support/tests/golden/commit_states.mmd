@@ -1,9 +1,0 @@
-stateDiagram-v2
-    Staged --> Aborted : rollback
-    Staged --> FileSynced
-    FileSynced --> Aborted : rollback
-    FileSynced --> FileClosed
-    FileClosed --> Aborted : rollback
-    FileClosed --> Renamed
-    Renamed --> Durable
-    Renamed --> DurabilityUncertain

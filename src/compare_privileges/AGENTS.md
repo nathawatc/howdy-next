@@ -8,6 +8,4 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related: [`../compare_sandbox/AGENTS.md`
 - Recheck tracing after dropping credentials, before installing seccomp (INV-CMP-ORDER-001).
 - Warn and continue for `kUnsupported` and `kUnsupportedArchitecture`. Filter construction and
   installation failures abort (INV-CMP-SECCOMP-001).
-- Keep the per-architecture golden and the unsupported-architecture rebuild in this module.
-  Add names for new syscalls or errno values in `tests/seccomp_allowlist_dump.cpp` and regenerate
-  the listing with the golden test.
+- Keep the filter checks, live probes, and unsupported-architecture rebuild in this module.

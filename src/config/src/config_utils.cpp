@@ -5,7 +5,6 @@
 #include "config_reader/internal.hpp"
 #include "config_schema/config_limits.hpp"
 #include "config_schema/config_schema.hpp"
-#include "config_utils/config_write_states.hpp"
 #include "config_utils/internal.hpp"
 #include "support/atomic_files.hpp"
 #include "support/file_security.hpp"
@@ -42,16 +41,11 @@ namespace howdy::native {
 
 	auto ReplaceConfigContentAtomically(const AbsolutePath &config_path, const std::string &content,
 	                                    const ConfigReplaceOptions &options) -> ConfigWriteResult {
-		using config_utils_internal::TraceConfigWrite;
-		using enum config_utils_internal::ConfigWriteState;
-
 		if (content.size() > kMaxConfigFileSize) {
-			TraceConfigWrite<kBegin, kRefused>();
 			return Failure(ConfigWriteStatus::kInvalidConfig,
 			               config_utils_internal::kUpdatedConfigTooLargeMessage);
 		}
 		if (const auto damage = FindConfigDamage(content); damage != ConfigDamage::kNone) {
-			TraceConfigWrite<kBegin, kRefused>();
 			return Failure(ConfigWriteStatus::kInvalidConfig,
 			               std::format("Config {}", ConfigDamageDescription(damage)));
 		}
@@ -59,29 +53,22 @@ namespace howdy::native {
 		auto initial_security =
 		    CheckSecureConfigPath(config_path, DefaultSecureOwnerUid(), options.validation_root);
 		if (!initial_security.ok) {
-			TraceConfigWrite<kBegin, kRefused>();
 			return config_utils_internal::PathFailure(std::move(initial_security));
 		}
-
-		TraceConfigWrite<kBegin, kPathChecked>();
 
 		std::optional<ValidatedLock> config_lock;
 		if (options.lock) {
 			auto acquired =
 			    config_utils_internal::AcquireConfigLock(config_path, options.validation_root);
 			if (!acquired.has_value()) {
-				TraceConfigWrite<kPathChecked, kRefused>();
 				return Failure(ConfigWriteStatus::kLockFailed, std::move(acquired.error()));
 			}
 			config_lock = std::move(*acquired);
 		}
 
-		TraceConfigWrite<kPathChecked, kWriteGuarded>();
-
 		if (options.validate_runtime) {
 			if (auto validation = ValidateConfigContent(content);
 			    validation.status != ConfigValidationStatus::kOk) {
-				TraceConfigWrite<kWriteGuarded, kRefused>();
 				return Failure(ConfigWriteStatus::kInvalidConfig, std::move(validation.message));
 			}
 		}
@@ -89,7 +76,6 @@ namespace howdy::native {
 		auto final_security =
 		    CheckSecureConfigPath(config_path, DefaultSecureOwnerUid(), options.validation_root);
 		if (!final_security.ok) {
-			TraceConfigWrite<kWriteGuarded, kRefused>();
 			return config_utils_internal::PathFailure(std::move(final_security));
 		}
 
@@ -97,11 +83,9 @@ namespace howdy::native {
 			auto expected = config_utils_internal::CheckExpectedContent(
 			    config_path, *options.expected_current_content, options.validation_root);
 			if (expected.status != ConfigWriteStatus::kOk) {
-				TraceConfigWrite<kWriteGuarded, kRefused>();
 				return expected;
 			}
 		}
-		TraceConfigWrite<kWriteGuarded, kReadyToStage>();
 		const auto install_result =
 		    config_utils_internal::InstallConfigContent(config_path, content, options.sync_parent);
 		if (!install_result.has_value()) {

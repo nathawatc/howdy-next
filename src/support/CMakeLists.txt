@@ -4,7 +4,6 @@
 howdy_add_module(
   support
   KIND os_boundary
-  TIER 2
   PIC
   SOURCES
     src/atomic_files.cpp
@@ -42,7 +41,5 @@ set_property(
 )
 
 if(BUILD_TESTING)
-  howdy_add_module_testing(
-    support SOURCES testing/src/commit_trace.cpp testing/src/syscall_faults.cpp
-  )
+  howdy_add_module_testing(support SOURCES testing/src/syscall_faults.cpp)
 endif()

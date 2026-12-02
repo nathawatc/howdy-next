@@ -91,19 +91,15 @@ target_link_libraries(
     howdy_config PkgConfig::INIREADER howdy_base howdy_config_schema howdy_support
 )
 
-add_executable(howdy_config_fault_matrix_test config_fault_matrix_test.cpp)
-howdy_configure_test_target(howdy_config_fault_matrix_test)
-target_link_libraries(howdy_config_fault_matrix_test PRIVATE howdy_config_testing
-                      howdy_support_testing
-  howdy_base howdy_config howdy_config_schema howdy_support
+howdy_add_native_test(
+ howdy_config_fault_matrix_test
+ native-config-fault-matrix
+ config_fault_matrix_test.cpp
 )
-add_test(NAME native-config-fault-matrix
-         COMMAND howdy_config_fault_matrix_test
-           "${CMAKE_CURRENT_SOURCE_DIR}/fault_matrix.tsv"
-           "${PROJECT_BINARY_DIR}/state-coverage/config_write.txt")
-set_tests_properties(native-config-fault-matrix PROPERTIES FIXTURES_SETUP howdy_config_trace)
-howdy_add_golden_test(native-config-write-state-diagram GOLDEN golden/config_write_states.mmd
-                     COMMAND ${howdy_test_emulator} "$<TARGET_FILE:howdy_config_fault_matrix_test>")
+target_link_libraries(
+  howdy_config_fault_matrix_test PRIVATE
+    howdy_support_testing howdy_base howdy_config howdy_config_schema howdy_support
+)
 
 howdy_add_native_test(
  howdy_config_template_test

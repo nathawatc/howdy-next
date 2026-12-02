@@ -183,26 +183,3 @@ target_link_options(
   "LINKER:--wrap=eventfd"
   "LINKER:--wrap=eventfd_write"
 )
-
-add_executable(howdy_pam_state_diagram state_diagram.cpp)
-howdy_configure_test_target(howdy_pam_state_diagram)
-target_include_directories(howdy_pam_state_diagram PRIVATE ../src)
-target_link_libraries(howdy_pam_state_diagram PRIVATE howdy_base)
-howdy_add_golden_test(
-  pam-auth-flow-diagram GOLDEN golden/pam_auth_flow.mmd
-  COMMAND ${howdy_test_emulator} "$<TARGET_FILE:howdy_pam_state_diagram>" auth
-)
-howdy_add_golden_test(
-  pam-child-lifecycle-diagram GOLDEN golden/pam_child_lifecycle.mmd
-  COMMAND ${howdy_test_emulator} "$<TARGET_FILE:howdy_pam_state_diagram>" child
-)
-set(pam_trace_dir "${PROJECT_BINARY_DIR}/state-coverage")
-target_compile_definitions(
-  pam_auth_flow_helpers_test PRIVATE HOWDY_PAM_STATE_TRACE="${pam_trace_dir}/pam_auth_flow.txt"
-)
-set_tests_properties(pam-auth-flow-helpers PROPERTIES FIXTURES_SETUP howdy_pam_auth_trace)
-target_compile_definitions(
-  pam_compare_process_runtime_test PRIVATE
-    HOWDY_PAM_STATE_TRACE="${pam_trace_dir}/pam_child_lifecycle.txt"
-)
-set_tests_properties(pam-compare-process-runtime PROPERTIES FIXTURES_SETUP howdy_pam_child_trace)

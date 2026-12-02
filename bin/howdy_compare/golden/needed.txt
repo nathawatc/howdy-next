@@ -1,7 +1,0 @@
-# howdy-compare: DT_NEEDED, version suffixes stripped, C/C++ runtime and ;distribution-dependent linkage omitted
-libINIReader.so
-libcrypto.so
-libopencv_core.so
-libopencv_imgproc.so
-libopencv_objdetect.so
-libopencv_videoio.so

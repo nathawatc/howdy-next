@@ -1,6 +1,5 @@
 #pragma once
 
-#include "base/state_trace.hpp"
 #include "capture_session.hpp"
 #include "compare_privileges/hardening_proofs.hpp"
 #include "compare_privileges/privileges.hpp"
@@ -35,7 +34,6 @@ namespace howdy::test::compare {
 
 	struct CompareEntrypointTestHooks {
 		native::CompareCaptureDependencies capture;
-		native::StateTraceSink             trace{};
 		native::FaceInferenceOperations    inference;
 		void                              *context        = nullptr;
 		ComparePrivilegeResult (*drop_privileges)(void *) = nullptr;
@@ -61,7 +59,6 @@ namespace howdy::test::compare {
 		    argc, argv, owner,
 		    {
 		        .capture         = hooks.capture,
-		        .trace           = hooks.trace,
 		        .inference       = hooks.inference,
 		        .context         = &hooks,
 		        .drop_privileges = [](void *context, SandboxLimitsProof &&limits)

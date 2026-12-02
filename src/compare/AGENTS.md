@@ -21,6 +21,6 @@ Parent: [`../AGENTS.md`](../AGENTS.md). Related:
   ownership of every announced fd and close each immediately after loading.
 - Delegate fd type, owner, mode, and link checks to `LoadRuntimeConfigFromFd` and
   `LoadUserModelsFromFd` rather than duplicating them here.
-- The hardening proofs and state diagram carry the ordering contract (INV-CMP-ORDER-001).
+- The hardening proof types carry the ordering contract (INV-CMP-ORDER-001).
   Load the ONNX files and open the camera before seccomp blocks file opens.
 - Keep engine and capture orchestration tests ONNX-free by injecting inference.

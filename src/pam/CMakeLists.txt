@@ -3,7 +3,7 @@ install(SCRIPT "${PROJECT_BINARY_DIR}/install_preflight-$<CONFIG>.cmake")
 add_subdirectory(po)
 
 howdy_add_module(
-  pam KIND os_boundary TIER 2 PIC
+  pam KIND os_boundary PIC
   SOURCES
     src/module/pam_options.cpp
     src/runtime/message_locale.cpp
@@ -31,7 +31,6 @@ howdy_add_module(
     src/module/confirmation_message.cpp
     src/module/status_mapping.cpp
     src/module/entrypoint.cpp
-    src/state_trace.cpp
     src/module/production_entrypoint.cpp
   PUBLIC_DEPS PAM::PAM
   PRIVATE_DEPS howdy_base howdy_config howdy_config_file howdy_config_schema howdy_install_paths

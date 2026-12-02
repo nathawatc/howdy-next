@@ -21,10 +21,11 @@ local guides add detail without relaxing these invariants.
 
 ## Build and CMake
 
-- Target CMake 3.31+ and C++23; build and test with `cmake --preset debug|release|asan|fuzz` and
-  `ctest --preset <same>`, and finish every change with `cmake -P cmake/verify.cmake` (gates for
-  the change's review tier; `verify-changes` skill). A test that cannot run instrumented (seccomp,
-  rlimits, ELF dependency goldens, privileges) carries the `no-sanitizer` label, which the `asan`
+- Target CMake 3.31+ and C++23; configure, build, and test with
+  `cmake --preset debug|release|asan|fuzz`, `cmake --build --preset <same> --parallel "$(nproc)"`,
+  and `ctest --preset <same>`. Finish with a full `debug` configure, build, and test run and
+  follow the `verify-changes` skill for checks relevant to the change. A test that cannot run
+  instrumented (seccomp, rlimits, privileges) carries the `no-sanitizer` label, which the `asan`
   test preset excludes, with the reason in a comment.
 - Resolve every pkg-config dependency through `howdy_pkg_check_modules()`
   (`cmake/howdy_pkg_config.cmake`) rather than `pkg_check_modules()` directly (header explains the
@@ -33,15 +34,6 @@ local guides add detail without relaxing these invariants.
   `src/<module>/tests/CMakeLists.txt` before assuming one file owns a suite.
 - Cover every install-time path rule in `cmake/install_config.cmake.in` with a case in
   `tests/cmake/install_config_test.cmake` (`native-howdy-install-config`).
-
-## Golden Artifacts
-
-- `howdy_add_golden_test()` (`cmake/howdy_golden.cmake`, label `golden`) compares a generated
-  artifact with a committed file: `DT_NEEDED` lists (`bin/*/golden/`), PAM exports, the compare
-  seccomp listing (`src/compare_privileges/tests/golden/`), the staged install tree, and the CTest inventory
-  (`tests/golden/`; superset, so tests may be added but not dropped or relabeled).
-- Never hand-edit a golden. Regenerate with `HOWDY_UPDATE_GOLDENS=1 ctest --preset debug -L golden`
-  and commit the diff with the change that caused it; the diff is the review surface.
 - `howdy_check_forbidden_closure()` (`cmake/howdy_link_closure.cmake`) fails configuration when a
   forbidden target is in a link closure; extend its `FORBIDDEN` list instead of adding prose rules.
 
@@ -63,15 +55,15 @@ local guides add detail without relaxing these invariants.
   virtual-interface frameworks.
 - Fix `clang-tidy` findings in production. Use `base/best_effort.hpp` for tolerated exceptions
   and named fields or `base/strong_types.hpp` types for same-typed adjacent parameters.
-  The repository checks allow exact suppressions at OS and ABI boundaries with an invariant tag.
-  Review changes to suppression lists, the test budget, and the clang-tidy lock as Tier 2.
+  Keep production clang-tidy suppressions at OS and PAM ABI boundaries and review their inline
+  changes and `.clang-tidy` changes in the diff.
 - Comment non-obvious *why* inline next to the code (rejected alternatives, security/ordering
   constraints, upstream workarounds) instead of narrating *what* code does or duplicating code-local
   rationale in `AGENTS.md`. A comment naming a workaround, temporary state, or known limitation
   carries the `INV-`/`UPS-` ID of its `docs/INVARIANTS.md` row; deferred-work markers never land.
 - When a review or correction exposes a rule, encode it as a check, a type, or a dependency rule
   first; add prose (here, or a `judgement` row in `docs/INVARIANTS.md`) only when none can express
-  it. `native-howdy-invariant-registry` keeps every row's cited tests and checks real.
+  it.
 - Update the nearest `AGENTS.md`, any affected `.agents/skills/*/SKILL.md`, and the
   `docs/INVARIANTS.md` rows in the same change whenever invariants, subsystem boundaries, or
   workflows change.

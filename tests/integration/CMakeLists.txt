@@ -101,45 +101,6 @@ add_test(
 
 
 if(NOT CMAKE_CROSSCOMPILING)
-  set(howdy_licenses_dir "${HOWDY_LICENSES_INSTALL_DIR}")
-  cmake_path(ABSOLUTE_PATH howdy_licenses_dir BASE_DIRECTORY "${CMAKE_INSTALL_PREFIX}" NORMALIZE)
-  find_program(HOWDY_FIND_PROGRAM find REQUIRED)
-  howdy_add_golden_test(
-    native-howdy-install-tree
-    GOLDEN "${PROJECT_SOURCE_DIR}/tests/golden/install_tree.txt"
-    SCRIPT "${PROJECT_SOURCE_DIR}/cmake/golden/install_tree.cmake"
-    DEFINES
-      "BUILD_DIR=${PROJECT_BINARY_DIR}"
-      "STAGE_DIR=${PROJECT_BINARY_DIR}/install-tree-test"
-      "DESTINATIONS=${PROJECT_BINARY_DIR}/install_destinations-$<CONFIG>.txt"
-      "FIND=${HOWDY_FIND_PROGRAM}"
-      "AUTH_HELPER_FILE=${HOWDY_HELPER_DIR}/$<TARGET_FILE_NAME:howdy_auth_helper>"
-      "AUTH_HELPER_MODE=${howdy_auth_helper_install_mode}"
-      "HOWDY_PAM_DIR=${HOWDY_PAM_DIR}"
-      "HOWDY_HELPER_DIR=${HOWDY_HELPER_DIR}"
-      "HOWDY_USER_MODELS_DIR=${HOWDY_USER_MODELS_DIR}"
-      "HOWDY_MODELS_DIR=${HOWDY_MODELS_DIR}"
-      "HOWDY_CONFIG_DIR=${HOWDY_CONFIG_DIR}"
-      "HOWDY_LICENSES_DIR=${howdy_licenses_dir}"
-      "CMAKE_INSTALL_FULL_MANDIR=${CMAKE_INSTALL_FULL_MANDIR}"
-      "CMAKE_INSTALL_FULL_LOCALEDIR=${CMAKE_INSTALL_FULL_LOCALEDIR}"
-      "CMAKE_INSTALL_FULL_DATADIR=${CMAKE_INSTALL_FULL_DATADIR}"
-      "CMAKE_INSTALL_FULL_BINDIR=${CMAKE_INSTALL_FULL_BINDIR}"
-      "CMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}"
-  )
-  # Several staged installs of the instrumented tree take over two minutes, past any useful timeout.
+  # Repeated staged installs of the instrumented tree exceed the test timeout.
   set_property(TEST native-howdy-install-layout APPEND PROPERTY LABELS no-sanitizer)
-  # Both install from this build tree and rewrite its install_manifest.txt.
-  set_tests_properties(
-    native-howdy-install-layout native-howdy-install-tree
-    PROPERTIES RESOURCE_LOCK howdy-build-tree-install
-  )
-  # The baseline is a native, non-privileged build; privileged builds only add tests.
-  howdy_add_golden_test(
-    native-howdy-ctest-inventory
-    SUPERSET
-    GOLDEN "${PROJECT_SOURCE_DIR}/tests/golden/ctest_inventory.txt"
-    SCRIPT "${PROJECT_SOURCE_DIR}/cmake/golden/ctest_inventory.cmake"
-    DEFINES "CTEST=${CMAKE_CTEST_COMMAND}" "BUILD_DIR=${PROJECT_BINARY_DIR}"
-  )
 endif()

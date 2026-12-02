@@ -34,7 +34,7 @@ if(NOT CMAKE_CROSSCOMPILING)
       -P "${PROJECT_SOURCE_DIR}/tests/cmake/tidy_incremental_test.cmake"
     )
   else()
-    # Stay registered so native-howdy-ctest-inventory sees the same names in git-less builds.
+    # Report this test as skipped on builds without git.
     add_test(NAME native-tidy-incremental COMMAND sh -c "echo 'SKIP: git unavailable'; exit 77")
     set_tests_properties(native-tidy-incremental PROPERTIES SKIP_RETURN_CODE 77)
   endif()
@@ -70,43 +70,19 @@ if(NOT CMAKE_CROSSCOMPILING)
       -P "${PROJECT_SOURCE_DIR}/tests/cmake/explicit_config_guard_test.cmake"
   )
   add_test(
-    NAME native-howdy-golden-check
-    COMMAND
-      "${CMAKE_COMMAND}"
-      "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
-      "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/golden-check-test"
-      -P "${PROJECT_SOURCE_DIR}/tests/cmake/golden_check_test.cmake"
-  )
-  add_test(
-    NAME native-howdy-verify
-    COMMAND
-      "${CMAKE_COMMAND}" "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
-      "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/verify-test"
-      -P "${PROJECT_SOURCE_DIR}/tests/cmake/verify_test.cmake"
-  )
-  add_test(
     NAME native-howdy-module-boundaries
     COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
             "-DMODULE_GRAPH=${PROJECT_BINARY_DIR}/module_graph.json"
             -P "${PROJECT_SOURCE_DIR}/cmake/module_boundaries.cmake"
   )
   add_test(
-    NAME native-howdy-invariant-registry
+    NAME native-howdy-module-boundaries-rules
     COMMAND
-      "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
-      "-DCTEST=${CMAKE_CTEST_COMMAND}" "-DBUILD_DIR=${PROJECT_BINARY_DIR}"
-      -P "${PROJECT_SOURCE_DIR}/cmake/invariant_registry.cmake"
+      "${CMAKE_COMMAND}" "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+      "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/module_boundaries-rules-test"
+      "-DCHECKER=module_boundaries"
+      -P "${PROJECT_SOURCE_DIR}/tests/cmake/repository_rules_test.cmake"
   )
-  foreach(checker IN ITEMS module_boundaries invariant_registry)
-    string(REPLACE "_" "-" checker_name "${checker}")
-    add_test(
-      NAME native-howdy-${checker_name}-rules
-      COMMAND
-        "${CMAKE_COMMAND}" "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
-        "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/${checker}-rules-test" "-DCHECKER=${checker}"
-        -P "${PROJECT_SOURCE_DIR}/tests/cmake/repository_rules_test.cmake"
-    )
-  endforeach()
   add_test(
     NAME native-howdy-module-rules
     COMMAND

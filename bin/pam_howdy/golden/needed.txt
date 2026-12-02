@@ -1,4 +1,0 @@
-# pam_howdy.so: DT_NEEDED, version suffixes stripped, C/C++ runtime and ;distribution-dependent linkage omitted
-libINIReader.so
-libevdev.so
-libpam.so

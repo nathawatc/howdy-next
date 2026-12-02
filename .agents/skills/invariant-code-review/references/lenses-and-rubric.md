@@ -93,8 +93,7 @@ Drop immediately (score 0) when a candidate is any of the following:
 - **Pre-existing untouched defect:** Exists solely in unmodified code outside the diff's causal
   blast radius.
 - **Formatter/linter-only noise:** Caught automatically by `clang-format`, `rumdl`, or `clang-tidy`,
-  or silenced with a justified `NOLINT` in tests or at a production site listed in
-  `tests/cmake/lint_suppressions.txt`.
+  or silenced with a justified `NOLINT` in tests or at an OS or PAM ABI boundary.
   A new production `NOLINT` elsewhere is a finding.
 - **Unscoped guideline:** Cited from an `AGENTS.md` belonging to an unrelated subsystem.
 

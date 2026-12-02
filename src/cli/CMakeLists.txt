@@ -1,5 +1,5 @@
 howdy_add_module(
-  cli KIND domain TIER 1
+  cli KIND domain
   SOURCES
     src/command_table.cpp
     src/add.cpp

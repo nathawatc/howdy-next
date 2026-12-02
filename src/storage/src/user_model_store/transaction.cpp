@@ -1,6 +1,5 @@
 #include "base/absolute_path.hpp"
 #include "base/path_component.hpp"
-#include "base/state_trace.hpp"
 #include "base/user_names.hpp"
 #include "internal.hpp"
 #include "storage/user_model_store.hpp"
@@ -17,7 +16,6 @@
 #include "support/secure_open.hpp"
 #include "user_model_codec/internal.hpp"
 #include "user_model_store/store_hooks.hpp"
-#include "user_model_store/transaction_states.hpp"
 
 #include <cerrno>
 #include <expected>
@@ -31,11 +29,6 @@
 #include <sys/types.h>
 
 namespace howdy::native::user_model_store_internal {
-
-	auto TransactionTraceSink() noexcept -> StateTraceSink & {
-		static constinit thread_local StateTraceSink sink;
-		return sink;
-	}
 
 	namespace {
 
@@ -141,18 +134,14 @@ namespace howdy::native::user_model_store_internal {
 		auto AbortStagedWrite(StagedFile &staged, AtomicFileCommitResult result)
 		    -> AtomicFileCommitResult {
 			staged.Cleanup();
-			TraceTransaction<kStaged, kWriteAborted>();
 			return result;
 		}
 
-		template <TransactionState from>
 		auto SyncCommittedMutation(const std::filesystem::path &path, const StoreHooks &hooks)
 		    -> AtomicFileCommitResult {
 			if (SyncModelsDirectory(path, hooks)) {
-				TraceTransaction<from, kDurable>();
 				return AtomicFileCommitResult::kCommitted;
 			}
-			TraceTransaction<from, kDurabilityUncertain>();
 			return AtomicFileCommitResult::kCommittedSyncFailed;
 		}
 
@@ -191,7 +180,6 @@ namespace howdy::native::user_model_store_internal {
 				}
 				return AbortStagedWrite(staged, FailedAtomicRenameCommitResult(exchange_result));
 			}
-			TraceTransaction<kStaged, kExchanged>();
 			// The exchange must have swapped out the opened model. If another actor replaced it
 			// after the identity check, exchange back and sync the directory before unlinking the
 			// staged file so a crash cannot leave the replacement under the staged name.
@@ -202,11 +190,9 @@ namespace howdy::native::user_model_store_internal {
 				        hooks.rollback_exchange_errno) == AtomicRenameResult::kSuccess &&
 				    SyncModelsDirectory(path, hooks)) {
 					staged.Cleanup();
-					TraceTransaction<kExchanged, kRestored>();
 					return *failure;
 				}
 				staged.Disarm();
-				TraceTransaction<kExchanged, kStateUncertain>();
 				return AtomicFileCommitResult::kStateUncertain;
 			}
 
@@ -217,7 +203,7 @@ namespace howdy::native::user_model_store_internal {
 				}
 			}
 			staged.Disarm();
-			return SyncCommittedMutation<kExchanged>(path, hooks);
+			return SyncCommittedMutation(path, hooks);
 		}
 
 		struct NamespaceLocked {
@@ -242,14 +228,12 @@ namespace howdy::native::user_model_store_internal {
 		                           const user_model_codec::Document &document,
 		                           const StoreHooks                 &hooks)
 		    -> std::expected<ReplacementStaged, AtomicFileCommitResult> {
-			const auto &path = target.path.Path();
-			TraceTransaction<kDecided, kWritePending>();
-			const bool creating   = !target.opened.file;
-			const auto serialized = user_model_codec::SerializeDocument(document);
+			const auto &path       = target.path.Path();
+			const bool  creating   = !target.opened.file;
+			const auto  serialized = user_model_codec::SerializeDocument(document);
 			if (!serialized.has_value() ||
 			    serialized->size() > user_model_limits::kMaxUserModelFileBytes ||
 			    !CleanupStaleWriteArtifacts(path)) {
-				TraceTransaction<kWritePending, kRefused>();
 				return std::unexpected(AtomicFileCommitResult::kNotCommitted);
 			}
 			if (hooks.before_write_staging) {
@@ -262,10 +246,8 @@ namespace howdy::native::user_model_store_internal {
 			                                         : StagedFileMetadataPolicy::kPreserveExisting,
 			                                StagedFileParentPolicy::kRequireExisting);
 			if (!staged.has_value()) {
-				TraceTransaction<kWritePending, kRefused>();
 				return std::unexpected(StagingFailureResult(path));
 			}
-			TraceTransaction<kWritePending, kStaged>();
 			if (hooks.fail_write || !WriteAllToFd(staged->Fd().Get(), *serialized)) {
 				return std::unexpected(
 				    AbortStagedWrite(*staged, AtomicFileCommitResult::kNotCommitted));
@@ -297,15 +279,7 @@ namespace howdy::native::user_model_store_internal {
 				hooks.after_write_identity_check(path);
 			}
 			if (creating) {
-				const auto result = CommitFirstModel(replacement.file, path, hooks);
-				if (result == AtomicFileCommitResult::kCommitted) {
-					TraceTransaction<kStaged, kDurable>();
-				} else if (result == AtomicFileCommitResult::kCommittedSyncFailed) {
-					TraceTransaction<kStaged, kDurabilityUncertain>();
-				} else {
-					TraceTransaction<kStaged, kWriteAborted>();
-				}
-				return result;
+				return CommitFirstModel(replacement.file, path, hooks);
 			}
 			if (!replacement.file.Fd().Close()) {
 				return AbortStagedWrite(replacement.file, AtomicFileCommitResult::kNotCommitted);
@@ -323,10 +297,8 @@ namespace howdy::native::user_model_store_internal {
 			if (AtomicRename({.from = aside, .to = path}, AtomicRenameMode::kNoReplace) !=
 			        AtomicRenameResult::kSuccess ||
 			    !SyncModelsDirectory(path, hooks)) {
-				TraceTransaction<kMovedAside, kStateUncertain>();
 				return AtomicFileCommitResult::kStateUncertain;
 			}
-			TraceTransaction<kMovedAside, kRestored>();
 			return result;
 		}
 
@@ -337,13 +309,10 @@ namespace howdy::native::user_model_store_internal {
 		// it leaves only a staged-prefix file that the next write removes.
 		auto RemoveOpenedFile(const std::filesystem::path &path, const ScopedFd *fd,
 		                      const StoreHooks &hooks) -> AtomicFileCommitResult {
-			TraceTransaction<kDecided, kRemoving>();
 			if (fd == nullptr) {
-				TraceTransaction<kRemoving, kRefused>();
 				return AtomicFileCommitResult::kNotCommitted;
 			}
 			if (const auto failure = IdentityFailure(path, fd); failure.has_value()) {
-				TraceTransaction<kRemoving, kRefused>();
 				return *failure;
 			}
 			if (hooks.before_delete_commit) {
@@ -355,12 +324,10 @@ namespace howdy::native::user_model_store_internal {
 			// Free the aside name, which only a removal a crash interrupted can still hold.
 			const auto target = AbsolutePath::Parse(aside.native());
 			if (!target) {
-				TraceTransaction<kRemoving, kRefused>();
 				return AtomicFileCommitResult::kNotCommitted;
 			}
 			const auto cleanup = UnlinkFile(*target);
 			if (!cleanup && cleanup.error() != ENOENT) {
-				TraceTransaction<kRemoving, kRefused>();
 				return AtomicFileCommitResult::kNotCommitted;
 			}
 			const auto move_result =
@@ -369,16 +336,13 @@ namespace howdy::native::user_model_store_internal {
 				// Removed or replaced since the identity check: the model changed.
 				if (const auto failure = IdentityFailure(path, fd);
 				    failure == AtomicFileCommitResult::kDestinationChanged) {
-					TraceTransaction<kRemoving, kRefused>();
 					return *failure;
 				}
 				// The aside name taken (EEXIST) leaves the model untouched; it did not change.
-				TraceTransaction<kRemoving, kRefused>();
 				return move_result == AtomicRenameResult::kDestinationExists
 				           ? AtomicFileCommitResult::kNotCommitted
 						   : FailedAtomicRenameCommitResult(move_result);
 			}
-			TraceTransaction<kRemoving, kMovedAside>();
 			if (const auto failure = IdentityFailure(aside, fd); failure.has_value()) {
 				return MoveAsideBack(aside, path, *failure, hooks);
 			}
@@ -390,7 +354,7 @@ namespace howdy::native::user_model_store_internal {
 			if (!removed && removed.error() != ENOENT) {
 				return MoveAsideBack(aside, path, AtomicFileCommitResult::kNotCommitted, hooks);
 			}
-			return SyncCommittedMutation<kMovedAside>(path, hooks);
+			return SyncCommittedMutation(path, hooks);
 		}
 
 		auto OpenFailure(UserModelStatus status, std::string message)
@@ -578,7 +542,6 @@ namespace howdy::native::user_model_store_internal {
 			[[nodiscard]] auto WriteDocument(const user_model_codec::Document &document) const
 			    -> AtomicFileCommitResult {
 				if (target_.opened.lock.Get() < 0) {
-					TraceTransaction<kDecided, kRefused>();
 					return AtomicFileCommitResult::kNotCommitted;
 				}
 				auto replacement = StageModelReplacement(target_, document, hooks_);
@@ -590,7 +553,6 @@ namespace howdy::native::user_model_store_internal {
 
 			[[nodiscard]] auto RemoveFile() const -> AtomicFileCommitResult {
 				if (target_.opened.lock.Get() < 0) {
-					TraceTransaction<kDecided, kRefused>();
 					return AtomicFileCommitResult::kNotCommitted;
 				}
 				return RemoveOpenedFile(target_.path.Path(), ModelDescriptor(target_.opened),
@@ -770,7 +732,6 @@ namespace howdy::native::user_model_store_internal {
 		                            MutationDecision decision) -> UserModelMutationResult {
 			switch (decision.action) {
 				case MutationAction::kAbort:
-					TraceTransaction<kDecided, kRefused>();
 					// An abort never reports success, whatever status the decider gave it.
 					if (decision.status == UserModelStatus::kOk) {
 						return MutationFailure(UserModelStatus::kParseError,
@@ -805,7 +766,6 @@ namespace howdy::native::user_model_store_internal {
 					};
 				}
 			}
-			TraceTransaction<kDecided, kRefused>();
 			return MutationFailure(UserModelStatus::kParseError,
 			                       "Internal user model store invariant failed");
 		}
@@ -818,22 +778,17 @@ namespace howdy::native::user_model_store_internal {
 		const bool allow_missing = options.existence == MutationExistence::kAllowMissing;
 		auto       locked        = LockAndRevalidateForMutation(config, user, allow_missing);
 		if (!locked) {
-			TraceTransaction<kBegin, kRefused>();
 			return std::move(locked.error());
 		}
-
-		TraceTransaction<kBegin, kGuarded>();
 
 		MutationContext context;
 		if (auto failure = PopulateMutationContext(
 		        config, locked->path.Path(), ModelDescriptor(locked->opened), options, &context)) {
-			TraceTransaction<kGuarded, kRefused>();
 			return std::move(*failure);
 		}
 
 		const UserModelStoreTransaction transaction(std::move(*locked), config.hooks);
 		auto                            decision = decide(context);
-		TraceTransaction<kGuarded, kDecided>();
 		return CommitMutationDecision(transaction, context.document, std::move(decision));
 	}
 

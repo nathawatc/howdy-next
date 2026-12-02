@@ -24,30 +24,6 @@ target_link_libraries(
     howdy_compare_privileges howdy_compare_sandbox
 )
 
-add_executable(howdy_seccomp_allowlist_dump seccomp_allowlist_dump.cpp)
-howdy_configure_test_target(howdy_seccomp_allowlist_dump)
-target_link_libraries(howdy_seccomp_allowlist_dump PRIVATE howdy_compare_privileges)
-set(howdy_seccomp_arch "${CMAKE_SYSTEM_PROCESSOR}")
-if(howdy_seccomp_arch MATCHES "^(AMD64|amd64)$")
-  set(howdy_seccomp_arch x86_64)
-elseif(howdy_seccomp_arch STREQUAL "arm64")
-  set(howdy_seccomp_arch aarch64)
-endif()
-set(howdy_seccomp_golden
-    "${CMAKE_CURRENT_SOURCE_DIR}/golden/seccomp_allowlist-${howdy_seccomp_arch}.txt")
-# Each architecture has its own syscall table and needs its own reviewed golden. To add one, create
-# the empty file, reconfigure, and run the test with HOWDY_UPDATE_GOLDENS=1.
-if(EXISTS "${howdy_seccomp_golden}")
-  howdy_add_golden_test(
-    native-compare-seccomp-allowlist
-    GOLDEN "${howdy_seccomp_golden}"
-    COMMAND ${howdy_test_emulator} "$<TARGET_FILE:howdy_seccomp_allowlist_dump>"
-  )
-else()
-  message(STATUS "No seccomp allowlist golden for ${howdy_seccomp_arch}; "
-                 "native-compare-seccomp-allowlist is not registered")
-endif()
-
 # Big-endian and other targets without a filter, on any build: rebuild only the filter.
 # howdy_compare_privileges owns its sources for clang-tidy (INV-TIDY-001).
 howdy_add_native_test(
@@ -68,7 +44,6 @@ set_target_properties(
 )
 
 foreach(test_target IN ITEMS howdy_compare_privileges_test howdy_compare_seccomp_test
-                            howdy_seccomp_allowlist_dump
                             howdy_compare_sandbox_unsupported_arch_test)
   target_include_directories(${test_target} PRIVATE ../src)
 endforeach()

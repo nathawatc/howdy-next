@@ -1,14 +1,13 @@
 # One folder, one module, one target.
 #
-# howdy_add_module(<name> KIND <pure|domain|os_boundary|interface> TIER <1|2>
+# howdy_add_module(<name> KIND <pure|domain|os_boundary|interface>
 #                  [TARGET <target>] [SOURCES <file>...] [PUBLIC_DEPS <dep>...]
-#                  [PRIVATE_DEPS <dep>...] [TIER2_PATHS <path>...] [PIC])
+#                  [PRIVATE_DEPS <dep>...] [PIC])
 #   Creates the module's target (howdy_<name> unless TARGET is given) from src/<name>: a STATIC
 #   library when SOURCES are given, else INTERFACE. include/ is the PUBLIC include directory and
-#   src/ the PRIVATE one, so a module sees another only by linking it. KIND and TIER are checked by
-#   howdy_finalize_modules() and recorded in module_graph.json; TIER2_PATHS lists files inside a
-#   Tier 1 module that review as Tier 2. PIC builds position-independent code, required of every
-#   static library pam_howdy links.
+#   src/ the PRIVATE one, so a module sees another only by linking it.
+#   howdy_finalize_modules() records KIND and dependencies in module_graph.json.
+#   PIC builds position-independent code, required of every static library pam_howdy links.
 #
 # howdy_add_module_testing(<name> [SOURCES <file>...] [PUBLIC_DEPS <dep>...])
 #   Creates howdy_<name>_testing from src/<name>/testing: the module's cross-module test seam.
@@ -22,7 +21,7 @@
 
 function(howdy_add_module name)
   cmake_parse_arguments(
-    PARSE_ARGV 1 arg "PIC" "KIND;TIER;TARGET" "SOURCES;PUBLIC_DEPS;PRIVATE_DEPS;TIER2_PATHS"
+    PARSE_ARGV 1 arg "PIC" "KIND;TARGET" "SOURCES;PUBLIC_DEPS;PRIVATE_DEPS"
   )
   if(arg_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "howdy_add_module(${name}): unexpected arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -30,9 +29,6 @@ function(howdy_add_module name)
   if(NOT arg_KIND MATCHES "^(pure|domain|os_boundary|interface)$")
     message(FATAL_ERROR "howdy_add_module(${name}): KIND must be pure, domain, os_boundary or "
                         "interface, not '${arg_KIND}'")
-  endif()
-  if(NOT arg_TIER MATCHES "^[12]$")
-    message(FATAL_ERROR "howdy_add_module(${name}): TIER must be 1 or 2")
   endif()
   set(target "howdy_${name}")
   if(arg_TARGET)
@@ -72,8 +68,6 @@ function(howdy_add_module name)
   endif()
   set_target_properties(
     ${target} PROPERTIES HOWDY_MODULE "${name}" HOWDY_MODULE_KIND "${arg_KIND}"
-                         HOWDY_MODULE_TIER "${arg_TIER}"
-                         HOWDY_MODULE_TIER2_PATHS "${arg_TIER2_PATHS}"
   )
   set_property(GLOBAL APPEND PROPERTY HOWDY_MODULES "${name}")
   set_property(GLOBAL PROPERTY "HOWDY_MODULE_TARGET_${name}" "${target}")
@@ -353,26 +347,16 @@ function(howdy_finalize_modules)
     endforeach()
   endif()
 
-  # (h) The module graph, read by cmake/verify_tier.cmake for review tiers.
+  # (h) The module graph, read by cmake/module_include_rules.cmake.
   set(json "{\"modules\":[]}")
   set(index 0)
   foreach(module IN LISTS modules)
     get_property(target GLOBAL PROPERTY "HOWDY_MODULE_TARGET_${module}")
     get_target_property(kind ${target} HOWDY_MODULE_KIND)
-    get_target_property(tier ${target} HOWDY_MODULE_TIER)
-    get_target_property(tier2_paths ${target} HOWDY_MODULE_TIER2_PATHS)
     set(entry "{}")
     string(JSON entry SET "${entry}" name "\"${module}\"")
     string(JSON entry SET "${entry}" target "\"${target}\"")
     string(JSON entry SET "${entry}" kind "\"${kind}\"")
-    string(JSON entry SET "${entry}" tier "${tier}")
-    set(paths_json "[]")
-    set(path_index 0)
-    foreach(path IN LISTS tier2_paths)
-      string(JSON paths_json SET "${paths_json}" ${path_index} "\"src/${module}/${path}\"")
-      math(EXPR path_index "${path_index} + 1")
-    endforeach()
-    string(JSON entry SET "${entry}" tier2_paths "${paths_json}")
     foreach(graph_key IN ITEMS deps public_deps)
       set(deps_json "[]")
       set(dep_index 0)

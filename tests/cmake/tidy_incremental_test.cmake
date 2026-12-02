@@ -281,4 +281,40 @@ if(git_failure_message EQUAL -1)
  )
 endif()
 
+# A fixture .clang-tidy change must not trigger a full compile-database run.
+run_git(add -- src bin tests other)
+run_git(-c commit.gpgsign=false commit --quiet -m "Record source fixtures")
+file(MAKE_DIRECTORY "${fixture_root}/tests/cmake/fixtures/demo/base")
+file(WRITE "${fixture_root}/tests/cmake/fixtures/demo/base/.clang-tidy" "Checks: '*'\n")
+file(WRITE "${run_tidy}" "#!/bin/sh\nprintf '%s\\n' \"$@\" > '${tidy_log}'\n")
+file(REMOVE "${tidy_log}")
+set(ENV{PATH} "${fake_bin}:${old_path}")
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${build_dir}" -DBASE=HEAD
+          -P "${fixture_root}/cmake/tidy_incremental.cmake"
+  WORKING_DIRECTORY "${fixture_root}"
+  COMMAND_ERROR_IS_FATAL ANY
+)
+set(ENV{PATH} "${old_path}")
+if(EXISTS "${tidy_log}")
+  message(FATAL_ERROR "Fixture .clang-tidy change must not invoke run-clang-tidy")
+endif()
+file(REMOVE_RECURSE "${fixture_root}/tests/cmake")
+
+# A root config-only change must run the whole database without scanning dependencies.
+file(WRITE "${fixture_root}/.clang-tidy" "Checks: '*'\n")
+file(REMOVE "${tidy_log}")
+set(ENV{PATH} "${fake_bin}:${old_path}")
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${build_dir}" -DBASE=HEAD
+          -P "${fixture_root}/cmake/tidy_incremental.cmake"
+  WORKING_DIRECTORY "${fixture_root}"
+  COMMAND_ERROR_IS_FATAL ANY
+)
+set(ENV{PATH} "${old_path}")
+file(READ "${tidy_log}" tidy_args)
+if(NOT tidy_args STREQUAL "-p\n${build_dir}\n-quiet\n-hide-progress\n")
+  message(FATAL_ERROR "Expected a full clang-tidy run, got '${tidy_args}'")
+endif()
+
 file(REMOVE_RECURSE "${HOWDY_TEST_ROOT}")

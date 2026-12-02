@@ -5,14 +5,10 @@ description: Build, test, and run incremental clang-tidy locally. Use when compi
 
 # Verify Changes Locally
 
-Iterate with focused builds and tests, then finish with the single entrypoint,
-`cmake -P cmake/verify.cmake`, which runs every gate the change's review tier requires.
-
 ## Steps
 
-1. **Focused iteration** — configure a preset, build the affected target, and run matching CTest
-   suites (check `src/<module>/tests/CMakeLists.txt` when a suite spans
-   multiple TUs):
+1. **Focused iteration** — configure a preset, build the affected target, and run matching
+   CTest suites (check `src/<module>/tests/CMakeLists.txt` when a suite spans multiple TUs):
 
    ```sh
    cmake --preset debug
@@ -20,49 +16,27 @@ Iterate with focused builds and tests, then finish with the single entrypoint,
    ctest --preset debug -R <regex>
    ```
 
-   `cmake -DSCOPE=module:<compare|pam|...> -P cmake/verify.cmake` runs the debug
-   build and suites, incremental clang-tidy, the module's fuzzers, goldens, and repository rules.
-
-2. **Golden artifacts** — when a golden fails because of an intended change, regenerate and review
-   the diff (root `AGENTS.md`, Golden Artifacts):
-
-   ```sh
-   cmake -DGATES=G7 -DUPDATE_GOLDENS=ON -P cmake/verify.cmake
-   git diff -- '*golden*'
-   ```
-
-3. **Repository rules** — after editing comments, suppressions, CMake flags, `.clang-tidy`, or
-   `docs/INVARIANTS.md`, run the rule and registry checks and follow each finding's `fix:` line.
-   Reconfigure debug whenever module dependencies change so the checks read the current graph.
-   `HOWDY-OS-HEADER` points to the owner of a direct system header. `HOWDY-API-RAW` points to the
-   capability factory a public API should use:
+2. **Full debug verification** — configure, build, and run all debug CTests:
 
    ```sh
    cmake --preset debug
-   cmake -DGATES=G8,G9 -P cmake/verify.cmake
+   cmake --build --preset debug --parallel "$(nproc)"
+   ctest --preset debug
    ```
 
-4. **Full verification** — before closing a change:
+3. **Incremental clang-tidy** — run for changed C/C++ files or lint configuration. The shared
+   script runs full clang-tidy when a `.clang-tidy` file changes, locally and in GitHub CI.
+   Use `build/debug` because release fortification triggers false positives:
 
    ```sh
-   cmake -P cmake/verify.cmake
+   cmake --build --preset debug --target howdy_version_metadata
+   cmake -DBUILD_DIR=build/debug -DBASE="$(git merge-base HEAD main)" -P cmake/tidy_incremental.cmake
    ```
 
-   It prints `PASS|FAIL|SKIP <gate> <seconds>s` per gate (G1 debug, G2 release with
-   `-Werror`, G3 non-unity, G4 incremental clang-tidy against `main`, G5 ASan/UBSan, G6 fuzzers
-   for changed code, G7 goldens, G8 repository rules, G9 invariant registry, fault matrices, and
-   state coverage, G12 test inventory),
-   then `TIER=<n> RESULT=<PASS|FAIL> REPORT=build/verify/report.md`. A failing gate prints the start
-   of its log; the full log is `build/verify/<gate>.log`. Paste the report into the pull request.
-   A `REQUIRED G10` or `REQUIRED G11` line means the change also needs the privileged e2e suite
-   (`run-privileged-e2e` skill, then `-DGATES=G10` under `run0`) or the containers
-   (`-DWITH_CONTAINERS=ON`, `run-local-ci` skill).
-
-   G4 always uses `build/debug`, never `build/release` (`_FORTIFY_SOURCE=3` triggers false
-   positives; see `cmake/tidy_incremental.cmake`), and runs a full `run-clang-tidy` when a
-   `.clang-tidy` or `tests/cmake/lint_config.lock` changed.
+4. **Additional checks** — use release or ASan when the change calls for them. Follow
+   `run-fuzzers` for changes to the protocol decoder or INI editor and `run-privileged-e2e`
+   for changes at the installed PAM/setuid boundary.
 
 ## Done Criteria
 
-- `cmake -P cmake/verify.cmake` ends with `RESULT=PASS`, and any `REQUIRED` gate was run.
-- Golden diffs in the report are intended and reviewed.
+- The full `debug` build and CTest suite and any relevant additional checks pass.

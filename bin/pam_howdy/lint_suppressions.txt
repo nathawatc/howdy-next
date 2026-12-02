@@ -1,5 +1,0 @@
-SUP-OSB|bin/pam_howdy/unsupported_entrypoints.cpp|// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)|INV-PAM-ABI
-SUP-OSB|bin/pam_howdy/unsupported_entrypoints.cpp|// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)|INV-PAM-ABI
-SUP-OSB|bin/pam_howdy/unsupported_entrypoints.cpp|// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)|INV-PAM-ABI
-SUP-OSB|bin/pam_howdy/unsupported_entrypoints.cpp|// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)|INV-PAM-ABI
-SUP-OSB|bin/pam_howdy/unsupported_entrypoints.cpp|// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)|INV-PAM-ABI

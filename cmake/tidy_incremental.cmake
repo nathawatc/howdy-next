@@ -27,7 +27,7 @@ find_program(git_executable NAMES git REQUIRED)
 find_program(clang_scan_deps_executable NAMES clang-scan-deps REQUIRED)
 find_program(run_clang_tidy_executable NAMES run-clang-tidy REQUIRED)
 
-set(watched_paths src bin tools tests)
+set(watched_paths .clang-tidy src bin tools tests)
 execute_process(COMMAND "${git_executable}" -c core.quotePath=false diff
                 --name-only "${BASE}" -- ${watched_paths} WORKING_DIRECTORY
                 "${project_root}" OUTPUT_VARIABLE changed_output
@@ -40,7 +40,7 @@ set(worktree_output "${changed_output}${untracked_output}")
 string(REPLACE "\r\n" "\n" worktree_output "${worktree_output}")
 string(REGEX REPLACE "\n+$" "" worktree_output "${worktree_output}")
 if(worktree_output STREQUAL "")
-  message(STATUS "No changed files under src/, bin/, tools/, or tests/")
+  message(STATUS "No changed lint configuration or files under src/, bin/, tools/, or tests/")
   return()
 endif()
 string(REPLACE ";" "\\;" worktree_output "${worktree_output}")
@@ -49,6 +49,15 @@ string(REPLACE "\n" ";" changed_files "${worktree_output}")
 set(changed_sources)
 set(changed_headers)
 foreach(path IN LISTS changed_files)
+  if(path MATCHES "(^|/)\\.clang-tidy$" AND NOT path MATCHES "^tests/cmake/fixtures/")
+    message(STATUS "Running clang-tidy on all translation units because the configuration changed")
+    execute_process(
+      COMMAND "${run_clang_tidy_executable}" -p "${build_dir}" -quiet -hide-progress
+      WORKING_DIRECTORY "${project_root}"
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+    return()
+  endif()
   get_filename_component(extension "${path}" EXT)
   string(TOLOWER "${extension}" extension)
   if(extension MATCHES "^\\.(c|cc|cpp|cxx)$")

@@ -1,1 +1,0 @@
-# howdy-auth-helper: DT_NEEDED, version suffixes stripped, C/C++ runtime and ;distribution-dependent linkage omitted

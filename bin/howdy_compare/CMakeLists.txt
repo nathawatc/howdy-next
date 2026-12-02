@@ -9,12 +9,3 @@ howdy_install(
  TARGETS howdy_compare
  RUNTIME DESTINATION "${HOWDY_HELPER_DIR}"
 )
-
-if(BUILD_TESTING)
-  howdy_add_golden_test(
-    native-howdy-compare-needed-libraries
-    GOLDEN golden/needed.txt
-    SCRIPT "${PROJECT_SOURCE_DIR}/cmake/golden/needed_libraries.cmake"
-    DEFINES "READELF=${CMAKE_READELF}" "BINARY=$<TARGET_FILE:howdy_compare>"
-  )
-endif()

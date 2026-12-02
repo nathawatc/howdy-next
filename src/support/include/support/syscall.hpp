@@ -8,8 +8,7 @@
 namespace howdy::native {
 
 	// Every libc call support makes on a descriptor or path. Each goes through support's private
-	// syscall table, the one place howdy_support_testing injects faults; the fault matrix
-	// (src/support/tests/fault_matrix.tsv) has a row for each value and each fault it can take.
+	// syscall table, the one place howdy_support_testing injects faults.
 	enum class Syscall : std::uint8_t {
 		kOpenat,
 		kFstat,

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.31)
 
-# Runs a repository rule checker (CHECKER: module_boundaries or invariant_registry) against
+# Runs a repository rule checker (CHECKER: module_boundaries) against
 # tests/cmake/fixtures/<CHECKER>/. The base tree must pass. Every other directory is overlaid on
 # the base and must fail with HOWDY-<RULE>, where <RULE> is the directory name up to its first
 # '.', and every finding must carry non-empty why:, fix: and docs: lines.

@@ -5,7 +5,6 @@
 #include "config_schema/runtime_config.hpp"
 #include "install_paths/install_paths.hpp"
 #include "module/auth_eligibility.hpp"
-#include "module/auth_flow/states.hpp"
 #include "module/caller_thread.hpp"
 #include "module/confirmation_message.hpp"
 #include "module/pam_options.hpp"
@@ -215,10 +214,7 @@ namespace howdy::pam::auth_flow {
 	auto IdentifyWithDependencies(const CallerThreadToken &token, pam_handle_t *pamh,
 	                              PamModuleArguments arguments, bool ask_auth_tok,
 	                              const IdentifyDependencies &dependencies) -> int {
-		using state::TraceAuthFlow;
-		using enum state::AuthFlowState;
 		if (!token.Check() || pamh == nullptr) {
-			TraceAuthFlow<kBegin, kRefused>();
 			return PAM_SYSTEM_ERR;
 		}
 		// Custom install prefixes require Howdy's domain to map to its configured locale directory.
@@ -227,11 +223,9 @@ namespace howdy::pam::auth_flow {
 		const char *username = nullptr;
 		int         pam_res  = GetUsername(token, pamh, &username);
 		if (pam_res != PAM_SUCCESS) {
-			TraceAuthFlow<kBegin, kRefused>();
 			return pam_res;
 		}
 
-		TraceAuthFlow<kBegin, kUserKnown>();
 		howdy::pam::RuntimeSession runtime_session(
 		    {.config_path = kConfiguredConfigPath, .user_models_dir = kConfiguredUserModelsDir},
 		    dependencies.runtime_owner_uid, dependencies.runtime_session);
@@ -242,14 +236,12 @@ namespace howdy::pam::auth_flow {
 			if (!runtime_result.error_message.empty()) {
 				PamLog(token, pamh, LOG_ERR, runtime_result.error_message.c_str());
 			}
-			TraceAuthFlow<kUserKnown, kRefused>();
 			return PAM_SYSTEM_ERR;
 		}
 
 		if (!howdy::pam::RuntimeSessionLoadSucceeded(runtime_result) ||
 		    !runtime_result.config_result.config.has_value()) {
 			PamLog(token, pamh, LOG_ERR, runtime_result.config_result.error_message.c_str());
-			TraceAuthFlow<kUserKnown, kRefused>();
 			return PAM_SYSTEM_ERR;
 		}
 		const auto &config = *runtime_result.config_result.config;
@@ -257,11 +249,9 @@ namespace howdy::pam::auth_flow {
 		const auto coordinator_timeout = howdy::pam::PromptCoordinatorTimeout::Create(
 		    std::chrono::seconds(config.video.timeout) + kCompareStartupGrace);
 		if (!coordinator_timeout.has_value()) {
-			TraceAuthFlow<kUserKnown, kRefused>();
 			return PAM_SYSTEM_ERR;
 		}
 
-		TraceAuthFlow<kUserKnown, kRuntimeReady>();
 		const auto eligibility_result =
 		    howdy::pam::auth_eligibility::EvaluateAuthenticationEligibility(
 		        token, pamh, config, username,
@@ -274,15 +264,12 @@ namespace howdy::pam::auth_flow {
 		LogEligibilityResult(token, pamh, eligibility_result);
 		pam_res = MapAuthenticationEligibility(eligibility_result);
 		if (pam_res != PAM_SUCCESS) {
-			TraceAuthFlow<kRuntimeReady, kSkipped>();
 			return pam_res;
 		}
 
-		TraceAuthFlow<kRuntimeReady, kEligible>();
 		howdy::pam::PamConversation conversation;
 		pam_res = howdy::pam::PamConversation::Acquire(token, pamh, &conversation);
 		if (pam_res != PAM_SUCCESS) {
-			TraceAuthFlow<kEligible, kRefused>();
 			return pam_res;
 		}
 		// PAM_SILENT asks for no informational or error messages. The password prompt does not
@@ -294,7 +281,6 @@ namespace howdy::pam::auth_flow {
 			return silent ? PAM_SUCCESS : conversation.Send(token, message);
 		};
 
-		TraceAuthFlow<kEligible, kPromptReady>();
 		SendDetectionNotice(token, pamh, config, conv_function);
 
 		const PamOptions pam_options         = ParsePamOptions(arguments);
@@ -310,14 +296,8 @@ namespace howdy::pam::auth_flow {
 		    .model_fd  = runtime_session.ModelFd(),
 		};
 
-		const int result = MapPromptResult(token, pamh, coordinator.Run(token, compare_request),
-		                                   username, config, conv_function);
-		if (result == PAM_SYSTEM_ERR) {
-			TraceAuthFlow<kPromptReady, kRefused>();
-		} else {
-			TraceAuthFlow<kPromptReady, kComplete>();
-		}
-		return result;
+		return MapPromptResult(token, pamh, coordinator.Run(token, compare_request), username,
+		                       config, conv_function);
 	}
 
 }  // namespace howdy::pam::auth_flow

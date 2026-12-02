@@ -10,7 +10,6 @@ project(
 
 include(cmake/howdy_cross_compilation.cmake)
 include(cmake/howdy_fuzzing.cmake)
-include(cmake/howdy_golden.cmake)
 include(cmake/howdy_link_closure.cmake)
 include(cmake/howdy_module.cmake)
 include(cmake/howdy_sanitizers.cmake)

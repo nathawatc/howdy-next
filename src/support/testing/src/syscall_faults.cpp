@@ -13,6 +13,15 @@
 
 namespace howdy::native::support_testing {
 
+	namespace {
+
+		auto ThreadFiredSyscalls() noexcept -> std::array<bool, kAllSyscalls.size()> & {
+			static thread_local std::array<bool, kAllSyscalls.size()> fired{};
+			return fired;
+		}
+
+	}  // namespace
+
 	struct ScopedSyscallFaults::State {
 		std::vector<Fault>                   faults;
 		std::vector<bool>                    fired;
@@ -27,7 +36,8 @@ namespace howdy::native::support_testing {
 				if (fault.call != call || fault.nth != count || state.fired.at(index)) {
 					continue;
 				}
-				state.fired.at(index) = true;
+				state.fired.at(index)                                    = true;
+				ThreadFiredSyscalls().at(static_cast<std::size_t>(call)) = true;
 				return std::visit(
 				    [](const auto &kind) -> syscalls::Decision {
 					    using Kind = std::decay_t<decltype(kind)>;
@@ -70,6 +80,10 @@ namespace howdy::native::support_testing {
 			fired += value ? 1U : 0U;
 		}
 		return fired;
+	}
+
+	auto FiredSyscalls() noexcept -> const std::array<bool, kAllSyscalls.size()> & {
+		return ThreadFiredSyscalls();
 	}
 
 }  // namespace howdy::native::support_testing

@@ -1,9 +1,0 @@
-stateDiagram-v2
-    Begin --> CallerVerified
-    Begin --> Refused : fail closed
-    CallerVerified --> Authorized
-    CallerVerified --> Refused : fail closed
-    Authorized --> FilesOpened
-    Authorized --> Refused : fail closed
-    FilesOpened --> Sent
-    FilesOpened --> Refused : fail closed

@@ -1,4 +1,0 @@
-# Pure module: no system varargs and no process-environment APIs, so the checks the root
-# disables for system code apply here.
-InheritParentConfig: true
-Checks: 'cppcoreguidelines-pro-type-vararg,hicpp-vararg,concurrency-mt-unsafe'

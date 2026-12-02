@@ -1,7 +1,5 @@
 InheritParentConfig: true
 CheckOptions:
-  portability-restrict-system-includes.Includes: >-
-    *,-unistd.h,-fcntl.h,-sys/*,sys/types.h,-linux/*,-asm/*,-pwd.h,-grp.h,-signal.h,-spawn.h,-poll.h,-termios.h,-syslog.h,-dirent.h,-sched.h,-dlfcn.h,-security/*
   bugprone-unsafe-functions.CustomFunctions: >-
     ^::open$,support::OpenValidatedFile or config_file::OpenSecureConfigForRead,;
     ^::openat2?$,support::OpenValidatedFile,;

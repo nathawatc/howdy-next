@@ -1,6 +1,5 @@
 #pragma once
 
-#include "base/state_trace.hpp"
 #include "capture_session.hpp"
 #include "compare_privileges/hardening_proofs.hpp"
 #include "compare_privileges/privileges.hpp"
@@ -16,7 +15,6 @@ namespace howdy::native {
 	// Test seam for capture, inference, tracing hardening, and the privilege transition.
 	struct CompareEntrypointDependencies {
 		CompareCaptureDependencies capture;
-		StateTraceSink             trace{};
 		FaceInferenceOperations    inference;
 		void                      *context = nullptr;
 		std::expected<DroppedPrivilegesProof, ComparePrivilegeError> (*drop_privileges)(

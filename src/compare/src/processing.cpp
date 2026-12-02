@@ -4,7 +4,6 @@
 #include "capture_session.hpp"
 #include "compare_privileges/hardening_proofs.hpp"
 #include "compare_sandbox/sandbox.hpp"
-#include "entrypoint/hardening_states.hpp"
 #include "entrypoint/internal.hpp"
 #include "protocol/compare_exit.hpp"
 
@@ -56,25 +55,18 @@ namespace howdy::native::compare_processing_internal {
 			return capture_open;
 		}
 
-		using compare_entrypoint_private::TraceHardening;
-		using enum compare_entrypoint_private::HardeningState;
 		auto dropped = dependencies.drop_privileges(dependencies.context, std::move(limits));
 		if (!dropped) {
-			TraceHardening<kLimitsApplied, kRefused>(dependencies.trace);
 			return std::move(dropped.error());
 		}
-		TraceHardening<kLimitsApplied, kCredentialsDropped>(dependencies.trace);
 		const auto lockdown = dependencies.apply_seccomp(dependencies.context, std::move(*dropped));
 		if (!lockdown) {
-			TraceHardening<kCredentialsDropped, kRefused>(dependencies.trace);
 			compare_entrypoint_private::ReportSeccompFailure(lockdown.error());
 			return CompareExit::kAbort;
 		}
-		TraceHardening<kCredentialsDropped, kLockedDown>(dependencies.trace);
 		compare_entrypoint_private::ReportSeccompFailure(lockdown->Result());
 
 		dependencies.construct_engine(dependencies.context, *lockdown);
-		TraceHardening<kLockedDown, kEngineReady>(dependencies.trace);
 		dependencies.reset_timeout(dependencies.context);
 
 		// Warm-up is optional: real inference decides the outcome, so neither a warm-up that throws

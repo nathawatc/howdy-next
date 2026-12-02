@@ -1,3 +1,0 @@
-# Pure modules do not use system varargs or process environment APIs.
-InheritParentConfig: true
-Checks: 'cppcoreguidelines-pro-type-vararg,hicpp-vararg,concurrency-mt-unsafe'

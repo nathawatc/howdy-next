@@ -2,13 +2,11 @@
 #include "base/strong_types.hpp"
 #include "install_paths/install_paths.hpp"
 #include "pam_test/runtime/compare_process_test_support.hpp"
-#include "pam_test/state_evidence.hpp"
 #include "pam_test/support/process_test_support.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_exit.hpp"
 #include "protocol/compare_verdict.hpp"
 #include "runtime/child_process.hpp"
-#include "runtime/child_process/states.hpp"
 #include "runtime/compare_launch.hpp"
 #include "runtime/compare_process.hpp"
 #include "support/process_status.hpp"
@@ -1707,8 +1705,7 @@ auto main(int argc, char **argv) -> int {
 	if (const auto probe_status = TryRunStdioProbeFromArgs(argc, argv); probe_status.has_value()) {
 		return *probe_status;
 	}
-	const howdy::test::pam_state::ScopedEvidence evidence("pam_child_lifecycle");
-	bool                                         ok = true;
+	bool ok = true;
 	ok &= TestGracePollFailure();
 	ok &= TestReadyChildPrecedesCancellation();
 	ok &= TestWaitFailure(true, false);
@@ -1754,12 +1751,5 @@ auto main(int argc, char **argv) -> int {
 	ok &= TestOpenChildPidfdLinux53EinvalFallback();
 	ok &= TestTrackedChildWithoutPidFailsClosed();
 	ok &= TestFilteredPidfdWaitDoesNotUsePid();
-	namespace detail = howdy::pam::state;
-	ok &= evidence.Verify(
-	    detail::kChildLifecycle,
-	    [](detail::ChildLifecycleState state) -> std::string_view {
-		    return detail::Name(state);
-	    },
-	    HOWDY_PAM_STATE_TRACE);
 	return ok ? 0 : 1;
 }

@@ -15,4 +15,4 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Related: [`../prompt/AGENTS.md`](.
 ## Invariants
 
 - Map unexpected states and invalid dependencies fail-closed to `PAM_SYSTEM_ERR`.
-- Preserve exported PAM symbols (`pam-module-exports`, `bin/pam_howdy/golden/exports.txt`).
+- Preserve the six PAM exports checked by `pam-module-exports`.

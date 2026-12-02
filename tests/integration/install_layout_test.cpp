@@ -122,6 +122,17 @@ namespace {
 			        "staging root is not a real directory: " + stage.string());
 			std::set<fs::path> directories_found{stage};
 			for (const auto &entry : fs::recursive_directory_iterator(stage)) {
+				const auto filename = entry.path().filename();
+				for (const auto *private_file : {
+				         "howdy_docs_generator",
+				         "howdy-commands.roff",
+				         "howdy-options.roff",
+				         "pam-workarounds.roff",
+				         "howdy-ini-options.roff",
+				     }) {
+					Require(filename != private_file,
+					        "private documentation artifact installed: " + entry.path().string());
+				}
 				const auto status = fs::symlink_status(entry.path());
 				if (fs::is_regular_file(status)) {
 					files.insert(entry.path());
@@ -140,7 +151,9 @@ namespace {
 			         Staged(stage, pam_dir + "/pam_howdy.so"),
 			         config,
 			         Staged(stage, datadir + "/bash-completion/completions/howdy"),
+			         Staged(stage, localedir + "/ru/LC_MESSAGES/howdy.mo"),
 			         Staged(stage, localedir + "/th/LC_MESSAGES/howdy.mo"),
+			         Staged(stage, localedir + "/vi/LC_MESSAGES/howdy.mo"),
 			         Staged(stage, mandir + "/man1/howdy.1"),
 			         Staged(stage, mandir + "/man5/howdy.ini.5"),
 			         Staged(stage, mandir + "/man8/pam_howdy.8"),
@@ -151,10 +164,6 @@ namespace {
 			     }) {
 				Require(fs::is_regular_file(fs::symlink_status(path)) && files.contains(path),
 				        "missing installed regular file: " + path.string());
-			}
-			for (const auto &path : files) {
-				Require(path.filename() != "howdy_docs_generator",
-				        "documentation generator was installed: " + path.string());
 			}
 			for (const auto &path : {howdy, compare, auth_helper}) {
 				Require(access(path.c_str(), X_OK) == 0,

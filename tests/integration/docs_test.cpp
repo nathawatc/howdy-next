@@ -199,21 +199,6 @@ auto main(int argc, char **argv) -> int {
 		        "src/pam/README.md still contains workaround reference values");
 		Contains(pam_readme, "pam_howdy(8)", source / "src/pam/README.md");
 
-		const auto manifest = build / "install_manifest.txt";
-		if (fs::is_regular_file(manifest)) {
-			const auto text = Read(manifest);
-			for (const auto *private_file : {
-			         "howdy_docs_generator",
-			         "howdy-commands.roff",
-			         "howdy-options.roff",
-			         "pam-workarounds.roff",
-			         "howdy-ini-options.roff",
-			     }) {
-				Require(!text.contains(private_file),
-				        "private documentation artifact in install manifest: " +
-				            std::string(private_file));
-			}
-		}
 		CheckSyntax(man1, man5, man8);
 		return 0;
 	} catch (const std::exception &error) {

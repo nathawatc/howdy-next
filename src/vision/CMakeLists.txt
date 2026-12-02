@@ -1,7 +1,6 @@
 howdy_add_module(
   vision
   KIND domain
-  TIER 1
   SOURCES src/face_detection.cpp src/face_encoding.cpp src/face_model.cpp
           src/face_model/environment.cpp src/frame_processing.cpp src/preview_engine.cpp
           src/video_capture.cpp

@@ -2,12 +2,10 @@
 #include "base/bit_flags.hpp"
 #include "base/error_message.hpp"
 #include "base/path_component.hpp"
-#include "base/state_trace.hpp"
 #include "config/config_utils.hpp"
 #include "config_file/secure_config_open.hpp"
 #include "config_reader/internal.hpp"
 #include "config_schema/config_limits.hpp"
-#include "config_utils/config_write_states.hpp"
 #include "config_validation/internal.hpp"
 #include "internal.hpp"
 #include "support/atomic_files.hpp"
@@ -36,11 +34,6 @@ namespace howdy::native::config_utils_internal {
 		    "Config lock file was removed or replaced while waiting for it; retry";
 
 	}  // namespace
-
-	auto ConfigWriteTraceSink() noexcept -> StateTraceSink & {
-		static constinit thread_local StateTraceSink sink;
-		return sink;
-	}
 
 	auto AcquireConfigLock(const AbsolutePath                           &config_path,
 	                       const file_security_internal::ValidationRoot &validation_root)
@@ -117,26 +110,14 @@ namespace howdy::native::config_utils_internal {
 		    config_path.Path(), kConfigTempPrefix, kDefaultAtomicFileMode,
 		    StagedFileMetadataPolicy::kPreserveExisting, StagedFileParentPolicy::kRequireExisting);
 		if (!staged.has_value()) {
-			TraceConfigWrite<kReadyToStage, kRefused>();
 			return std::nullopt;
 		}
-		TraceConfigWrite<kReadyToStage, kStaged>();
 		if (!WriteAllToFd(staged->Fd().Get(), content)) {
 			staged->Cleanup();
-			TraceConfigWrite<kStaged, kAborted>();
 			return AtomicFileCommitResult::kNotCommitted;
 		}
 
-		TraceConfigWrite<kStaged, kWritten>();
-		const auto result = InstallStagedFile(*staged, config_path.Path(), sync_parent);
-		if (AtomicFileCommitIsDurable(result)) {
-			TraceConfigWrite<kWritten, kDurable>();
-		} else if (AtomicFileMayHaveCommitted(result)) {
-			TraceConfigWrite<kWritten, kDurabilityUncertain>();
-		} else {
-			TraceConfigWrite<kWritten, kAborted>();
-		}
-		return result;
+		return InstallStagedFile(*staged, config_path.Path(), sync_parent);
 	}
 
 }  // namespace howdy::native::config_utils_internal
