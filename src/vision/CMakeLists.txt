@@ -9,6 +9,6 @@ howdy_add_module(
 howdy_check_forbidden_closure(
   howdy_vision RULE LAYER INVARIANT "INV-VISION-PATH-001: callers resolve model paths"
   DOCS "docs/INVARIANTS.md (INV-VISION-PATH-001)"
-  FIX "pass the resolved directory to FaceModel"
+  FIX "pass a ValidatedModelAssetSet to FaceModel::Create"
   FORBIDDEN howdy_runtime_paths
 )

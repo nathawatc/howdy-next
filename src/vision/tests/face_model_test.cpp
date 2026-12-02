@@ -2,7 +2,7 @@
 #include "config_schema/runtime_config.hpp"
 #include "model_assets/model_file.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
-#include "model_assets/verified_model_asset.hpp"
+#include "model_assets/validated_model_asset.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "support/environment.hpp"
 #include "test_support.hpp"
@@ -379,9 +379,9 @@ namespace {
 		if (!path) {
 			return Expect(false, "pinned model fixture path is absolute");
 		}
-		auto assets = native::LoadVerifiedModelAssets(*path, {}, {path->Path()});
+		auto assets = native::LoadValidatedModelAssets(*path, {}, {path->Path()});
 		if (!assets) {
-			return Expect(false, "pinned model fixture hashes verify");
+			return Expect(false, "pinned model fixture validates");
 		}
 		auto config                  = native::DefaultFaceConfig();
 		config.yunet_score_threshold = 0.0001F;
@@ -394,8 +394,8 @@ namespace {
 		rng.fill(frame, cv::RNG::UNIFORM, 0, 256);
 		const auto detected = model.Detect(frame);
 		return Expect(native::FaceDetectionSucceeded(detected) && !detected.detections.empty(),
-		              "the verified detector buffer runs inference") &&
-		       Expect(model.WarmUpRecognizer(), "the verified recognizer buffer runs inference");
+		              "the validated detector buffer runs inference") &&
+		       Expect(model.WarmUpRecognizer(), "the validated recognizer buffer runs inference");
 	}
 
 }  // namespace

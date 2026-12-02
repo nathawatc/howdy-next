@@ -39,8 +39,9 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
   When changing path-security logic, verify every sibling `file_security.hpp` entry point against a
   shared table-driven negative matrix (`""`, `"."`, `".."`, `"/"`, `"//"`, trailing `/` or `/.`,
   embedded `\0`, symlink root/ancestor/leaf, and out-of-root targets).
-- Run shared model readiness/integrity checks (`model_assets/model_file.hpp`) before inference or
-  authentication.
+- Load OpenCV model buffers through `model_assets/validated_model_asset.hpp` (validated
+  directory/FD, trust metadata, and exact manifest size) before inference; keep full-file SHA-256
+  verification in `download-models` (INV-MODEL-001).
 - Cross-process wire formats live in `include/protocol/` (`runtime_descriptor_message.hpp`,
   `compare_descriptors.hpp`, `compare_verdict.hpp`); use their shared constants/codec and reject any
   deviation.

@@ -7,7 +7,7 @@
 #include "download_models/internal.hpp"
 #include "model_assets/model_file.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
-#include "model_assets/verified_model_asset.hpp"
+#include "model_assets/validated_model_asset.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "support/atomic_files.hpp"
 #include "support/fd_io.hpp"
@@ -405,9 +405,9 @@ namespace {
 			return false;
 		}
 		const auto installed =
-		    howdy::native::LoadVerifiedModelAsset(directory, model, {.owner = owner_uid});
+		    howdy::native::LoadValidatedModelAsset(directory, model, {.owner = owner_uid});
 		if (!installed) {
-			std::cout << "Installed model could not be verified: "
+			std::cout << "Installed model could not be validated: "
 			          << installed.error().error_message << "\n";
 			return false;
 		}

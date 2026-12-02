@@ -2,7 +2,7 @@
 
 #include "config_schema/runtime_config.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
-#include "model_assets/verified_model_asset.hpp"
+#include "model_assets/validated_model_asset.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_encoding.hpp"
 #include "vision/face_inference.hpp"
@@ -29,7 +29,7 @@ namespace howdy::native {
 		static constexpr const char *kYunetModel  = kYunetModelDescriptor.filename.data();
 		static constexpr const char *kSfaceModel  = kSfaceModelDescriptor.filename.data();
 
-		[[nodiscard]] static auto Create(const FaceConfig &config, VerifiedModelAssetSet &&assets)
+		[[nodiscard]] static auto Create(const FaceConfig &config, ValidatedModelAssetSet &&assets)
 		    -> FaceModel;
 		~FaceModel();
 

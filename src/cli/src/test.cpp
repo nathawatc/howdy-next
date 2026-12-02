@@ -5,7 +5,7 @@
 #include "config/runtime_config_loader.hpp"
 #include "config_defaults/default_runtime_config.hpp"
 #include "config_schema/runtime_config.hpp"
-#include "model_assets/verified_model_asset.hpp"
+#include "model_assets/validated_model_asset.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "storage/user_model_store.hpp"
 #include "storage_readiness/user_model_status.hpp"
@@ -132,7 +132,7 @@ namespace {
 			    .error_message = howdy::native::kFaceModelNotReadyMessage,
 			};
 		}
-		auto assets = howdy::native::LoadVerifiedModelAssets(*models_path, {.owner = 0});
+		auto assets = howdy::native::LoadValidatedModelAssets(*models_path, {.owner = 0});
 		if (!assets) {
 			return test_cli_internal::TestPreflightOperationResult{
 			    .error_message = howdy::native::kFaceModelNotReadyMessage,

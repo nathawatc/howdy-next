@@ -1,7 +1,7 @@
 #include "base/absolute_path.hpp"
 #include "model_assets/model_file.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
-#include "model_assets/verified_model_asset.hpp"
+#include "model_assets/validated_model_asset.hpp"
 #include "support/file_security.hpp"
 #include "support/secure_open.hpp"
 #include "support/trust_policy.hpp"
@@ -51,7 +51,8 @@ namespace {
 		    *target, label, owner_uid, {std::filesystem::current_path() / "howdy-model-file-test"});
 	}
 
-	auto TestVerifiedAssets(const std::filesystem::path &root) -> bool {
+	auto TestValidatedAssets(const std::filesystem::path &root) -> bool {
+		namespace fs     = std::filesystem;
 		namespace native = howdy::native;
 		using enum native::OpenCvModelStatus;
 		const auto path = native::AbsolutePath::Parse(root.native());
@@ -61,37 +62,122 @@ namespace {
 		const native::TrustPolicy policy{.owner = geteuid()};
 		const auto                directory = native::OpenValidatedDirectory(*path, policy, {root});
 		if (!directory) {
-			return Expect(false, "model verification pins a trusted directory");
+			return Expect(false, "model loading pins a trusted directory");
 		}
 		constexpr native::OpenCvModelDescriptor descriptor{
-		    .filename = "verified-bytes.onnx",
+		    .filename = "validated-bytes.onnx",
 		    .sha256   = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
 		    .size     = 3,
 		};
 		const auto candidate = root / descriptor.filename;
-		const auto verify =
-		    [&] -> std::expected<native::VerifiedModelAsset, native::OpenCvModelReadiness> {
-			return native::LoadVerifiedModelAsset(*directory, descriptor, policy);
+		const auto load =
+		    [&] -> std::expected<native::ValidatedModelAsset, native::OpenCvModelReadiness> {
+			return native::LoadValidatedModelAsset(*directory, descriptor, policy);
 		};
-		const auto missing = verify();
+		const auto missing = load();
 		bool       ok      = Expect(!missing && missing.error().status == kMissing,
-		                            "manifest verification distinguishes a missing model");
-		ok &= Expect(WriteFile(candidate, "abc"), "write precisely the pinned bytes");
-		const auto approved = verify();
-		ok &= Expect(approved && std::ranges::equal(approved->Bytes(),
-		                                            std::to_array<unsigned char>({'a', 'b', 'c'})),
-		             "model proof holds the verified bytes");
-		ok &= Expect(WriteFile(candidate, "def"), "change the file without changing its size");
-		const auto wrong_digest = verify();
-		ok &= Expect(!wrong_digest && wrong_digest.error().status == kInvalid,
-		             "matching length with different contents cannot yield a proof");
-		ok &= Expect(approved && std::ranges::equal(approved->Bytes(),
-		                                            std::to_array<unsigned char>({'a', 'b', 'c'})),
-		             "the proof survives changes to the file name");
+		                            "validated model loading distinguishes a missing model");
+
+		ok &= Expect(WriteFile(candidate, "abc"), "write matching-size bytes");
+		const auto first = load();
+		ok &= Expect(first && std::ranges::equal(first->Bytes(),
+		                                         std::to_array<unsigned char>({'a', 'b', 'c'})),
+		             "validated asset holds the bytes read from the validated FD");
+
+		// Runtime loading validates directory/FD, trust metadata, and exact manifest size without
+		// computing a full-file SHA-256 digest (full-file SHA-256 belongs in download-models).
+		ok &=
+		    Expect(WriteFile(candidate, "def"), "write different bytes of matching manifest size");
+		const auto second = load();
+		ok &= Expect(second && std::ranges::equal(second->Bytes(),
+		                                          std::to_array<unsigned char>({'d', 'e', 'f'})),
+		             "matching-size bytes load without runtime SHA-256");
+		ok &= Expect(first && std::ranges::equal(first->Bytes(),
+		                                         std::to_array<unsigned char>({'a', 'b', 'c'})),
+		             "previously loaded asset bytes survive later changes to the file");
+
+		ok &= Expect(WriteFile(candidate, ""), "write empty model file");
+		const auto empty = load();
+		ok &= Expect(!empty && empty.error().status == kInvalid,
+		             "empty model file is rejected as invalid");
+
+		ok &= Expect(WriteFile(candidate, "ab"), "write truncated model file");
+		const auto too_short = load();
+		ok &= Expect(!too_short && too_short.error().status == kInvalid,
+		             "truncated model file is rejected as invalid");
+
 		ok &= Expect(WriteFile(candidate, "abcd"), "write data beyond the manifest size");
-		const auto too_long = verify();
+		const auto too_long = load();
 		ok &= Expect(!too_long && too_long.error().status == kInvalid,
-		             "an otherwise valid prefix cannot pass an oversized read");
+		             "oversized model file is rejected as invalid");
+
+		// Invalid manifest descriptors fail closed.
+		constexpr native::OpenCvModelDescriptor zero_size_descriptor{
+		    .filename = "validated-bytes.onnx",
+		    .size     = 0,
+		};
+		const auto zero_size =
+		    native::LoadValidatedModelAsset(*directory, zero_size_descriptor, policy);
+		ok &= Expect(!zero_size && zero_size.error().status == kInvalid,
+		             "zero-size manifest descriptor is rejected");
+		constexpr native::OpenCvModelDescriptor traversal_descriptor{
+		    .filename = "../validated-bytes.onnx",
+		    .size     = 3,
+		};
+		const auto traversal =
+		    native::LoadValidatedModelAsset(*directory, traversal_descriptor, policy);
+		ok &= Expect(!traversal && traversal.error().status == kInvalid,
+		             "traversal manifest filename is rejected");
+
+		// Owner, permission, link-count, and file-type trust checks still apply.
+		ok &= Expect(WriteFile(candidate, "abc"), "restore valid model bytes");
+		ok &= Expect(chmod(candidate.c_str(), 0664) == 0, "make validated model group-writable");
+		const auto group_writable = load();
+		ok &= Expect(!group_writable && group_writable.error().status == kInsecure,
+		             "group-writable model is rejected as insecure");
+		ok &= Expect(chmod(candidate.c_str(), 0644) == 0, "restore validated model mode");
+
+		const uid_t wrong_owner = geteuid() == 0 ? static_cast<uid_t>(1) : static_cast<uid_t>(0);
+		const auto  owner_mismatch =
+		    native::LoadValidatedModelAsset(*directory, descriptor, {.owner = wrong_owner});
+		ok &= Expect(!owner_mismatch && owner_mismatch.error().status == kInsecure,
+		             "owner mismatch is rejected as insecure");
+
+		std::error_code ec;
+		const auto      hard_link = root / "validated-bytes-hardlink.onnx";
+		fs::create_hard_link(candidate, hard_link, ec);
+		ok &= Expect(!ec, "create hard link to validated model");
+		const auto hard_linked = load();
+		ok &= Expect(!hard_linked && hard_linked.error().status == kInsecure,
+		             "hard-linked model is rejected as insecure");
+		fs::remove(hard_link, ec);
+
+		fs::remove(candidate, ec);
+		const auto symlink_target = root / "symlink-target.onnx";
+		ok &= Expect(WriteFile(symlink_target, "abc"), "write symlink target");
+		fs::create_symlink(symlink_target, candidate, ec);
+		ok &= Expect(!ec, "create symlink model");
+		const auto symlinked = load();
+		ok &= Expect(!symlinked && symlinked.error().status == kInsecure,
+		             "symlink model is rejected as insecure");
+		fs::remove(candidate, ec);
+		fs::remove(symlink_target, ec);
+
+		ok &= Expect(mkfifo(candidate.c_str(), 0644) == 0, "create FIFO model");
+		const auto fifo_asset = load();
+		ok &= Expect(!fifo_asset && fifo_asset.error().status == kInsecure,
+		             "FIFO model is rejected as insecure without blocking");
+		fs::remove(candidate, ec);
+
+		const auto missing_dir_path = native::AbsolutePath::Parse((root / "missing-dir").native());
+		if (missing_dir_path) {
+			const auto missing_dir =
+			    native::LoadValidatedModelAssets(*missing_dir_path, policy, {root});
+			ok &= Expect(!missing_dir && missing_dir.error().status == kMissing,
+			             "missing models directory is reported as missing");
+		} else {
+			ok &= Expect(false, "missing models directory path parses");
+		}
 		return ok;
 	}
 
@@ -107,7 +193,7 @@ auto main() -> int {
 	fs::remove_all(temp_root, ec);
 	fs::create_directories(temp_root, ec);
 	ok &= Expect(!ec, "create temp root");
-	ok &= TestVerifiedAssets(temp_root);
+	ok &= TestValidatedAssets(temp_root);
 
 	const auto parentless           = fs::path("model.onnx");
 	const auto parentless_readiness = Readiness(parentless);

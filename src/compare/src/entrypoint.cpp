@@ -13,7 +13,7 @@
 #include "entrypoint/dependencies.hpp"
 #include "entrypoint/internal.hpp"
 #include "logic.hpp"
-#include "model_assets/verified_model_asset.hpp"
+#include "model_assets/validated_model_asset.hpp"
 #include "processing.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_exit.hpp"
@@ -78,7 +78,7 @@ namespace {
 			std::cerr << howdy::native::kFaceModelNotReadyMessage << "\n";
 			return false;
 		}
-		auto assets = howdy::native::LoadVerifiedModelAssets(*models_path, {.owner = 0});
+		auto assets = howdy::native::LoadValidatedModelAssets(*models_path, {.owner = 0});
 		if (!assets) {
 			std::cerr << howdy::native::kFaceModelNotReadyMessage << "\n";
 			return false;

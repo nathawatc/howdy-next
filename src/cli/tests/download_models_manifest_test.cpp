@@ -4,7 +4,6 @@
 #include "test_support.hpp"
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -85,24 +84,27 @@ namespace howdy::test::download_models {
 		const auto      temp_root = fs::current_path() / "howdy-download-models-test";
 		std::error_code ec;
 
-		const auto manifest_output = temp_root / "manifest-output.txt";
-		const auto official_models = howdy::native::OfficialOpencvModels();
-		for (std::size_t index = 0; index < kPinnedModelArtifacts.size(); ++index) {
-			const auto &artifact      = kPinnedModelArtifacts.at(index);
-			const auto  models_dir    = temp_root / ("manifest-models-" + std::to_string(index));
-			int         manifest_exit = 0;
-			ok &= Expect(RunTestDownload({.models_dir = models_dir, .output = manifest_output},
-			                             &manifest_exit, official_models.subspan(index, 1),
-			                             OfficialManifestDownloadFile, OfficialManifestSha256File),
-			             "run official manifest download against independent metadata");
-			const auto &urls = DependenciesState().downloaded_urls;
-			ok &= Expect(urls.size() == 1 && urls.front() == artifact.url,
-			             "each official download uses its independently pinned source");
-			ok &= Expect(
-			    manifest_exit != 0 &&
-			        ReadFile(manifest_output).contains("Installed model could not be verified"),
-			    "independently verify the saved bytes after staging checks succeed");
-		}
+		const auto manifest_models_dir = temp_root / "manifest-models";
+		const auto manifest_output     = temp_root / "manifest-output.txt";
+		int        manifest_exit       = 0;
+		ok &= Expect(RunTestDownload({.models_dir = manifest_models_dir, .output = manifest_output},
+		                             &manifest_exit, howdy::native::OfficialOpencvModels(),
+		                             OfficialManifestDownloadFile, OfficialManifestSha256File),
+		             "run official manifest downloads");
+		std::error_code yunet_size_ec;
+		std::error_code sface_size_ec;
+		ok &= Expect(
+		    manifest_exit == 0 &&
+		        DependenciesState().downloaded_urls.size() == kPinnedModelArtifacts.size() &&
+		        DependenciesState().downloaded_urls.at(0) == kPinnedModelArtifacts.at(0).url &&
+		        DependenciesState().downloaded_urls.at(1) == kPinnedModelArtifacts.at(1).url &&
+		        fs::file_size(manifest_models_dir / kPinnedModelArtifacts.at(0).filename,
+				              yunet_size_ec) == kPinnedModelArtifacts.at(0).size &&
+		        !yunet_size_ec &&
+		        fs::file_size(manifest_models_dir / kPinnedModelArtifacts.at(1).filename,
+				              sface_size_ec) == kPinnedModelArtifacts.at(1).size &&
+		        !sface_size_ec,
+		    "each official download matches its independently pinned artifact");
 
 		const auto &official_yunet = howdy::native::kOfficialOpenCvModels.at(0);
 		const auto &official_sface = howdy::native::kOfficialOpenCvModels.at(1);
