@@ -26,10 +26,33 @@ namespace {
 		using howdy::native::DropPrivilegesPermanently;
 		using howdy::native::IdentityErrorKind;
 
-		const auto invalid = InvokingUserTestAccess::ForgeForTest({});
-		const auto denied  = DropPrivilegesPermanently(invalid);
-		bool ok = Expect(!denied && denied.error().kind == IdentityErrorKind::kInvalidIdentity,
-		                 "root or incomplete identity cannot yield a drop proof");
+		struct InvalidIdentityCase {
+			uid_t       uid;
+			gid_t       gid;
+			std::string name;
+			const char *label;
+		};
+
+		const auto invalid_cases = std::to_array<InvalidIdentityCase>({
+		    {.uid = 0, .gid = 1000, .name = "root", .label = "root uid"},
+		    {.uid = static_cast<uid_t>(-1), .gid = 1000, .name = "user", .label = "invalid uid"},
+		    {.uid = 1000, .gid = static_cast<gid_t>(-1), .name = "user", .label = "invalid gid"},
+		    {.uid = 1000, .gid = 1000, .name = "", .label = "empty username"},
+		    {
+		        .uid   = 1000,
+		        .gid   = 1000,
+		        .name  = std::string("us\0er", 5),
+		        .label = "embedded NUL username",
+		    },
+		});
+		bool       ok            = true;
+		for (const auto &entry : invalid_cases) {
+			const auto invalid = InvokingUserTestAccess::ForgeForTest(
+			    {.uid = entry.uid, .gid = entry.gid, .name = entry.name});
+			const auto denied = DropPrivilegesPermanently(invalid);
+			ok &= Expect(!denied && denied.error().kind == IdentityErrorKind::kInvalidIdentity,
+			             std::string("DropPrivilegesPermanently rejects ") + entry.label);
+		}
 
 		if (geteuid() != 0) {
 			const auto user = InvokingUserTestAccess::ForgeForTest(

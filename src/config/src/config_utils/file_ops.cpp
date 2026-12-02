@@ -10,7 +10,6 @@
 #include "internal.hpp"
 #include "support/atomic_files.hpp"
 #include "support/fd_io.hpp"
-#include "support/file_lock.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"
 #include "support/secure_open.hpp"
@@ -42,12 +41,14 @@ namespace howdy::native::config_utils_internal {
 			return std::unexpected(std::string(kConfigFileLockFailureMessage) + ": " +
 			                       std::string(reason));
 		};
-		const auto lock_path = LockFilePath(config_path.Path());
-		const auto parent    = AbsolutePath::Parse(lock_path.parent_path().native());
-		const auto leaf      = PathComponent::Parse(lock_path.filename().native());
-		if (!parent || !leaf) {
+		const auto parent = config_path.Parent();
+		const auto leaf   = config_path.Leaf();
+		const auto lock_leaf =
+		    leaf ? PathComponent::Parse(std::string(leaf->View()) + ".lock") : std::nullopt;
+		if (!parent || !lock_leaf) {
 			return fail("invalid config lock path");
 		}
+		const auto lock_path = parent->Join(*lock_leaf).Path();
 		const auto owner     = DefaultSecureOwnerUid();
 		const auto directory = OpenValidatedDirectory(*parent, {.owner = owner}, validation_root);
 		if (!directory) {
@@ -55,7 +56,7 @@ namespace howdy::native::config_utils_internal {
 			                                    parent->Path(), owner.value_or(0)));
 		}
 		constexpr mode_t owner_only_forbidden = 0077;
-		auto lock = AcquireValidatedLock(*directory, *leaf,
+		auto lock = AcquireValidatedLock(*directory, *lock_leaf,
 		                                 {.owner = owner, .forbidden_mode = owner_only_forbidden});
 		if (lock) {
 			return std::move(*lock);

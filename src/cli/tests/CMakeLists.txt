@@ -105,15 +105,6 @@ target_link_libraries(howdy_test_gui_probe_test PRIVATE howdy_cli howdy_support_
 )
 
 howdy_add_cli_test(
- howdy_privilege_drop_test
- native-privilege-drop
- privilege_drop_test.cpp
-)
-target_link_libraries(howdy_privilege_drop_test PRIVATE howdy_cli howdy_support_testing
-  howdy_support
-)
-
-howdy_add_cli_test(
  howdy_test_preview_session_test
  native-test-preview-session
  test_preview_session_test.cpp

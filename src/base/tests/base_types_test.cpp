@@ -3,6 +3,7 @@
 #include "test_support.hpp"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -42,6 +43,28 @@ namespace {
 		const auto parsed = AbsolutePath::Parse("/var/lib/howdy");
 		ok &= Expect(parsed && parsed->Path() == "/var/lib/howdy",
 		             "AbsolutePath keeps the exact spelling");
+
+		const auto root = AbsolutePath::Parse("/");
+		ok &= Expect(root && !root->Parent().has_value() && !root->Leaf().has_value(),
+		             "AbsolutePath root has neither parent nor leaf");
+
+		struct SplitCase {
+			std::string_view full;
+			std::string_view parent;
+			std::string_view leaf;
+		};
+
+		for (const auto &entry : std::to_array<SplitCase>({
+		         {.full = "/etc", .parent = "/", .leaf = "etc"},
+		         {.full = "/etc/howdy/config.ini", .parent = "/etc/howdy", .leaf = "config.ini"},
+		     })) {
+			const auto value  = AbsolutePath::Parse(entry.full);
+			const auto parent = value ? value->Parent() : std::nullopt;
+			const auto leaf   = value ? value->Leaf() : std::nullopt;
+			ok &= Expect(parent && parent->Path() == entry.parent && leaf &&
+			                 leaf->View() == entry.leaf && parent->Join(*leaf).Path() == entry.full,
+			             std::string("AbsolutePath splits and rejoins ") + std::string(entry.full));
+		}
 		return ok;
 	}
 

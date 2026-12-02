@@ -46,6 +46,27 @@ namespace howdy::native {
 			return AbsolutePath(path_ / name.View());
 		}
 
+		// Returns the parent directory for any non-root path, or std::nullopt for "/".
+		[[nodiscard]] auto Parent() const -> std::optional<AbsolutePath> {
+			const auto &native = path_.native();
+			if (native == "/") {
+				return std::nullopt;
+			}
+			const auto slash = native.rfind('/');
+			return AbsolutePath(
+			    std::filesystem::path(slash == 0 ? std::string("/") : native.substr(0, slash)));
+		}
+
+		// Returns the final path component for any non-root path, or std::nullopt for "/".
+		[[nodiscard]] auto Leaf() const -> std::optional<PathComponent> {
+			const auto &native = path_.native();
+			if (native == "/") {
+				return std::nullopt;
+			}
+			const auto slash = native.rfind('/');
+			return PathComponent::Parse(std::string_view(native).substr(slash + 1));
+		}
+
 	private:
 		explicit AbsolutePath(std::filesystem::path path)
 		    : path_(std::move(path)) {}

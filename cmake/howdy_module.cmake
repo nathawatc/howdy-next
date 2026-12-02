@@ -279,14 +279,21 @@ function(howdy_finalize_modules)
     # (f) A pure or interface module links only pure and interface modules.
     if(kind MATCHES "^(pure|interface)$")
       foreach(item IN LISTS closure_${module})
-        if(NOT TARGET "${item}" OR item STREQUAL target)
+        if(item STREQUAL target)
           continue()
         endif()
-        get_target_property(item_kind "${item}" HOWDY_MODULE_KIND)
-        if(item_kind AND NOT item_kind MATCHES "^(pure|interface)$")
+        set(item_kind "")
+        if(TARGET "${item}")
+          get_target_property(item_kind "${item}" HOWDY_MODULE_KIND)
+        endif()
+        if(NOT item_kind MATCHES "^(pure|interface)$")
+          set(label "${item_kind}")
+          if(NOT label)
+            set(label "external")
+          endif()
           howdy_module_finding(
             LAYER "src/${module}/CMakeLists.txt:1"
-            "${kind} module ${module} links ${item} (${item_kind})"
+            "${kind} module ${module} links ${item} (${label})"
             "INV-MOD-003: pure modules never reach the operating system, even through a dependency"
             "move what ${module} needs into base, or make ${module} a domain module"
             "docs/INVARIANTS.md (INV-MOD-003)")

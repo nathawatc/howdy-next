@@ -18,7 +18,6 @@
 #include "support/secure_open.hpp"
 
 #include <array>
-#include <cerrno>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -325,31 +324,31 @@ namespace {
 }  // namespace
 
 auto howdy::native::download_models_internal::InspectExistingModel(
-    const std::filesystem::path &destination, const howdy::native::OpenCvModelDescriptor &model,
+    const AbsolutePath &destination, const howdy::native::OpenCvModelDescriptor &model,
     const std::optional<uid_t> owner_uid, const DownloadModelsDependencies &dependencies)
     -> ExistingModelAction {
 	if (dependencies.inspect_file == nullptr || dependencies.sha256_file == nullptr) {
 		return ExistingModelAction::kAbort;
 	}
-	const auto target = AbsolutePath::Parse(destination.native());
-	const auto file   = target ? OpenReadOnlyNoFollow(*target) : std::unexpected(EINVAL);
+	const auto &display_path = destination.Path();
+	const auto  file         = OpenReadOnlyNoFollow(destination);
 	if (!file) {
-		std::cout << "Failed to open existing model: " << destination.string() << "\n";
+		std::cout << "Failed to open existing model: " << display_path.string() << "\n";
 		return ExistingModelAction::kAbort;
 	}
 	const auto info = dependencies.inspect_file(*file);
 	if (!info) {
-		std::cout << "Failed to fstat existing model '" << destination.string()
+		std::cout << "Failed to fstat existing model '" << display_path.string()
 		          << "': " << SystemErrorMessage(info.error()) << "\n";
 		return ExistingModelAction::kAbort;
 	}
-	if (const auto security = info->CheckRegularFile(destination, kModelFileLabel, owner_uid);
+	if (const auto security = info->CheckRegularFile(display_path, kModelFileLabel, owner_uid);
 	    !security.ok) {
 		std::cout << security.error_message << "\n";
 		return ExistingModelAction::kAbort;
 	}
 	if (info->Size() < 0 || std::cmp_not_equal(info->Size(), model.size)) {
-		std::cout << "Size mismatch for " << destination.string() << ": expected " << model.size
+		std::cout << "Size mismatch for " << display_path.string() << ": expected " << model.size
 		          << ", actual " << info->Size() << "\n";
 		return ExistingModelAction::kDownload;
 	}
@@ -388,7 +387,7 @@ namespace {
 		if (readiness.status == howdy::native::OpenCvModelStatus::kOk) {
 			using howdy::native::download_models_internal::ExistingModelAction;
 			const auto action = howdy::native::download_models_internal::InspectExistingModel(
-			    destination, model, owner_uid, dependencies);
+			    model_path, model, owner_uid, dependencies);
 			if (action == ExistingModelAction::kAbort) {
 				return false;
 			}

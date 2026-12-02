@@ -46,6 +46,8 @@ endfunction()
 
 run_case(clean)
 run_case(impure EXPECT "HOWDY-LAYER" "pure module user links howdy_system (os_boundary)")
+run_case(impure_imported EXPECT "HOWDY-LAYER" "pure module user links external_os (external)")
+run_case(impure_plain EXPECT "HOWDY-LAYER" "pure module user links dl (external)")
 run_case(cycle EXPECT "HOWDY-LAYER" "depend on each other")
 run_case(opencv EXPECT "HOWDY-LAYER" "user links howdy_opencv")
 run_case(compare_opencv EXPECT "HOWDY-LAYER" "compare links howdy_opencv")

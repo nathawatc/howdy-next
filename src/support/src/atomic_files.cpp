@@ -41,13 +41,23 @@ namespace howdy::native {
 			return parent;
 		}
 
+		auto ParseTempDirectory(std::string_view text) -> std::optional<AbsolutePath> {
+			// POSIX TMPDIR values routinely end with '/' (e.g. "/tmp/"). Trim trailing separators
+			// while keeping "/" itself, and let AbsolutePath::Parse reject relative or dot
+			// segments.
+			while (text.size() > 1 && text.ends_with('/')) {
+				text.remove_suffix(1);
+			}
+			return AbsolutePath::Parse(text);
+		}
+
 	}  // namespace
 
 	auto CreateTemporaryStagedFile(const PathComponent &prefix, std::optional<FileOwner> owner)
-	    -> std::optional<StagedFile> {
+	    -> std::optional<TemporaryStagedFile> {
 		std::error_code error;
 		const auto      temporary = std::filesystem::temp_directory_path(error);
-		const auto      directory = error ? std::nullopt : AbsolutePath::Parse(temporary.native());
+		const auto      directory = error ? std::nullopt : ParseTempDirectory(temporary.native());
 		if (!directory) {
 			return std::nullopt;
 		}
@@ -63,7 +73,14 @@ namespace howdy::native {
 		    (owner && syscalls::Fchown(staged.Fd().Get(), owner->user, owner->group) != 0)) {
 			return std::nullopt;
 		}
-		return staged;
+		auto path = AbsolutePath::Parse(staged.Path().native());
+		if (!path) {
+			return std::nullopt;
+		}
+		return TemporaryStagedFile{
+		    .staged = std::move(staged),
+		    .path   = std::move(*path),
+		};
 	}
 
 	void StagedFile::Cleanup() noexcept {

@@ -1,16 +1,21 @@
 #include "base/bit_flags.hpp"
+#include "base/path_component.hpp"
 #include "support/atomic_files.hpp"
 #include "support/fd_io.hpp"
 #include "support/scoped_fd.hpp"
 #include "test_support.hpp"
 
+#include <array>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 #include <fcntl.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #include <sys/stat.h>
@@ -83,6 +88,99 @@ namespace {
 			             "EACCES lstat failure creates no staged file");
 			fs::remove_all(unsearchable_parent, ec);
 		}
+		return ok;
+	}
+
+	class ScopedTmpdirEnv {
+	public:
+		explicit ScopedTmpdirEnv(std::string_view value) {
+			if (const char *existing = std::getenv("TMPDIR"); existing != nullptr) {
+				previous_ = existing;
+			}
+			(void)setenv("TMPDIR", std::string(value).c_str(), 1);
+		}
+
+		~ScopedTmpdirEnv() {
+			if (previous_.has_value()) {
+				(void)setenv("TMPDIR", previous_->c_str(), 1);
+			} else {
+				(void)unsetenv("TMPDIR");
+			}
+		}
+
+		ScopedTmpdirEnv(const ScopedTmpdirEnv &)                     = delete;
+		auto operator=(const ScopedTmpdirEnv &) -> ScopedTmpdirEnv & = delete;
+		ScopedTmpdirEnv(ScopedTmpdirEnv &&)                          = delete;
+		auto operator=(ScopedTmpdirEnv &&) -> ScopedTmpdirEnv &      = delete;
+
+	private:
+		std::optional<std::string> previous_;
+	};
+
+	auto ExpectTemporaryStagedFileTmpdirMatrix(const std::filesystem::path &temp_root) -> bool {
+		namespace fs              = std::filesystem;
+		bool            ok        = true;
+		const auto      scratch   = temp_root / "scratch-tmpdir";
+		const auto      child_dir = scratch / "child";
+		std::error_code ec;
+		fs::create_directories(child_dir, ec);
+		ok &= Expect(!ec, "create scratch directory for TMPDIR matrix");
+		const auto prefix = howdy::native::PathComponent::Parse("howdy-tmp-");
+		ok &= Expect(prefix.has_value(), "parse valid temporary staged file prefix");
+		if (!prefix.has_value()) {
+			return false;
+		}
+
+		struct TmpdirCase {
+			std::string      value;
+			bool             expected_success;
+			std::string_view label;
+		};
+
+		const auto cases = std::to_array<TmpdirCase>({
+		    {.value = scratch.native(), .expected_success = true, .label = "canonical TMPDIR"},
+		    {
+		        .value            = scratch.native() + "/",
+		        .expected_success = true,
+		        .label            = "single trailing slash TMPDIR",
+		    },
+		    {
+		        .value            = scratch.native() + "///",
+		        .expected_success = true,
+		        .label            = "multiple trailing slashes TMPDIR",
+		    },
+		    {.value = "relative-tmpdir", .expected_success = false, .label = "relative TMPDIR"},
+		    {
+		        .value            = scratch.native() + "/./child",
+		        .expected_success = false,
+		        .label            = "dot component TMPDIR",
+		    },
+		    {
+		        .value            = child_dir.native() + "/..",
+		        .expected_success = false,
+		        .label            = "dot-dot component TMPDIR",
+		    },
+		    {
+		        .value            = scratch.native() + "//child",
+		        .expected_success = false,
+		        .label            = "empty component TMPDIR",
+		    },
+		});
+
+		for (const auto &entry : cases) {
+			const ScopedTmpdirEnv env_guard(entry.value);
+			auto staged = howdy::native::CreateTemporaryStagedFile(*prefix, std::nullopt);
+			ok &= Expect(staged.has_value() == entry.expected_success,
+			             std::string("CreateTemporaryStagedFile handles ") +
+			                 std::string(entry.label));
+			if (staged.has_value()) {
+				ok &= Expect(staged->path.Path() == staged->staged.Path(),
+				             "CreateTemporaryStagedFile returns matching AbsolutePath");
+				staged->staged.Cleanup();
+			}
+		}
+		ok &= Expect(CountFilesWithPrefix(scratch, "howdy-tmp-") == 0,
+		             "TMPDIR matrix leaves no temporary staged files behind");
 		return ok;
 	}
 
@@ -392,5 +490,6 @@ auto main() -> int {
 	    Expect(CountFilesWithPrefix(atomic_write_failure_path.parent_path(), ".howdy-atomic-") == 0,
 		       "failed atomic write removes staged file");
 	ok &= ExpectNonEnoentLstatFailsClosed(temp_root);
+	ok &= ExpectTemporaryStagedFileTmpdirMatrix(temp_root);
 	return ok ? 0 : 1;
 }

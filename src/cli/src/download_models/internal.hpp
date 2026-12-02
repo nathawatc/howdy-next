@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
 #include "command_catalog/command_invocation.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
 #include "support/atomic_files.hpp"
@@ -68,7 +69,7 @@ namespace howdy::native::download_models_internal {
 		kAbort,
 	};
 
-	[[nodiscard]] auto InspectExistingModel(const std::filesystem::path      &destination,
+	[[nodiscard]] auto InspectExistingModel(const AbsolutePath               &destination,
 	                                        const OpenCvModelDescriptor      &model,
 	                                        std::optional<uid_t>              owner_uid,
 	                                        const DownloadModelsDependencies &dependencies)

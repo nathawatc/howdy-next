@@ -55,13 +55,9 @@ namespace howdy::native::user_model_store_internal {
 		}
 
 		// A symlink counts as something at the path even if its target is absent.
-		auto PathStillMatches(const std::filesystem::path &path, const ScopedFd *file)
+		auto PathStillMatches(const AbsolutePath &path, const ScopedFd *file)
 		    -> std::expected<bool, int> {
-			const auto parsed = AbsolutePath::Parse(path.native());
-			if (!parsed) {
-				return std::unexpected(EINVAL);
-			}
-			const auto named = InspectPathNoFollow(*parsed);
+			const auto named = InspectPathNoFollow(path);
 			if (!named) {
 				if (named.error() == ENOENT) {
 					return file == nullptr;
@@ -80,7 +76,7 @@ namespace howdy::native::user_model_store_internal {
 
 		// The commit result when `path` may no longer name `fd`: changed when it does not, and
 		// not committed when that cannot be told. nullopt when it still does.
-		auto IdentityFailure(const std::filesystem::path &path, const ScopedFd *fd)
+		auto IdentityFailure(const AbsolutePath &path, const ScopedFd *fd)
 		    -> std::optional<AtomicFileCommitResult> {
 			const auto unchanged = PathStillMatches(path, fd);
 			if (!unchanged.has_value()) {
@@ -106,14 +102,14 @@ namespace howdy::native::user_model_store_internal {
 			return !hooks.fail_parent_sync && SyncParentDirectory(path);
 		}
 
-		auto CleanupStaleWriteArtifacts(const std::filesystem::path &path) -> bool {
+		auto CleanupStaleWriteArtifacts(const AbsolutePath &models_dir) -> bool {
 			std::error_code ec;
-			for (std::filesystem::directory_iterator entries(path.parent_path(), ec), end;
+			for (std::filesystem::directory_iterator entries(models_dir.Path(), ec), end;
 			     !ec && entries != end; entries.increment(ec)) {
 				const auto filename = entries->path().filename().string();
 				if (filename.starts_with(kUserModelTempPrefix)) {
-					const auto target = AbsolutePath::Parse(entries->path().native());
-					if (!target || !UnlinkFile(*target)) {
+					const auto leaf = PathComponent::Parse(filename);
+					if (!leaf || !UnlinkFile(models_dir.Join(*leaf))) {
 						return false;
 					}
 				}
@@ -124,9 +120,8 @@ namespace howdy::native::user_model_store_internal {
 		// Staging refuses a destination that is not a regular file. Such an entry was put at the
 		// path since the open, so the model changed. A regular file put there passes staging and
 		// is caught at commit instead, so a staging failure with one there has another cause.
-		auto StagingFailureResult(const std::filesystem::path &path) -> AtomicFileCommitResult {
-			const auto target = AbsolutePath::Parse(path.native());
-			const auto named  = target ? InspectPathNoFollow(*target) : std::unexpected(EINVAL);
+		auto StagingFailureResult(const AbsolutePath &path) -> AtomicFileCommitResult {
+			const auto named = InspectPathNoFollow(path);
 			return named && !named->IsRegular() ? AtomicFileCommitResult::kDestinationChanged
 			                                    : AtomicFileCommitResult::kNotCommitted;
 		}
@@ -162,11 +157,12 @@ namespace howdy::native::user_model_store_internal {
 
 		// A failure leaves the staged file to the caller's StagedFile, which removes it before the
 		// namespace lock is released, except when the state is uncertain: then it stays on disk.
-		auto ExchangeStagedModel(StagedFile &staged, const std::filesystem::path &path,
-		                         const ScopedFd *opened_fd, const StoreHooks &hooks)
-		    -> AtomicFileCommitResult {
-			const auto exchange_result =
-			    RenameUnlessInjected({.from = staged.Path(), .to = path},
+		auto ExchangeStagedModel(StagedFile &staged, const AbsolutePath &staged_path,
+		                         const AbsolutePath &path, const ScopedFd *opened_fd,
+		                         const StoreHooks &hooks) -> AtomicFileCommitResult {
+			const auto &raw_path = path.Path();
+			const auto  exchange_result =
+			    RenameUnlessInjected({.from = staged_path.Path(), .to = raw_path},
 				                     AtomicRenameMode::kExchange, hooks.exchange_errno);
 			if (exchange_result != AtomicRenameResult::kSuccess) {
 				// A model removed after the identity check fails the exchange (ENOENT); report
@@ -183,12 +179,11 @@ namespace howdy::native::user_model_store_internal {
 			// The exchange must have swapped out the opened model. If another actor replaced it
 			// after the identity check, exchange back and sync the directory before unlinking the
 			// staged file so a crash cannot leave the replacement under the staged name.
-			if (const auto failure = IdentityFailure(staged.Path(), opened_fd);
-			    failure.has_value()) {
+			if (const auto failure = IdentityFailure(staged_path, opened_fd); failure.has_value()) {
 				if (RenameUnlessInjected(
-				        {.from = staged.Path(), .to = path}, AtomicRenameMode::kExchange,
+				        {.from = staged_path.Path(), .to = raw_path}, AtomicRenameMode::kExchange,
 				        hooks.rollback_exchange_errno) == AtomicRenameResult::kSuccess &&
-				    SyncModelsDirectory(path, hooks)) {
+				    SyncModelsDirectory(raw_path, hooks)) {
 					staged.Cleanup();
 					return *failure;
 				}
@@ -198,12 +193,10 @@ namespace howdy::native::user_model_store_internal {
 
 			// Exchange commits the canonical write; old-file removal is cleanup only.
 			if (!hooks.fail_write_cleanup) {
-				if (const auto target = AbsolutePath::Parse(staged.Path().native())) {
-					[[maybe_unused]] const auto removed = UnlinkFile(*target);
-				}
+				[[maybe_unused]] const auto removed = UnlinkFile(staged_path);
 			}
 			staged.Disarm();
-			return SyncCommittedMutation(path, hooks);
+			return SyncCommittedMutation(raw_path, hooks);
 		}
 
 		struct NamespaceLocked {
@@ -216,12 +209,14 @@ namespace howdy::native::user_model_store_internal {
 		}
 
 		struct ModelRevalidated {
+			AbsolutePath    models_dir;
 			AbsolutePath    path;
 			NamespaceLocked opened;
 		};
 
 		struct ReplacementStaged {
-			StagedFile file;
+			StagedFile   file;
+			AbsolutePath path;
 		};
 
 		auto StageModelReplacement(const ModelRevalidated           &target,
@@ -233,7 +228,7 @@ namespace howdy::native::user_model_store_internal {
 			const auto  serialized = user_model_codec::SerializeDocument(document);
 			if (!serialized.has_value() ||
 			    serialized->size() > user_model_limits::kMaxUserModelFileBytes ||
-			    !CleanupStaleWriteArtifacts(path)) {
+			    !CleanupStaleWriteArtifacts(target.models_dir)) {
 				return std::unexpected(AtomicFileCommitResult::kNotCommitted);
 			}
 			if (hooks.before_write_staging) {
@@ -246,7 +241,12 @@ namespace howdy::native::user_model_store_internal {
 			                                         : StagedFileMetadataPolicy::kPreserveExisting,
 			                                StagedFileParentPolicy::kRequireExisting);
 			if (!staged.has_value()) {
-				return std::unexpected(StagingFailureResult(path));
+				return std::unexpected(StagingFailureResult(target.path));
+			}
+			auto staged_path = AbsolutePath::Parse(staged->Path().native());
+			if (!staged_path) {
+				return std::unexpected(
+				    AbortStagedWrite(*staged, AtomicFileCommitResult::kNotCommitted));
 			}
 			if (hooks.fail_write || !WriteAllToFd(staged->Fd().Get(), *serialized)) {
 				return std::unexpected(
@@ -256,7 +256,7 @@ namespace howdy::native::user_model_store_internal {
 				return std::unexpected(
 				    AbortStagedWrite(*staged, AtomicFileCommitResult::kNotCommitted));
 			}
-			return ReplacementStaged{.file = std::move(*staged)};
+			return ReplacementStaged{.file = std::move(*staged), .path = std::move(*staged_path)};
 		}
 
 		// The original descriptor stays open through the exchange and the identity check. A
@@ -270,7 +270,8 @@ namespace howdy::native::user_model_store_internal {
 				hooks.before_write_commit(path);
 			}
 			if (!creating) {
-				if (const auto failure = IdentityFailure(path, opened_fd); failure.has_value()) {
+				if (const auto failure = IdentityFailure(target.path, opened_fd);
+				    failure.has_value()) {
 					return AbortStagedWrite(replacement.file, *failure);
 				}
 			}
@@ -284,7 +285,8 @@ namespace howdy::native::user_model_store_internal {
 			if (!replacement.file.Fd().Close()) {
 				return AbortStagedWrite(replacement.file, AtomicFileCommitResult::kNotCommitted);
 			}
-			return ExchangeStagedModel(replacement.file, path, opened_fd, hooks);
+			return ExchangeStagedModel(replacement.file, replacement.path, target.path, opened_fd,
+			                           hooks);
 		}
 
 		// Returns a file a removal moved aside to `path`, then syncs the directory so a crash
@@ -307,34 +309,36 @@ namespace howdy::native::user_model_store_internal {
 		// path after the identity check is moved back and reported as a changed model, as the
 		// exchange's own check does for an update. The move aside is the commit; a crash after
 		// it leaves only a staged-prefix file that the next write removes.
-		auto RemoveOpenedFile(const std::filesystem::path &path, const ScopedFd *fd,
-		                      const StoreHooks &hooks) -> AtomicFileCommitResult {
+		auto RemoveOpenedFile(const ModelRevalidated &target, const StoreHooks &hooks)
+		    -> AtomicFileCommitResult {
+			const auto *fd = ModelDescriptor(target.opened);
 			if (fd == nullptr) {
 				return AtomicFileCommitResult::kNotCommitted;
 			}
-			if (const auto failure = IdentityFailure(path, fd); failure.has_value()) {
+			if (const auto failure = IdentityFailure(target.path, fd); failure.has_value()) {
 				return *failure;
 			}
+			const auto &raw_path = target.path.Path();
 			if (hooks.before_delete_commit) {
-				hooks.before_delete_commit(path);
+				hooks.before_delete_commit(raw_path);
 			}
 			static_assert(kUserModelRemovalName.starts_with(kUserModelTempPrefix),
 			              "the next write must remove a removal a crash left behind");
-			const auto aside = path.parent_path() / kUserModelRemovalName;
-			// Free the aside name, which only a removal a crash interrupted can still hold.
-			const auto target = AbsolutePath::Parse(aside.native());
-			if (!target) {
+			const auto removal_name = PathComponent::Parse(kUserModelRemovalName);
+			if (!removal_name) {
 				return AtomicFileCommitResult::kNotCommitted;
 			}
-			const auto cleanup = UnlinkFile(*target);
+			const auto aside = target.models_dir.Join(*removal_name);
+			// Free the aside name, which only a removal a crash interrupted can still hold.
+			const auto cleanup = UnlinkFile(aside);
 			if (!cleanup && cleanup.error() != ENOENT) {
 				return AtomicFileCommitResult::kNotCommitted;
 			}
 			const auto move_result =
-			    AtomicRename({.from = path, .to = aside}, AtomicRenameMode::kNoReplace);
+			    AtomicRename({.from = raw_path, .to = aside.Path()}, AtomicRenameMode::kNoReplace);
 			if (move_result != AtomicRenameResult::kSuccess) {
 				// Removed or replaced since the identity check: the model changed.
-				if (const auto failure = IdentityFailure(path, fd);
+				if (const auto failure = IdentityFailure(target.path, fd);
 				    failure == AtomicFileCommitResult::kDestinationChanged) {
 					return *failure;
 				}
@@ -344,17 +348,18 @@ namespace howdy::native::user_model_store_internal {
 						   : FailedAtomicRenameCommitResult(move_result);
 			}
 			if (const auto failure = IdentityFailure(aside, fd); failure.has_value()) {
-				return MoveAsideBack(aside, path, *failure, hooks);
+				return MoveAsideBack(aside.Path(), raw_path, *failure, hooks);
 			}
 			// Unlink the opened model. If that fails, move it back rather than report a removal
 			// while its data stays on disk under a staged name.
 			const auto removed = hooks.fail_delete_unlink
 			                         ? std::expected<void, int>(std::unexpected(EACCES))
-			                         : UnlinkFile(*target);
+			                         : UnlinkFile(aside);
 			if (!removed && removed.error() != ENOENT) {
-				return MoveAsideBack(aside, path, AtomicFileCommitResult::kNotCommitted, hooks);
+				return MoveAsideBack(aside.Path(), raw_path, AtomicFileCommitResult::kNotCommitted,
+				                     hooks);
 			}
-			return SyncCommittedMutation(path, hooks);
+			return SyncCommittedMutation(raw_path, hooks);
 		}
 
 		auto OpenFailure(UserModelStatus status, std::string message)
@@ -472,13 +477,13 @@ namespace howdy::native::user_model_store_internal {
 		// After the lock and the second path check: the path must still name the opened model,
 		// or still be free when there was none (-1). Only a path that names another file, or
 		// none, is a changed model; any other failure is reported as one to inspect.
-		auto RecheckOpenedPath(const std::filesystem::path &path, const ScopedFd *fd)
-		    -> PathRecheck {
+		auto RecheckOpenedPath(const AbsolutePath &path, const ScopedFd *fd) -> PathRecheck {
 			const auto unchanged = PathStillMatches(path, fd);
 			if (!unchanged.has_value()) {
 				return PathRecheck{
-				    .status        = UserModelStatus::kParseError,
-				    .error_message = UserModelInspectionFailedMessage(path, unchanged.error()),
+				    .status = UserModelStatus::kParseError,
+				    .error_message =
+				        UserModelInspectionFailedMessage(path.Path(), unchanged.error()),
 				};
 			}
 			if (!*unchanged) {
@@ -555,8 +560,7 @@ namespace howdy::native::user_model_store_internal {
 				if (target_.opened.lock.Get() < 0) {
 					return AtomicFileCommitResult::kNotCommitted;
 				}
-				return RemoveOpenedFile(target_.path.Path(), ModelDescriptor(target_.opened),
-				                        hooks_);
+				return RemoveOpenedFile(target_, hooks_);
 			}
 
 		private:
@@ -685,12 +689,16 @@ namespace howdy::native::user_model_store_internal {
 			if (!*lock_still_held) {
 				return std::unexpected(ModelChangedFailure());
 			}
-			if (auto recheck = RecheckOpenedPath(path.Path(), ModelDescriptor(*opened_model));
+			if (auto recheck = RecheckOpenedPath(path, ModelDescriptor(*opened_model));
 			    recheck.status != UserModelStatus::kOk) {
 				return std::unexpected(
 				    MutationFailure(recheck.status, std::move(recheck.error_message)));
 			}
-			return ModelRevalidated{.path = path, .opened = std::move(*opened_model)};
+			return ModelRevalidated{
+			    .models_dir = config.models_dir,
+			    .path       = path,
+			    .opened     = std::move(*opened_model),
+			};
 		}
 
 		auto PopulateMutationContext(const UserModelStoreConfig  &config,

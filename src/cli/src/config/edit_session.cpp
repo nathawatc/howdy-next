@@ -203,23 +203,19 @@ namespace howdy::native::config_internal {
 		if (!prefix) {
 			return std::nullopt;
 		}
-		const auto owner  = invoking_user ? std::optional(FileOwner{
-		                                        .user  = invoking_user->Uid(),
-		                                        .group = invoking_user->Gid(),
-		                                    })
-		                                  : std::nullopt;
-		auto       staged = CreateTemporaryStagedFile(*prefix, owner);
-		if (!staged || !WriteAllToFd(staged->Fd().Get(), *content) || !SyncFd(staged->Fd().Get()) ||
-		    !staged->Fd().Close()) {
+		const auto owner     = invoking_user ? std::optional(FileOwner{
+		                                           .user  = invoking_user->Uid(),
+		                                           .group = invoking_user->Gid(),
+		                                       })
+		                                     : std::nullopt;
+		auto       temporary = CreateTemporaryStagedFile(*prefix, owner);
+		if (!temporary || !WriteAllToFd(temporary->staged.Fd().Get(), *content) ||
+		    !SyncFd(temporary->staged.Fd().Get()) || !temporary->staged.Fd().Close()) {
 			return std::nullopt;
 		}
-		auto temp_path = AbsolutePath::Parse(staged->Path().native());
-		if (!temp_path) {
-			return std::nullopt;
-		}
-		staged->Disarm();
+		temporary->staged.Disarm();
 		return TempConfigCopy{
-		    .path             = std::move(*temp_path),
+		    .path             = std::move(temporary->path),
 		    .original_content = std::move(*content),
 		};
 	}

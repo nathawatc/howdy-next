@@ -12,7 +12,6 @@ howdy_add_module(
     src/disable.cpp
     src/download_models.cpp
     src/list.cpp
-    src/privilege_drop.cpp
     src/remove.cpp
     src/set.cpp
     src/snapshot.cpp

@@ -80,10 +80,15 @@ namespace howdy::native {
 		gid_t group;
 	};
 
+	struct TemporaryStagedFile {
+		StagedFile   staged;
+		AbsolutePath path;
+	};
+
 	// An exclusive, close-on-exec editor copy in the process scratch directory.
 	[[nodiscard]] auto CreateTemporaryStagedFile(const PathComponent     &prefix,
 	                                             std::optional<FileOwner> owner)
-	    -> std::optional<StagedFile>;
+	    -> std::optional<TemporaryStagedFile>;
 
 	enum class StagedFileMetadataPolicy : std::uint8_t {
 		kPreserveExisting,

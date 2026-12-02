@@ -4,6 +4,7 @@
 #include "support/atomic_files.hpp"
 #include "support/file_metadata.hpp"
 #include "test_support.hpp"
+#include "validated_test_values.hpp"
 
 #include <array>
 #include <cstddef>
@@ -51,7 +52,8 @@ namespace howdy::test::download_models {
 			{
 				ScopedStreamCapture capture(std::cout);
 				const auto          action =
-				    InspectExistingModel(fifo_path, kTestModel, std::nullopt, dependencies);
+				    InspectExistingModel(RequireAbsoluteTestPath(fifo_path.native()), kTestModel,
+					                     std::nullopt, dependencies);
 				const auto output = capture.Release();
 				ok &=
 				    Expect(action == ExistingModelAction::kAbort && output.contains("regular file"),
@@ -85,7 +87,8 @@ namespace howdy::test::download_models {
 			{
 				ScopedStreamCapture capture(std::cout);
 				const auto          action =
-				    InspectExistingModel(symlink_path, kTestModel, std::nullopt, dependencies);
+				    InspectExistingModel(RequireAbsoluteTestPath(symlink_path.native()), kTestModel,
+					                     std::nullopt, dependencies);
 				const auto output = capture.Release();
 				ok &= Expect(action == ExistingModelAction::kAbort &&
 				                 output.contains("Failed to open existing model"),
@@ -99,7 +102,8 @@ namespace howdy::test::download_models {
 			{
 				ScopedStreamCapture capture(std::cout);
 				const auto          action =
-				    InspectExistingModel(writable_path, kTestModel, std::nullopt, dependencies);
+				    InspectExistingModel(RequireAbsoluteTestPath(writable_path.native()),
+					                     kTestModel, std::nullopt, dependencies);
 				const auto output = capture.Release();
 				ok &= Expect(action == ExistingModelAction::kAbort && output.contains("writable"),
 				             "InspectExistingModel aborts on group-writable file");
@@ -113,7 +117,8 @@ namespace howdy::test::download_models {
 			{
 				ScopedStreamCapture capture(std::cout);
 				const auto          action =
-				    InspectExistingModel(hard_link_dst, kTestModel, std::nullopt, dependencies);
+				    InspectExistingModel(RequireAbsoluteTestPath(hard_link_dst.native()),
+					                     kTestModel, std::nullopt, dependencies);
 				const auto output = capture.Release();
 				ok &=
 				    Expect(action == ExistingModelAction::kAbort && output.contains("hard-linked"),
@@ -124,7 +129,8 @@ namespace howdy::test::download_models {
 			{
 				ScopedStreamCapture capture(std::cout);
 				const auto          action =
-				    InspectExistingModel(regular_path, kTestModel, wrong_owner, dependencies);
+				    InspectExistingModel(RequireAbsoluteTestPath(regular_path.native()), kTestModel,
+					                     wrong_owner, dependencies);
 				const auto output = capture.Release();
 				ok &= Expect(action == ExistingModelAction::kAbort &&
 				                 output.contains("UID " + std::to_string(wrong_owner)),
@@ -150,7 +156,8 @@ namespace howdy::test::download_models {
 			     })) {
 				ScopedStreamCapture capture(std::cout);
 				const auto          action =
-				    InspectExistingModel(missing_path, kTestModel, std::nullopt, bad_dependencies);
+				    InspectExistingModel(RequireAbsoluteTestPath(missing_path.native()), kTestModel,
+					                     std::nullopt, bad_dependencies);
 				const auto output = capture.Release();
 				ok &= Expect(action == ExistingModelAction::kAbort && output.empty(),
 				             "InspectExistingModel fails closed on null callback before open");
