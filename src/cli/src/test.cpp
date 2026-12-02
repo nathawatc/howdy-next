@@ -73,9 +73,13 @@ namespace {
 	// setuid. Probing under the invoking user's effective IDs keeps root from following
 	// user-controlled symlinks, while the retained saved UID 0 lets preflight continue as
 	// root until DropToInvokingGuiUser. Returns an error message on failure.
-	auto PrepareInvokingGuiEnvironment() -> std::optional<std::string> {
+	auto PrepareInvokingGuiEnvironmentImpl(test_cli_internal::PrepareGuiProbeFn probe)
+	    -> std::optional<std::string> {
 		if (howdy::native::credentials::EffectiveUid() != 0) {
 			return std::nullopt;
+		}
+		if (probe == nullptr) {
+			return "Missing GUI probe callback";
 		}
 
 		const auto invoking_identity = howdy::native::ResolveInvokingIdentity();
@@ -88,7 +92,7 @@ namespace {
 			return "Failed to assume invoking credentials for the GUI probe";
 		}
 		try {
-			howdy::native::PrepareInvokingUserGuiEnvironment(*invoking_identity.user);
+			probe(*invoking_identity.user);
 		} catch (...) {
 			if (!identity->Restore()) {
 				std::cerr << "Failed to restore credentials after the GUI probe\n";
@@ -269,7 +273,7 @@ namespace {
 		test_cli_internal::PreviewCleanup const cleanup{production_context->renderer,
 		                                                production_context->capture};
 
-		if (auto probe_error = PrepareInvokingGuiEnvironment()) {
+		if (auto probe_error = test_cli_internal::PrepareInvokingGuiEnvironment()) {
 			return test_cli_internal::TestPreviewResult{
 			    .status        = test_cli_internal::TestPreviewStatus::kGuiUserError,
 			    .error_message = std::move(*probe_error),
@@ -332,6 +336,14 @@ namespace {
 	}
 
 }  // namespace
+
+namespace howdy::native::test_cli_internal {
+
+	auto PrepareInvokingGuiEnvironment(PrepareGuiProbeFn probe) -> std::optional<std::string> {
+		return PrepareInvokingGuiEnvironmentImpl(probe);
+	}
+
+}  // namespace howdy::native::test_cli_internal
 
 auto TestMain(const howdy::native::CommandInvocation &invocation) -> int {
 	TestProductionContext production_context{.store = howdy::native::UserModelStore::Production()};

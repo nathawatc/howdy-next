@@ -3,8 +3,11 @@
 #include "command_catalog/command_invocation.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "storage_readiness/user_model_status.hpp"
+#include "support/invoking_user.hpp"
+#include "support/invoking_user_env.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -69,6 +72,12 @@ namespace howdy::native::test_cli_internal {
 
 	auto HasGraphicalDisplayEnvironment(std::string_view display, std::string_view wayland_display,
 	                                    std::string_view runtime_dir) -> bool;
+
+	using PrepareGuiProbeFn = void (*)(const howdy::native::InvokingUser &user);
+
+	[[nodiscard]] auto PrepareInvokingGuiEnvironment(
+	    PrepareGuiProbeFn probe = howdy::native::PrepareInvokingUserGuiEnvironment)
+	    -> std::optional<std::string>;
 
 	[[nodiscard]] auto UserModelLoadWarning(howdy::native::UserModelStatus status)
 	    -> std::string_view;

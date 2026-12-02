@@ -40,7 +40,9 @@ endfunction()
 
 function(howdy_check_module_includes path text module)
   cmake_path(GET path PARENT_PATH file_directory)
+  set(is_public_header FALSE)
   if(path MATCHES "^src/[^/]+/include/")
+    set(is_public_header TRUE)
     set(edge public_deps)
     set(deps_field PUBLIC_DEPS)
   else()
@@ -49,13 +51,35 @@ function(howdy_check_module_includes path text module)
   endif()
   set(direct "${module_${edge}_${module}}")
   set(reachable_resolved FALSE)
-  howdy_scan_lines("${text}" "[ \t]*#[ \t]*include[ \t]+[\"<][a-z_]+" includes)
+  howdy_scan_lines("${text}" "[ \t]*#[ \t]*include[ \t]*[\"<][A-Za-z0-9_]+" includes)
   foreach(hit IN LISTS includes)
-    if(NOT hit MATCHES "^([0-9]+):[ \t]*#[ \t]*include[ \t]+[\"<]([^\">]+)[\">]")
+    if(NOT hit MATCHES "^([0-9]+):[ \t]*#[ \t]*include[ \t]*([\"<])([^\">]+)[\">]")
       continue()
     endif()
     set(line "${CMAKE_MATCH_1}")
-    set(header "${CMAKE_MATCH_2}")
+    set(delimiter "${CMAKE_MATCH_2}")
+    set(header "${CMAKE_MATCH_3}")
+
+    # Public headers must never depend on private headers under src/. Quoted includes search the
+    # including file's directory first; angle-bracket includes search only include directories.
+    if(is_public_header)
+      set(resolves_public FALSE)
+      if(EXISTS "${root}/src/${module}/include/${header}")
+        set(resolves_public TRUE)
+      elseif(delimiter STREQUAL "\"" AND EXISTS "${root}/${file_directory}/${header}")
+        set(resolves_public TRUE)
+      endif()
+      if(NOT resolves_public AND EXISTS "${root}/src/${module}/src/${header}")
+        howdy_scan_report(
+          findings PUB-PRIVATE "${path}:${line}"
+          "public header includes private header '${header}'"
+          "INV-MOD-001: public headers under include/ may only include public headers"
+          "move shared declarations to src/${module}/include/${module}/ or keep the include in src/"
+          "docs/INVARIANTS.md (INV-MOD-001)")
+        continue()
+      endif()
+    endif()
+
     if(header STREQUAL "howdy/version.hpp")
       set(owner version)
     elseif(header MATCHES "^([a-z_][a-z0-9_]*)/")
@@ -63,11 +87,32 @@ function(howdy_check_module_includes path text module)
     else()
       continue()
     endif()
-    if(owner STREQUAL module OR NOT DEFINED module_kind_${owner} OR owner IN_LIST direct)
+
+    if(owner STREQUAL module)
       continue()
     endif()
-    if(EXISTS "${root}/${file_directory}/${header}" OR
-       EXISTS "${root}/src/${module}/src/${header}")
+    if(NOT DEFINED module_kind_${owner})
+      continue()
+    endif()
+
+    # Reject cross-module includes targeting another module's private src/ tree.
+    if(NOT EXISTS "${root}/src/${owner}/include/${header}"
+       AND EXISTS "${root}/src/${owner}/src/${header}")
+      howdy_scan_report(
+        findings PUB-PRIVATE "${path}:${line}"
+        "includes private header '${header}' from module '${owner}'"
+        "INV-MOD-001: private headers stay with their owning module"
+        "include only public headers under src/${owner}/include/"
+        "docs/INVARIANTS.md (INV-MOD-001)")
+      continue()
+    endif()
+
+    if(owner IN_LIST direct)
+      continue()
+    endif()
+    if(NOT is_public_header
+       AND ((delimiter STREQUAL "\"" AND EXISTS "${root}/${file_directory}/${header}")
+            OR EXISTS "${root}/src/${module}/src/${header}"))
       continue()
     endif()
     if(NOT reachable_resolved)

@@ -89,6 +89,18 @@ howdy_add_cli_test(
  howdy_test_cli_test
  native-test-cli
  test_cli_test.cpp
+ test_cli_gui_probe_test.cpp
+)
+target_link_options(
+ howdy_test_cli_test PRIVATE
+  "LINKER:--wrap=geteuid"
+  "LINKER:--wrap=getegid"
+  "LINKER:--wrap=getgroups"
+  "LINKER:--wrap=__getgroups_chk"
+  "LINKER:--wrap=setgroups"
+  "LINKER:--wrap=initgroups"
+  "LINKER:--wrap=setegid"
+  "LINKER:--wrap=seteuid"
 )
 target_link_libraries(howdy_test_cli_test PRIVATE howdy_cli howdy_opencv
   howdy_command_catalog howdy_config howdy_config_schema

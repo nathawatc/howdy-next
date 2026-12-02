@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/absolute_path.hpp"
 #include "config/runtime_config_loader.hpp"
 #include "config_file/verified_config_fd.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
@@ -7,10 +8,12 @@
 #include "support/scoped_fd.hpp"
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <sys/types.h>
 
@@ -28,9 +31,32 @@ namespace howdy::pam {
 		std::string model_message;
 	};
 
-	struct RuntimeSessionPaths {
-		std::string config_path;
-		std::string user_models_dir;
+	struct RawRuntimeSessionPaths {
+		std::string_view config_path;
+		std::string_view user_models_dir;
+	};
+
+	class RuntimeSessionPaths {
+	public:
+		[[nodiscard]] static auto Parse(RawRuntimeSessionPaths raw)
+		    -> std::expected<RuntimeSessionPaths, std::string>;
+
+		[[nodiscard]] auto ConfigPath() const noexcept -> const howdy::native::AbsolutePath & {
+			return config_path_;
+		}
+
+		[[nodiscard]] auto UserModelsDir() const noexcept -> const howdy::native::AbsolutePath & {
+			return user_models_dir_;
+		}
+
+	private:
+		RuntimeSessionPaths(howdy::native::AbsolutePath config_path,
+		                    howdy::native::AbsolutePath user_models_dir) noexcept
+		    : config_path_(std::move(config_path))
+		    , user_models_dir_(std::move(user_models_dir)) {}
+
+		howdy::native::AbsolutePath config_path_;
+		howdy::native::AbsolutePath user_models_dir_;
 	};
 
 	using OpenRuntimeInProcessFn = bool (*)(void *context, std::string_view username,

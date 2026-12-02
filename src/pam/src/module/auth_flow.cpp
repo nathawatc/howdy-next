@@ -19,6 +19,7 @@
 #include <chrono>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <libintl.h>
 #include <stdlib.h>
@@ -226,9 +227,15 @@ namespace howdy::pam::auth_flow {
 			return pam_res;
 		}
 
-		howdy::pam::RuntimeSession runtime_session(
-		    {.config_path = kConfiguredConfigPath, .user_models_dir = kConfiguredUserModelsDir},
-		    dependencies.runtime_owner_uid, dependencies.runtime_session);
+		auto session_paths = howdy::pam::RuntimeSessionPaths::Parse(
+		    {.config_path = kConfiguredConfigPath, .user_models_dir = kConfiguredUserModelsDir});
+		if (!session_paths) {
+			PamLog(token, pamh, LOG_ERR, session_paths.error().c_str());
+			return PAM_SYSTEM_ERR;
+		}
+		howdy::pam::RuntimeSession runtime_session(std::move(*session_paths),
+		                                           dependencies.runtime_owner_uid,
+		                                           dependencies.runtime_session);
 
 		const auto runtime_result = runtime_session.LoadForUser(username);
 		if (runtime_result.status == howdy::pam::RuntimeSessionLoadStatus::kOpenFailed ||

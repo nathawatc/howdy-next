@@ -65,7 +65,12 @@ auto main(int argc, char **argv) -> int {
 	const std::string config(arguments.subspan(3).front());
 	const std::string models(arguments.subspan(4).front());
 
-	howdy::pam::RuntimeSession session({.config_path = config, .user_models_dir = models}, 0,
+	auto session_paths =
+	    howdy::pam::RuntimeSessionPaths::Parse({.config_path = config, .user_models_dir = models});
+	if (!session_paths) {
+		return Fail("invalid runtime session paths: " + session_paths.error());
+	}
+	howdy::pam::RuntimeSession session(std::move(*session_paths), 0,
 	                                   howdy::pam::ProductionRuntimeSessionOperations());
 	const auto                 result = session.LoadForUser(user);
 	if (!howdy::pam::RuntimeSessionLoadSucceeded(result)) {

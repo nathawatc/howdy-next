@@ -3,6 +3,7 @@
 #include "base/absolute_path.hpp"
 #include "base/user_names.hpp"
 #include "config/runtime_config_loader.hpp"
+#include "config_file/secure_config_open.hpp"
 #include "config_file/verified_config_fd.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "runtime/auth_helper_process.hpp"
@@ -33,17 +34,15 @@ namespace {
 	auto OpenInProcessDependency([[maybe_unused]] void *context, std::string_view username,
 	                             const howdy::pam::RuntimeSessionPaths &paths,
 	                             howdy::pam::RuntimeDescriptorSet      *descriptors) -> bool {
-		auto path = howdy::native::AbsolutePath::Parse(paths.user_models_dir);
-		std::optional<howdy::native::UserModelLocation> location;
-		if (path) {
-			location =
-			    howdy::native::UserModelLocation{.models_dir = std::move(*path), .owner_uid = 0};
-		}
 		auto opened = howdy::native::runtime_descriptors::OpenRuntimeDescriptors(
 		    howdy::native::ModelUserName::Parse(username),
 		    {
-		        .config           = howdy::native::AbsolutePath::Parse(paths.config_path),
-		        .user_models      = std::move(location),
+		        .config = paths.ConfigPath(),
+		        .user_models =
+		            howdy::native::UserModelLocation{
+		                .models_dir = paths.UserModelsDir(),
+		                .owner_uid  = 0,
+		            },
 		        .config_owner_uid = 0,
 		    });
 		if (!opened.ok || !opened.config) {
@@ -96,20 +95,18 @@ namespace {
 		    howdy::native::VerifyInheritedConfigFd(std::move(descriptors.config), owner_uid);
 		if (!config) {
 			return std::unexpected(howdy::native::DescribeSecureOpenError(
-			    config.error(), "Runtime config descriptor", paths.config_path, owner_uid));
+			    config.error(), "Runtime config descriptor", paths.ConfigPath().Path(), owner_uid));
 		}
 		std::optional<howdy::native::VerifiedModelFd> model;
 		if (ready) {
 			auto checked =
 			    howdy::native::VerifyInheritedModelFd(std::move(descriptors.model), owner_uid);
 			if (!checked) {
-				const auto directory  = howdy::native::AbsolutePath::Parse(paths.user_models_dir);
-				const auto user       = howdy::native::ModelUserName::Parse(username);
-				const auto model_path = directory && user
-				                            ? howdy::native::ResolveUserModelPath(*directory, *user)
-				                            : std::nullopt;
-				const auto display =
-				    model_path ? model_path->Path() : std::filesystem::path(paths.user_models_dir);
+				const auto user = howdy::native::ModelUserName::Parse(username);
+				const auto model_path =
+				    user ? howdy::native::ResolveUserModelPath(paths.UserModelsDir(), *user)
+					     : std::nullopt;
+				const auto display = model_path ? model_path->Path() : paths.UserModelsDir().Path();
 				return std::unexpected(howdy::native::DescribeSecureOpenError(
 				    checked.error(), "User model descriptor", display, owner_uid));
 			}
@@ -121,6 +118,27 @@ namespace {
 }  // namespace
 
 namespace howdy::pam {
+
+	auto RuntimeSessionPaths::Parse(RawRuntimeSessionPaths raw)
+	    -> std::expected<RuntimeSessionPaths, std::string> {
+		auto config = howdy::native::ParseConfigFilePath(raw.config_path);
+		if (!config) {
+			return std::unexpected(std::move(config.error().error_message));
+		}
+		auto models_dir = howdy::native::AbsolutePath::Parse(raw.user_models_dir);
+		if (!models_dir) {
+			if (raw.user_models_dir.contains('\0')) {
+				return std::unexpected(std::string("User models directory must not contain NUL"));
+			}
+			if (!raw.user_models_dir.starts_with('/')) {
+				return std::unexpected(std::string("User models directory path must be absolute"));
+			}
+			return std::unexpected(
+			    std::string("User models directory path must not contain '.' or '..' components, "
+				            "repeated or trailing separators"));
+		}
+		return RuntimeSessionPaths(std::move(*config), std::move(*models_dir));
+	}
 
 	RuntimeSession::RuntimeSession(RuntimeSessionPaths paths, uid_t trusted_owner_uid,
 	                               RuntimeSessionOperations operations)
@@ -151,7 +169,8 @@ namespace howdy::pam {
 			};
 		}
 
-		auto config_result = operations_.LoadRuntimeConfig(verified->config, paths_.config_path);
+		auto config_result =
+		    operations_.LoadRuntimeConfig(verified->config, paths_.ConfigPath().Path());
 		const bool config_ok =
 		    config_result.status == howdy::native::RuntimeConfigLoadStatus::kOk &&
 		    config_result.config.has_value();

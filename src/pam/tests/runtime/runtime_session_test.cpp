@@ -12,10 +12,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -42,21 +44,21 @@ namespace {
 
 	// What the fake opener hands out: descriptors for real files, which the session checks.
 	struct FakeContext {
-		std::filesystem::path config_file;
-		std::filesystem::path model_file;
-		uid_t                 effective_uid  = 1000;
-		bool                  open_succeeds  = true;
-		ModelState            model_state    = ModelState::kReady;
-		int                   config_flags   = O_RDONLY | O_CLOEXEC;
-		bool                  send_model     = true;
-		bool                  config_loads   = true;
-		int                   in_process     = 0;
-		int                   through_helper = 0;
-		int                   load_calls     = 0;
-		int                   loaded_fd      = -1;
-		uid_t                 loaded_owner   = 0;
-		RuntimeSessionPaths   seen_paths;
-		std::filesystem::path loaded_display;
+		std::filesystem::path              config_file;
+		std::filesystem::path              model_file;
+		uid_t                              effective_uid  = 1000;
+		bool                               open_succeeds  = true;
+		ModelState                         model_state    = ModelState::kReady;
+		int                                config_flags   = O_RDONLY | O_CLOEXEC;
+		bool                               send_model     = true;
+		bool                               config_loads   = true;
+		int                                in_process     = 0;
+		int                                through_helper = 0;
+		int                                load_calls     = 0;
+		int                                loaded_fd      = -1;
+		uid_t                              loaded_owner   = 0;
+		std::optional<RuntimeSessionPaths> seen_paths;
+		std::filesystem::path              loaded_display;
 	};
 
 	auto Fill(FakeContext &fake, RuntimeDescriptorSet *descriptors) -> bool {
@@ -153,9 +155,12 @@ namespace {
 		}
 
 		auto Session(uid_t owner) -> RuntimeSession {
-			return {{.config_path = kConfiguredConfig, .user_models_dir = kConfiguredModels},
-			        owner,
-			        Operations(&fake_)};
+			auto parsed = RuntimeSessionPaths::Parse(
+			    {.config_path = kConfiguredConfig, .user_models_dir = kConfiguredModels});
+			if (!parsed) {
+				std::abort();
+			}
+			return {std::move(*parsed), owner, Operations(&fake_)};
 		}
 
 	private:
@@ -186,14 +191,15 @@ namespace {
 	auto TestInProcessForRoot() -> bool {
 		Fixture fixture;
 		fixture.Fake().effective_uid = 0;
-		auto       session           = fixture.Session(geteuid());
-		const auto result            = session.LoadForUser("alice");
+		auto        session          = fixture.Session(geteuid());
+		const auto  result           = session.LoadForUser("alice");
+		const auto &seen             = fixture.Fake().seen_paths;
 		return Expect(result.status == RuntimeSessionLoadStatus::kOk,
 		              "a root session loads in-process") &&
 		       Expect(fixture.Fake().in_process == 1 && fixture.Fake().through_helper == 0,
 		              "a root session opens the files itself, without the helper") &&
-		       Expect(fixture.Fake().seen_paths.config_path == kConfiguredConfig &&
-		                  fixture.Fake().seen_paths.user_models_dir == kConfiguredModels,
+		       Expect(seen.has_value() && seen->ConfigPath().Path() == kConfiguredConfig &&
+		                  seen->UserModelsDir().Path() == kConfiguredModels,
 		              "the in-process opener gets the configured paths");
 	}
 
@@ -296,6 +302,80 @@ namespace {
 		                     RuntimeSessionLoadStatus::kAlreadyLoaded &&
 		                 failing.Fake().through_helper == 1,
 		             "a failed load is not retried");
+		return ok;
+	}
+
+	auto TestInvalidSessionPaths() -> bool {
+		struct PathCase {
+			std::string config_path;
+			std::string user_models_dir;
+			const char *label;
+		};
+
+		const auto cases = std::to_array<PathCase>({
+		    {.config_path = "", .user_models_dir = kConfiguredModels, .label = "empty config"},
+		    {
+		        .config_path     = "etc/howdy/config.ini",
+		        .user_models_dir = kConfiguredModels,
+		        .label           = "relative config",
+		    },
+		    {
+		        .config_path     = "/etc/howdy/../config.ini",
+		        .user_models_dir = kConfiguredModels,
+		        .label           = "dotdot config",
+		    },
+		    {
+		        .config_path     = "/etc/howdy/./config.ini",
+		        .user_models_dir = kConfiguredModels,
+		        .label           = "dot config",
+		    },
+		    {
+		        .config_path     = "/etc/howdy/config.ini/",
+		        .user_models_dir = kConfiguredModels,
+		        .label           = "trailing slash config",
+		    },
+		    {
+		        .config_path     = "/etc/howdy//config.ini",
+		        .user_models_dir = kConfiguredModels,
+		        .label           = "repeated slash config",
+		    },
+		    {
+		        .config_path     = std::string("/etc/howdy/config.ini\0x", 23),
+		        .user_models_dir = kConfiguredModels,
+		        .label           = "NUL config",
+		    },
+		    {.config_path = kConfiguredConfig, .user_models_dir = "", .label = "empty models dir"},
+		    {
+		        .config_path     = kConfiguredConfig,
+		        .user_models_dir = "var/lib/howdy/models",
+		        .label           = "relative models dir",
+		    },
+		    {
+		        .config_path     = kConfiguredConfig,
+		        .user_models_dir = "/var/lib/howdy/../models",
+		        .label           = "dotdot models dir",
+		    },
+		    {
+		        .config_path     = kConfiguredConfig,
+		        .user_models_dir = "/var/lib/howdy/models/",
+		        .label           = "trailing slash models dir",
+		    },
+		    {
+		        .config_path     = kConfiguredConfig,
+		        .user_models_dir = std::string("/var/lib/howdy/models\0x", 23),
+		        .label           = "NUL models dir",
+		    },
+		});
+
+		bool ok = true;
+		for (const auto &entry : cases) {
+			const auto parsed = RuntimeSessionPaths::Parse({
+			    .config_path     = entry.config_path,
+			    .user_models_dir = entry.user_models_dir,
+			});
+			ok &= Expect(!parsed && !parsed.error().empty(),
+			             std::string("RuntimeSessionPaths::Parse rejects ") + entry.label);
+		}
 		return ok;
 	}
 
@@ -418,6 +498,7 @@ auto main(int argc, char **argv) -> int {
 	ok &= TestConfigFailure();
 	ok &= TestDescriptorValidation();
 	ok &= TestOneShot();
+	ok &= TestInvalidSessionPaths();
 	ok &= TestMissingDependencies();
 	ok &= RunRuntimeSessionSpawnTests();
 	ok &= RunRuntimeSessionDeadlineTests();

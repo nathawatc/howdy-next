@@ -4,6 +4,7 @@
 #include "storage_readiness/user_model_status.hpp"
 #include "test/internal.hpp"
 #include "test/preview_session.hpp"
+#include "test_cli_gui_probe.hpp"
 #include "test_support.hpp"
 #include "vision/preview_engine.hpp"
 
@@ -728,5 +729,6 @@ auto main() -> int {
 	ok &= MissingPreflightDependencyCallbacksFailClosed();
 	ok &= MissingDependencyCallbacksFailClosed();
 	ok &= UserModelLoadWarningCoversCompatibilityAndFailureStatuses();
+	ok &= RunGuiProbeTests();
 	return ok ? 0 : 1;
 }

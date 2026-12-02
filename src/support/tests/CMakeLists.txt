@@ -144,6 +144,28 @@ target_link_options(
   "LINKER:--wrap=seteuid"
 )
 
+howdy_add_native_test(
+ howdy_permanent_privilege_drop_test
+ native-permanent-privilege-drop
+ permanent_privilege_drop_test.cpp
+)
+target_link_libraries(
+ howdy_permanent_privilege_drop_test PRIVATE howdy_support_testing
+                                             howdy_support
+)
+target_link_options(
+ howdy_permanent_privilege_drop_test PRIVATE
+  "LINKER:--wrap=getuid"
+  "LINKER:--wrap=getgid"
+  "LINKER:--wrap=getresuid"
+  "LINKER:--wrap=getresgid"
+  "LINKER:--wrap=setresgid"
+  "LINKER:--wrap=setresuid"
+  "LINKER:--wrap=initgroups"
+  "LINKER:--wrap=prctl"
+  "LINKER:--wrap=syscall"
+)
+
 foreach(target IN ITEMS howdy_passwd_lookup_test howdy_cpu_topology_test
                         howdy_syscall_fault_matrix_test)
   target_include_directories(${target} PRIVATE ../src)
