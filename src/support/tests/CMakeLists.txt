@@ -124,6 +124,26 @@ target_link_libraries(howdy_support_identity_test PRIVATE howdy_support_testing
   howdy_base howdy_support
 )
 
+howdy_add_native_test(
+ howdy_effective_identity_test
+ native-effective-identity
+ effective_identity_test.cpp
+)
+target_link_libraries(howdy_effective_identity_test PRIVATE howdy_support_testing
+  howdy_support
+)
+target_link_options(
+ howdy_effective_identity_test PRIVATE
+  "LINKER:--wrap=geteuid"
+  "LINKER:--wrap=getegid"
+  "LINKER:--wrap=getgroups"
+  "LINKER:--wrap=__getgroups_chk"
+  "LINKER:--wrap=setgroups"
+  "LINKER:--wrap=initgroups"
+  "LINKER:--wrap=setegid"
+  "LINKER:--wrap=seteuid"
+)
+
 foreach(target IN ITEMS howdy_passwd_lookup_test howdy_cpu_topology_test
                         howdy_syscall_fault_matrix_test)
   target_include_directories(${target} PRIVATE ../src)

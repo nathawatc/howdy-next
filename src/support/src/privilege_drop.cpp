@@ -154,6 +154,9 @@ namespace howdy::native {
 		if (setgroups(groups_.size(), groups_.data()) != 0) {
 			return IdentityFailure(kSetGroups);
 		}
+		if (geteuid() != 0 || getegid() != group_) {
+			return std::unexpected(IdentityError{.kind = kVerifyCredentials});
+		}
 		active_ = false;
 		return {};
 	}

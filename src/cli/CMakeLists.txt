@@ -17,7 +17,6 @@ howdy_add_module(
     src/snapshot.cpp
     src/snapshot/workflow.cpp
     src/test.cpp
-    src/test/gui_probe.cpp
     src/test/preview_renderer.cpp
     src/test/preview_session.cpp
     src/test/workflow.cpp

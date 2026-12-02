@@ -96,15 +96,6 @@ target_link_libraries(howdy_test_cli_test PRIVATE howdy_cli howdy_opencv
 )
 
 howdy_add_cli_test(
- howdy_test_gui_probe_test
- native-test-gui-probe
- test_gui_probe_test.cpp
-)
-target_link_libraries(howdy_test_gui_probe_test PRIVATE howdy_cli howdy_support_testing
-  howdy_support
-)
-
-howdy_add_cli_test(
  howdy_test_preview_session_test
  native-test-preview-session
  test_preview_session_test.cpp
