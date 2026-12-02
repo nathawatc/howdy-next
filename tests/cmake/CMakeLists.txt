@@ -69,39 +69,40 @@ if(NOT CMAKE_CROSSCOMPILING)
       "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/explicit-config-guard-test"
       -P "${PROJECT_SOURCE_DIR}/tests/cmake/explicit_config_guard_test.cmake"
   )
-  add_test(
-    NAME native-howdy-module-boundaries
-    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
-            "-DMODULE_GRAPH=${PROJECT_BINARY_DIR}/module_graph.json"
-            -P "${PROJECT_SOURCE_DIR}/cmake/module_boundaries.cmake"
-  )
-  add_test(
-    NAME native-howdy-module-boundaries-rules
-    COMMAND
-      "${CMAKE_COMMAND}" "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
-      "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/module_boundaries-rules-test"
-      "-DCHECKER=module_boundaries"
-      -P "${PROJECT_SOURCE_DIR}/tests/cmake/repository_rules_test.cmake"
-  )
-  add_test(
-    NAME native-howdy-module-rules
-    COMMAND
-      "${CMAKE_COMMAND}" "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
-      "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/module-rules-test"
-      "-DHOWDY_CMAKE_GENERATOR=${CMAKE_GENERATOR}"
-      -P "${PROJECT_SOURCE_DIR}/tests/cmake/module_rules_test.cmake"
-  )
-  add_test(
-    NAME native-howdy-link-closure
-    COMMAND
-      "${CMAKE_COMMAND}"
-      "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
-      "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/link-closure-test"
-      "-DHOWDY_CMAKE_GENERATOR=${CMAKE_GENERATOR}"
-      -P "${PROJECT_SOURCE_DIR}/tests/cmake/link_closure_test.cmake"
-  )
-
 endif()
+
+# Host-only architecture and configuration checks: safe to register during cross-compilation.
+add_test(
+  NAME native-howdy-module-boundaries
+  COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+          "-DMODULE_GRAPH=${PROJECT_BINARY_DIR}/module_graph.json"
+          -P "${PROJECT_SOURCE_DIR}/cmake/module_boundaries.cmake"
+)
+add_test(
+  NAME native-howdy-module-boundaries-rules
+  COMMAND
+    "${CMAKE_COMMAND}" "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+    "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/module_boundaries-rules-test"
+    "-DCHECKER=module_boundaries"
+    -P "${PROJECT_SOURCE_DIR}/tests/cmake/repository_rules_test.cmake"
+)
+add_test(
+  NAME native-howdy-module-rules
+  COMMAND
+    "${CMAKE_COMMAND}" "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+    "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/module-rules-test"
+    "-DHOWDY_CMAKE_GENERATOR=${CMAKE_GENERATOR}"
+    -P "${PROJECT_SOURCE_DIR}/tests/cmake/module_rules_test.cmake"
+)
+add_test(
+  NAME native-howdy-link-closure
+  COMMAND
+    "${CMAKE_COMMAND}"
+    "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+    "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/link-closure-test"
+    "-DHOWDY_CMAKE_GENERATOR=${CMAKE_GENERATOR}"
+    -P "${PROJECT_SOURCE_DIR}/tests/cmake/link_closure_test.cmake"
+)
 
 add_test(
   NAME native-cross-pkg-config-isolation

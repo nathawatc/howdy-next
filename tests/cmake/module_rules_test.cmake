@@ -53,4 +53,9 @@ run_case(opencv EXPECT "HOWDY-LAYER" "user links howdy_opencv")
 run_case(compare_opencv EXPECT "HOWDY-LAYER" "compare links howdy_opencv")
 run_case(compare_import EXPECT "HOWDY-LAYER" "compare links howdy_opencv")
 run_case(unmanaged EXPECT "HOWDY-UNMANAGED-TARGET" "stray is not a module")
+run_case(missing_module EXPECT "HOWDY-UNMANAGED-TARGET"
+         "configured directory src/rogue registers no module")
+run_case(duplicate_module EXPECT "HOWDY-UNMANAGED-TARGET"
+         "configured directory src/dup registers multiple modules")
+run_case(valid_src_layout)
 run_case(private_include EXPECT "HOWDY-INC-CLOSURE" "foreign or private include root")

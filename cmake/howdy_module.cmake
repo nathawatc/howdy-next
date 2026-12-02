@@ -193,11 +193,52 @@ function(howdy_finalize_modules)
     list(APPEND module_targets "${target}")
   endforeach()
 
-  # (a) Every library under src/ outside a tests/ directory is owned by a module.
+  # (a) Every configured production module directory under src/ registers exactly one module
+  # target, and every library under src/ outside tests/ is owned by a module.
   set(src_targets)
   get_property(top_directories DIRECTORY "${PROJECT_SOURCE_DIR}" PROPERTY SUBDIRECTORIES)
   if("${PROJECT_SOURCE_DIR}/src" IN_LIST top_directories)
     howdy_targets_below("${PROJECT_SOURCE_DIR}/src" src_targets)
+    set(src_root "${PROJECT_SOURCE_DIR}/src")
+    set(src_module_dirs)
+    foreach(module IN LISTS modules)
+      get_property(target GLOBAL PROPERTY "HOWDY_MODULE_TARGET_${module}")
+      get_target_property(target_dir ${target} SOURCE_DIR)
+      cmake_path(IS_PREFIX src_root "${target_dir}" NORMALIZE in_src)
+      if(in_src)
+        file(RELATIVE_PATH rel_mod_dir "${PROJECT_SOURCE_DIR}/src" "${target_dir}")
+        list(APPEND "dir_modules_${rel_mod_dir}" "${module}")
+        list(APPEND src_module_dirs "${rel_mod_dir}")
+      endif()
+    endforeach()
+    list(REMOVE_DUPLICATES src_module_dirs)
+    get_property(src_subdirs DIRECTORY "${PROJECT_SOURCE_DIR}/src" PROPERTY SUBDIRECTORIES)
+    foreach(subdir IN LISTS src_subdirs)
+      file(RELATIVE_PATH rel_subdir "${PROJECT_SOURCE_DIR}/src" "${subdir}")
+      # Nested subdirectories (e.g. <module>/tests, <module>/po) and non-module utility folders
+      # (tests, generated) do not own top-level module targets.
+      if(rel_subdir MATCHES "/" OR rel_subdir MATCHES "^(tests|generated)$")
+        continue()
+      endif()
+      set(registered "${dir_modules_${rel_subdir}}")
+      list(LENGTH registered registered_count)
+      if(registered_count EQUAL 0)
+        howdy_module_finding(
+          UNMANAGED-TARGET "src/${rel_subdir}/CMakeLists.txt:1"
+          "configured directory src/${rel_subdir} registers no module"
+          "INV-MOD-002: each src/ folder is one module target made by howdy_add_module"
+          "call howdy_add_module(${rel_subdir} ...) in src/${rel_subdir}/CMakeLists.txt"
+          "docs/INVARIANTS.md (INV-MOD-002)")
+      elseif(registered_count GREATER 1)
+        string(JOIN ", " module_list ${registered})
+        howdy_module_finding(
+          UNMANAGED-TARGET "src/${rel_subdir}/CMakeLists.txt:1"
+          "configured directory src/${rel_subdir} registers multiple modules (${module_list})"
+          "INV-MOD-002: each src/ folder has one module target"
+          "keep one howdy_add_module() call in src/${rel_subdir}/CMakeLists.txt"
+          "docs/INVARIANTS.md (INV-MOD-002)")
+      endif()
+    endforeach()
   endif()
   foreach(entry IN LISTS src_targets)
     string(REGEX REPLACE "\\|.*$" "" target "${entry}")

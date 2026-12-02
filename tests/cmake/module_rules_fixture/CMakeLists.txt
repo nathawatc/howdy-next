@@ -43,7 +43,10 @@ elseif(CASE STREQUAL "opencv")
 elseif(CASE STREQUAL "private_include")
   howdy_add_module(user KIND domain SOURCES "${source}" PRIVATE_DEPS howdy_leaf)
   target_include_directories(howdy_user PRIVATE "${PROJECT_SOURCE_DIR}/src/leaf/src")
-elseif(CASE STREQUAL "unmanaged")
+elseif(CASE STREQUAL "unmanaged"
+       OR CASE STREQUAL "missing_module"
+       OR CASE STREQUAL "duplicate_module"
+       OR CASE STREQUAL "valid_src_layout")
   add_subdirectory(src)
 else()
   message(FATAL_ERROR "Unknown CASE '${CASE}'")

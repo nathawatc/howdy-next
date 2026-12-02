@@ -59,6 +59,17 @@ function(run_case name)
   if(position EQUAL -1)
     message(FATAL_ERROR "${CHECKER} case ${name}: no HOWDY-${rule} finding in:\n${combined}")
   endif()
+  if(EXISTS "${fixtures}/${name}/expected_match.txt")
+    file(READ "${fixtures}/${name}/expected_match.txt" expected_match)
+    string(STRIP "${expected_match}" expected_match)
+    string(FIND "${combined}" "${expected_match}" match_pos)
+    if(match_pos EQUAL -1)
+      message(
+        FATAL_ERROR
+        "${CHECKER} case ${name}: expected '${expected_match}' in:\n${combined}"
+      )
+    endif()
+  endif()
   # Count blocks on a copy without ';', which would split the match lists.
   string(REPLACE ";" "," combined "${combined}")
   string(CONCAT block_regex "HOWDY-[A-Z0-9-]+ [^\n]*:[0-9]+: [^\n]+\n  why:  [^\n]+\n"

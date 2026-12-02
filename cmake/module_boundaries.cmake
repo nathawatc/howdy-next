@@ -52,13 +52,16 @@ foreach(path IN LISTS files)
       "${docs}")
   endif()
   howdy_scan_read("${root}/${path}" text)
+  # Strip comments and string literals once for syntax-oriented checks; suppression scanning below
+  # intentionally reads the raw `text` because NOLINT markers reside in comments.
+  howdy_scan_strip_cpp_lexical("${text}" code_text)
 
   if(kind STREQUAL "prod" AND path MATCHES "^src/([^/]+)/(src|include)/")
-    howdy_check_module_includes("${path}" "${text}" "${CMAKE_MATCH_1}")
+    howdy_check_module_includes("${path}" "${code_text}" "${CMAKE_MATCH_1}")
   endif()
 
   # External headers enter through their owner's include directory.
-  howdy_scan_lines("${text}" "#[ \t]*include[ \t]+\"\\.\\./" relative_hits)
+  howdy_scan_lines("${code_text}" "#[ \t]*include[ \t]*\"\\.\\./" relative_hits)
   foreach(hit IN LISTS relative_hits)
     string(REGEX REPLACE "^([0-9]+):.*$" "\\1" line_number "${hit}")
     docs_for(INV-MOD-001 docs)
@@ -108,7 +111,7 @@ foreach(path IN LISTS files)
   endif()
 
   if(kind STREQUAL "prod")
-    howdy_scan_lines("${text}" "${pragma_regex}" hits)
+    howdy_scan_lines("${code_text}" "${pragma_regex}" hits)
     foreach(hit IN LISTS hits)
       string(REGEX REPLACE "^([0-9]+):.*$" "\\1" line_number "${hit}")
       docs_for(INV-LINT-003 docs)
@@ -118,7 +121,7 @@ foreach(path IN LISTS files)
         "fix the warning, since a pragma cannot be allowlisted in production" "${docs}")
     endforeach()
 
-    howdy_check_capability_rules("${path}" "${text}")
+    howdy_check_capability_rules("${path}" "${code_text}")
   endif()
 endforeach()
 
