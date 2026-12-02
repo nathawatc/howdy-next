@@ -152,6 +152,26 @@ namespace {
 		             "rename stays in the pinned directory when its pathname is replaced");
 		fs::remove(root);
 		fs::rename(moved_root, root);
+
+		const auto eintr_destination = PathComponent::Parse("eintr-destination");
+		if (!eintr_destination) {
+			return false;
+		}
+		auto eintr_staged = StageFile(directory, *eintr_destination);
+		if (!eintr_staged) {
+			return false;
+		}
+		ok &= Expect(howdy::native::WriteAllToFd(eintr_staged->Descriptor().Get(), "retried"),
+		             "writes EINTR staged data");
+		{
+			const ScopedSyscallFaults faults(
+			    {{.call = Syscall::kRenameat, .kind = ErrnoFault{EINTR}}});
+			ok &= Expect(std::move(*eintr_staged).Commit() == CommitOutcome::kDurable &&
+			                 faults.Fired() == 1 && faults.Calls(Syscall::kRenameat) == 2,
+			             "ValidatedStagedFile::Commit retries renameat on EINTR");
+		}
+		ok &= Expect(howdy::test::ReadFile(root / "eintr-destination") == "retried",
+		             "EINTR-retried staged commit installs content");
 		return ok;
 	}
 

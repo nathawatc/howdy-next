@@ -36,29 +36,55 @@ namespace howdy::native::file_security_internal {
 			return path;
 		}
 
+		auto ParseTargetPath(const std::filesystem::path &path, std::string_view label,
+		                     TreeTargetKind kind)
+		    -> std::expected<std::filesystem::path, SecurePathCheckResult> {
+			if (path.native().contains('\0')) {
+				// Printing the path would truncate it at the NUL, so omit it.
+				return Refusal(std::string(label) + " must not contain NUL");
+			}
+			if (!path.is_absolute()) {
+				return Refusal(std::string(label) + " must be absolute: " + path.string());
+			}
+			// '..' is refused rather than normalized: lexical collapsing would let creation build
+			// a directory the check then refuses, and a symlinked ancestor makes the collapse lie.
+			if (HasDotDot(path)) {
+				return Refusal(std::string(label) + " must not contain '..': " + path.string());
+			}
+			if (kind == TreeTargetKind::kFile) {
+				// Inspect the original leaf. Normalizing first would hide a trailing "/.".
+				if (const auto file_name = path.filename(); file_name.empty() || file_name == ".") {
+					return Refusal(std::string(label) + " must name a file: " + path.string());
+				}
+				return path.lexically_normal();
+			}
+			return WithoutTrailingSeparators(path.lexically_normal());
+		}
+
 	}  // namespace
+
+	auto PathTarget::Parse(const std::filesystem::path &path, std::string_view label,
+	                       TreeTargetKind kind)
+	    -> std::expected<PathTarget, SecurePathCheckResult> {
+		auto parsed = ParseTargetPath(path, label, kind);
+		if (!parsed) {
+			return std::unexpected(std::move(parsed.error()));
+		}
+		return PathTarget(std::move(*parsed));
+	}
 
 	auto TreeTarget::Parse(const std::filesystem::path &path, std::string_view label,
 	                       const ValidationRoot &validation_root, TreeTargetKind kind)
 	    -> std::expected<TreeTarget, SecurePathCheckResult> {
-		if (path.native().contains('\0')) {
-			// Printing the path would truncate it at the NUL, so omit it.
-			return Refusal(std::string(label) + " must not contain NUL");
+		const auto normalized = ParseTargetPath(path, label, kind);
+		if (!normalized) {
+			return std::unexpected(normalized.error());
 		}
-		if (!path.is_absolute()) {
-			return Refusal(std::string(label) + " must be absolute: " + path.string());
-		}
-		// '..' is refused rather than normalized: lexical collapsing would let creation build a
-		// directory the check then refuses, and a symlinked ancestor makes the collapse lie.
-		if (HasDotDot(path)) {
-			return Refusal(std::string(label) + " must not contain '..': " + path.string());
-		}
-		const auto normalized = path.lexically_normal();
 
 		std::filesystem::path root = validation_root.path;
 		if (root.empty()) {
-			root = normalized.root_path().empty() ? std::filesystem::path("/")
-			                                      : normalized.root_path();
+			root = normalized->root_path().empty() ? std::filesystem::path("/")
+			                                       : normalized->root_path();
 		}
 		const auto outside = [&label] -> std::unexpected<SecurePathCheckResult> {
 			return Refusal(std::string(label) + ": target outside validation boundary");
@@ -69,21 +95,18 @@ namespace howdy::native::file_security_internal {
 		// Both are '..'-free here, so normalizing only folds '.' and repeated separators; it keeps
 		// a target and root that spell the same directory differently from looking disjoint.
 		root          = WithoutTrailingSeparators(root.lexically_normal());
-		auto relative = normalized.lexically_relative(root);
+		auto relative = normalized->lexically_relative(root);
 		if (relative.empty() || HasDotDot(relative)) {
 			return outside();
 		}
 
 		std::filesystem::path file_name;
 		if (kind == TreeTargetKind::kFile) {
-			// Inspect the original leaf. Normalizing first would hide a trailing "/.".
-			if (file_name = path.filename(); file_name.empty() || file_name == ".") {
-				return Refusal(std::string(label) + " must name a file: " + path.string());
-			}
 			if (relative == ".") {
 				return outside();
 			}
-			relative = relative.parent_path();
+			file_name = normalized->filename();
+			relative  = relative.parent_path();
 		}
 
 		TreeTarget target;

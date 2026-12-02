@@ -99,7 +99,9 @@ namespace howdy::native {
 	}
 
 	auto ReplacePath(const RenamePaths &paths) -> bool {
-		return syscalls::Renameat(AtomicPathAt(paths.from), AtomicPathAt(paths.to)) == 0;
+		return RetryOnEintr([&] -> int {
+			       return syscalls::Renameat(AtomicPathAt(paths.from), AtomicPathAt(paths.to));
+		       }) == 0;
 	}
 
 	auto AtomicRenameResultForErrno(int error_number) -> AtomicRenameResult {

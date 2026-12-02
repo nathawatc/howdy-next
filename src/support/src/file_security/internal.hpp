@@ -7,6 +7,7 @@
 #include <expected>
 #include <filesystem>
 #include <string_view>
+#include <utility>
 
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -28,6 +29,26 @@ namespace howdy::native::file_security_internal {
 	enum class TreeTargetKind : std::uint8_t {
 		kDirectory,
 		kFile,
+	};
+
+	// A single-node target parsed once at the boundary: absolute, NUL-free, '..'-free, with
+	// trailing separators and '.' stripped for directories (so lstat refuses a symlink leaf) and
+	// rejected for files.
+	class PathTarget {
+	public:
+		[[nodiscard]] static auto Parse(const std::filesystem::path &path, std::string_view label,
+		                                TreeTargetKind kind)
+		    -> std::expected<PathTarget, SecurePathCheckResult>;
+
+		[[nodiscard]] auto Path() const -> const std::filesystem::path & {
+			return path_;
+		}
+
+	private:
+		explicit PathTarget(std::filesystem::path path)
+		    : path_(std::move(path)) {}
+
+		std::filesystem::path path_;
 	};
 
 	// A directory-tree target parsed once at the boundary: the validation root it is checked from

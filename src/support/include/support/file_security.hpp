@@ -43,7 +43,9 @@ namespace howdy::native {
 	[[nodiscard]] auto CheckReadOnlyFd(int fd, const std::filesystem::path &path,
 	                                   std::string_view label) -> SecurePathCheckResult;
 
-	// lstat-based: a symlink at `path` is refused, never followed.
+	// Single-node lstat check: `path` must be absolute, NUL-free, and '..'-free (file targets must
+	// name a leaf rather than a trailing separator or '.'). A symlink at `path` is refused, never
+	// followed. Ancestor traversal belongs to the `*DirectoryTree` / `*WithDirectory` entry points.
 	[[nodiscard]] auto CheckSecurePath(const std::filesystem::path &path, SecurePathKind kind,
 	                                   std::string_view     label,
 	                                   std::optional<uid_t> owner_uid = DefaultSecureOwnerUid())

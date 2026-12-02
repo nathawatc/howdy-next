@@ -157,7 +157,7 @@ namespace howdy::native {
 	[[nodiscard]] auto AtomicRename(const RenamePaths &paths, AtomicRenameMode mode)
 	    -> AtomicRenameResult;
 
-	// rename(2) of `paths.from` over `paths.to`, replacing whatever is there.
+	// renameat(2) of `paths.from` over `paths.to`, retried on EINTR, replacing whatever is there.
 	[[nodiscard]] auto ReplacePath(const RenamePaths &paths) -> bool;
 
 	// Unlinks a directory entry without following it. Directories are refused.
@@ -209,36 +209,56 @@ namespace howdy::native {
 	// `sync_parent` and `atomic_rename` may be function pointers or callables that carry their own
 	// context, such as a store's test hooks. A null or empty `sync_parent` (nullptr, a null
 	// function pointer, or an empty std::function) skips the sync and reports
-	// kCommittedSyncFailed. `sync_parent` is tested through its decayed type, so a plain function
-	// name is checked as a pointer rather than as an address that is never null.
+	// kCommittedSyncFailed; a throwing `sync_parent` also reports kCommittedSyncFailed. A null or
+	// empty `atomic_rename` under kNoReplaceExisting cleans up and reports kNotCommitted; a
+	// throwing `atomic_rename` cleans up and reports kStateUncertain because whether the rename
+	// occurred before the exception is unknown. Callables are tested through their decayed types,
+	// so a plain function name is checked as a pointer rather than as an address that is never
+	// null.
 	template <typename SyncParent = SyncParentDirectoryFn, typename Rename = AtomicRenameFn>
 	inline auto InstallStagedFile(
 	    StagedFile &staged, const std::filesystem::path &destination,
 	    const SyncParent       &sync_parent    = SyncParentDirectory,
 	    AtomicFileInstallPolicy install_policy = AtomicFileInstallPolicy::kReplaceExisting,
 	    Rename                  atomic_rename  = AtomicRename) -> AtomicFileCommitResult {
-		using SyncCallable = std::decay_t<SyncParent>;
-		const auto sync    = [&sync_parent](const std::filesystem::path &path) -> bool {
-			if constexpr (std::is_null_pointer_v<SyncCallable>) {
+		const auto has_callable = []<typename Callable>(const Callable &callable) -> bool {
+			using Decayed = std::decay_t<Callable>;
+			if constexpr (std::is_null_pointer_v<Decayed>) {
 				return false;
+			} else if constexpr (std::is_constructible_v<bool, const Decayed &>) {
+				const Decayed &decayed = callable;
+				return static_cast<bool>(decayed);
 			} else {
-				const SyncCallable &call = sync_parent;
-				if constexpr (std::is_constructible_v<bool, const SyncCallable &>) {
-					return static_cast<bool>(call) && call(path);
-				} else {
-					return call(path);
-				}
+				return true;
 			}
 		};
-		return atomic_files_detail::CommitStagedFile(
-		    staged, destination, install_policy,
-		    {
-		        .sync_parent   = sync,
-		        .atomic_rename = [&atomic_rename](const RenamePaths &paths,
-				                                  AtomicRenameMode   mode) -> AtomicRenameResult {
-			        return atomic_rename(paths, mode);
-		        },
-		    });
+
+		std::function<bool(const std::filesystem::path &)> sync;
+		if (has_callable(sync_parent)) {
+			sync = [&sync_parent](const std::filesystem::path &path) -> bool {
+				if constexpr (!std::is_null_pointer_v<std::decay_t<SyncParent>>) {
+					return sync_parent(path);
+				}
+				return false;
+			};
+		}
+
+		std::function<AtomicRenameResult(const RenamePaths &, AtomicRenameMode)> rename;
+		if (has_callable(atomic_rename)) {
+			rename = [&atomic_rename](const RenamePaths &paths,
+			                          AtomicRenameMode   mode) -> AtomicRenameResult {
+				if constexpr (!std::is_null_pointer_v<std::decay_t<Rename>>) {
+					return atomic_rename(paths, mode);
+				}
+				return AtomicRenameResult::kFailed;
+			};
+		}
+
+		return atomic_files_detail::CommitStagedFile(staged, destination, install_policy,
+		                                             {
+		                                                 .sync_parent   = std::move(sync),
+		                                                 .atomic_rename = std::move(rename),
+		                                             });
 	}
 
 	// Stages `content` beside `path` and installs it over `path`.

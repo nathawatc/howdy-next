@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -181,6 +182,170 @@ namespace {
 		}
 		ok &= Expect(CountFilesWithPrefix(scratch, "howdy-tmp-") == 0,
 		             "TMPDIR matrix leaves no temporary staged files behind");
+		return ok;
+	}
+
+	auto ExpectCallbackFailureMatrix(const std::filesystem::path &temp_root) -> bool {
+		namespace fs = std::filesystem;
+		using howdy::native::AtomicFileCommitIsDurable;
+		using howdy::native::AtomicFileCommitResult;
+		using howdy::native::AtomicFileInstallPolicy;
+		using howdy::native::AtomicFileMayHaveCommitted;
+		using howdy::native::AtomicRename;
+		using howdy::native::AtomicRenameFn;
+		using howdy::native::AtomicRenameMode;
+		using howdy::native::AtomicRenameResult;
+		using howdy::native::InstallStagedFile;
+		using howdy::native::PrepareStagedFile;
+		using howdy::native::RenamePaths;
+		using howdy::native::SyncParentDirectory;
+		using howdy::native::WriteAllToFd;
+
+		bool            ok = true;
+		std::error_code ec;
+
+		// Null or empty atomic_rename callbacks under kNoReplaceExisting must clean up and report
+		// kNotCommitted without throwing or dereferencing a null pointer.
+		const auto check_empty_rename = [&](const std::string &name,
+		                                    const auto        &rename_callback) -> void {
+			const auto destination = temp_root / (name + "-dest");
+			auto       staged      = PrepareStagedFile(destination, ".howdy-cb-");
+			ok &= Expect(staged.has_value(), name + ": prepare staged file");
+			WithPresent(staged, [&] -> void {
+				const auto staged_path = staged->Path();
+				ok &= Expect(WriteAllToFd(staged->Fd().Get(), "payload"),
+				             name + ": write staged file");
+				const auto result =
+				    InstallStagedFile(*staged, destination, SyncParentDirectory,
+					                  AtomicFileInstallPolicy::kNoReplaceExisting, rename_callback);
+				ok &= Expect(result == AtomicFileCommitResult::kNotCommitted,
+				             name + ": empty atomic_rename reports kNotCommitted");
+				ok &= Expect(!AtomicFileMayHaveCommitted(result),
+				             name + ": empty atomic_rename is not possibly committed");
+				ok &=
+				    Expect(!fs::exists(destination, ec) && !ec, name + ": destination not created");
+				ok &= Expect(!fs::exists(staged_path, ec) && !ec && staged->Path().empty(),
+				             name + ": staged file cleaned up");
+			});
+		};
+		check_empty_rename("nullptr-rename", nullptr);
+		check_empty_rename("null-fn-rename", AtomicRenameFn{nullptr});
+		check_empty_rename(
+		    "empty-function-rename",
+		    std::function<AtomicRenameResult(const RenamePaths &, AtomicRenameMode)>{});
+
+		// Empty atomic_rename under kReplaceExisting still succeeds via ReplacePath.
+		{
+			const auto destination = temp_root / "replace-with-null-rename";
+			auto       staged      = PrepareStagedFile(destination, ".howdy-cb-");
+			ok &= Expect(staged.has_value(), "replace with null rename: prepare");
+			WithPresent(staged, [&] -> void {
+				ok &= Expect(WriteAllToFd(staged->Fd().Get(), "replaced"),
+				             "replace with null rename: write");
+				const auto result =
+				    InstallStagedFile(*staged, destination, SyncParentDirectory,
+					                  AtomicFileInstallPolicy::kReplaceExisting, nullptr);
+				ok &= Expect(result == AtomicFileCommitResult::kCommitted,
+				             "replace with null rename commits durably");
+				ok &= Expect(ReadFile(destination) == "replaced",
+				             "replace with null rename installs content");
+			});
+		}
+
+		// Throwing atomic_rename callbacks (before or after actual rename) must not escape:
+		// CommitStagedFile reports kStateUncertain and cleans up any remaining staged path.
+		struct ThrowingRenameCase {
+			std::string_view label;
+			bool             rename_before_throw;
+		};
+
+		const auto throwing_cases = std::to_array<ThrowingRenameCase>({
+		    {.label = "throw-before-rename", .rename_before_throw = false},
+		    {.label = "throw-after-rename", .rename_before_throw = true},
+		});
+		for (const auto &entry : throwing_cases) {
+			const std::string tag(entry.label);
+			const auto        destination = temp_root / (tag + "-dest");
+			auto              staged      = PrepareStagedFile(destination, ".howdy-cb-");
+			ok &= Expect(staged.has_value(), tag + ": prepare staged file");
+			WithPresent(staged, [&] -> void {
+				const auto staged_path = staged->Path();
+				ok &= Expect(WriteAllToFd(staged->Fd().Get(), "payload"), tag + ": write staged");
+				const auto throwing_rename = [rename_first = entry.rename_before_throw](
+				                                 const RenamePaths &paths,
+				                                 AtomicRenameMode   mode) -> AtomicRenameResult {
+					if (rename_first) {
+						(void)AtomicRename(paths, mode);
+					}
+					throw std::runtime_error("injected rename exception");
+				};
+				const auto result =
+				    InstallStagedFile(*staged, destination, SyncParentDirectory,
+					                  AtomicFileInstallPolicy::kNoReplaceExisting, throwing_rename);
+				ok &= Expect(result == AtomicFileCommitResult::kStateUncertain,
+				             tag + ": throwing atomic_rename reports kStateUncertain");
+				ok &=
+				    Expect(AtomicFileMayHaveCommitted(result) && !AtomicFileCommitIsDurable(result),
+					       tag + ": throwing atomic_rename is possibly committed, not durable");
+				ok &= Expect(!fs::exists(staged_path, ec) && !ec && staged->Path().empty(),
+				             tag + ": staged path is absent and cleared");
+				if (entry.rename_before_throw) {
+					ok &= Expect(ReadFile(destination) == "payload",
+					             tag + ": destination keeps renamed content");
+				} else {
+					ok &= Expect(!fs::exists(destination, ec) && !ec,
+					             tag + ": destination absent when throw preceded rename");
+				}
+			});
+		}
+
+		// A throwing sync_parent callback after rename must report kCommittedSyncFailed.
+		{
+			const auto destination = temp_root / "throwing-sync-parent-dest";
+			auto       staged      = PrepareStagedFile(destination, ".howdy-cb-");
+			ok &= Expect(staged.has_value(), "throwing sync_parent: prepare");
+			WithPresent(staged, [&] -> void {
+				const auto staged_path = staged->Path();
+				ok &= Expect(WriteAllToFd(staged->Fd().Get(), "synced-throw"),
+				             "throwing sync_parent: write");
+				const auto throwing_sync = [](const fs::path &) -> bool {
+					throw std::runtime_error("injected sync exception");
+				};
+				const auto result = InstallStagedFile(*staged, destination, throwing_sync);
+				ok &= Expect(result == AtomicFileCommitResult::kCommittedSyncFailed,
+				             "throwing sync_parent reports kCommittedSyncFailed");
+				ok &= Expect(ReadFile(destination) == "synced-throw",
+				             "throwing sync_parent preserves committed destination");
+				ok &= Expect(!fs::exists(staged_path, ec) && !ec && staged->Path().empty(),
+				             "throwing sync_parent disarms staged path");
+			});
+		}
+
+		// Direct CommitStagedFile with empty CommitOperations handles both policies safely.
+		for (const auto policy : {
+		         AtomicFileInstallPolicy::kNoReplaceExisting,
+		         AtomicFileInstallPolicy::kReplaceExisting,
+		     }) {
+			const std::string tag         = policy == AtomicFileInstallPolicy::kNoReplaceExisting
+			                                    ? "direct-empty-noreplace"
+			                                    : "direct-empty-replace";
+			const auto        destination = temp_root / (tag + "-dest");
+			auto              staged      = PrepareStagedFile(destination, ".howdy-cb-");
+			ok &= Expect(staged.has_value(), tag + ": prepare");
+			WithPresent(staged, [&] -> void {
+				const auto staged_path = staged->Path();
+				ok &= Expect(WriteAllToFd(staged->Fd().Get(), "direct"), tag + ": write");
+				const auto result = howdy::native::atomic_files_detail::CommitStagedFile(
+				    *staged, destination, policy, {});
+				const auto expected = policy == AtomicFileInstallPolicy::kNoReplaceExisting
+				                          ? AtomicFileCommitResult::kNotCommitted
+				                          : AtomicFileCommitResult::kCommittedSyncFailed;
+				ok &= Expect(result == expected, tag + ": reports expected commit result");
+				ok &= Expect(!fs::exists(staged_path, ec) && !ec && staged->Path().empty(),
+				             tag + ": staged path cleared");
+			});
+		}
+
 		return ok;
 	}
 
@@ -491,5 +656,6 @@ auto main() -> int {
 		       "failed atomic write removes staged file");
 	ok &= ExpectNonEnoentLstatFailsClosed(temp_root);
 	ok &= ExpectTemporaryStagedFileTmpdirMatrix(temp_root);
+	ok &= ExpectCallbackFailureMatrix(temp_root);
 	return ok ? 0 : 1;
 }

@@ -2,6 +2,7 @@
 
 #include "base/bit_flags.hpp"
 #include "base/path_component.hpp"
+#include "support/eintr.hpp"
 #include "support/fd_io.hpp"
 #include "support/scoped_fd.hpp"
 #include "support/secure_open.hpp"
@@ -82,8 +83,10 @@ namespace howdy::native {
 			return CommitOutcome::kFailed;
 		}
 		const int dir = directory_.Get();
-		if (syscalls::Renameat({.directory_fd = dir, .path = names_.staged.CStr()},
-		                       {.directory_fd = dir, .path = names_.destination.CStr()}) != 0) {
+		if (RetryOnEintr([&] -> int {
+			    return syscalls::Renameat({.directory_fd = dir, .path = names_.staged.CStr()},
+				                          {.directory_fd = dir, .path = names_.destination.CStr()});
+		    }) != 0) {
 			Cleanup();
 			return CommitOutcome::kFailed;
 		}

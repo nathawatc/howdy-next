@@ -37,8 +37,11 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
 - Pass owned descriptors as `ScopedFd` across internal `howdy` helpers (reserve borrowed raw `int`
   fds for thin single-syscall wrappers such as `fd_io.hpp`, `CheckSecureFd`, and `CheckReadOnlyFd`).
   When changing path-security logic, verify every sibling `file_security.hpp` entry point against a
-  shared table-driven negative matrix (`""`, `"."`, `".."`, `"/"`, `"//"`, trailing `/` or `/.`,
-  embedded `\0`, symlink root/ancestor/leaf, and out-of-root targets).
+  shared table-driven negative matrix: universal malformed paths (`""`, `"."`, `".."`, relative,
+  `..` components, embedded `\0`), file-only malformed paths (`"/"`, `"//"`, trailing `/` or `/.`),
+  directory symlink leaves (including with trailing `/` or `/.`, since directory targets and
+  `ValidationRoot` intentionally normalize `.` and trailing separators), and out-of-root/symlink
+  ancestors for tree entry points.
 - Load OpenCV model buffers through `model_assets/validated_model_asset.hpp` (validated
   directory/FD, trust metadata, and exact manifest size) before inference; keep full-file SHA-256
   verification in `download-models` (INV-MODEL-001).

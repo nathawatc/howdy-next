@@ -24,6 +24,7 @@ namespace howdy::native {
 
 	namespace {
 
+		using file_security_internal::PathTarget;
 		using file_security_internal::TreeTarget;
 		using file_security_internal::TreeTargetKind;
 		using file_security_internal::ValidationRoot;
@@ -46,16 +47,29 @@ namespace howdy::native {
 			return {.ok = false, .error_message = std::move(message), .error_code = error_code};
 		}
 
+		auto CheckValidatedPath(const std::filesystem::path &path, SecurePathKind kind,
+		                        std::string_view label, std::optional<uid_t> owner_uid)
+		    -> SecurePathCheckResult {
+			struct stat stat{};
+			if (syscalls::Fstatat({.directory_fd = AT_FDCWD, .path = path.c_str()}, &stat,
+			                      AT_SYMLINK_NOFOLLOW) != 0) {
+				return InspectFailure(label, path, errno);
+			}
+			return CheckSecurePathStat(stat, kind, path, label, owner_uid);
+		}
+
 		auto CheckTreeTarget(const TreeTarget &target, std::string_view label,
 		                     std::optional<uid_t> owner_uid) -> SecurePathCheckResult {
-			auto current  = target.Root();
-			auto security = CheckSecureRootOwnedDirectory(current, label, owner_uid);
+			auto current = target.Root();
+			auto security =
+			    CheckValidatedPath(current, SecurePathKind::kDirectory, label, owner_uid);
 			if (!security.ok) {
 				return security;
 			}
 			for (const auto &component : target.Relative()) {
 				current /= component;
-				security = CheckSecureRootOwnedDirectory(current, label, owner_uid);
+				security =
+				    CheckValidatedPath(current, SecurePathKind::kDirectory, label, owner_uid);
 				if (!security.ok) {
 					return security;
 				}
@@ -221,12 +235,14 @@ namespace howdy::native {
 	auto CheckSecurePath(const std::filesystem::path &path, SecurePathKind kind,
 	                     std::string_view label, std::optional<uid_t> owner_uid)
 	    -> SecurePathCheckResult {
-		struct stat stat{};
-		if (syscalls::Fstatat({.directory_fd = AT_FDCWD, .path = path.c_str()}, &stat,
-		                      AT_SYMLINK_NOFOLLOW) != 0) {
-			return InspectFailure(label, path, errno);
+		const auto target =
+		    PathTarget::Parse(path, label,
+			                  kind == SecurePathKind::kRegularFile ? TreeTargetKind::kFile
+			                                                       : TreeTargetKind::kDirectory);
+		if (!target) {
+			return target.error();
 		}
-		return CheckSecurePathStat(stat, kind, path, label, owner_uid);
+		return CheckValidatedPath(target->Path(), kind, label, owner_uid);
 	}
 
 	auto CheckSecureRootOwnedFile(const std::filesystem::path &path, std::string_view label,
@@ -322,7 +338,8 @@ namespace howdy::native {
 		    !directory_security.ok) {
 			return directory_security;
 		}
-		return CheckSecureRootOwnedFile(target->Leaf(), labels.file, owner_uid);
+		return CheckValidatedPath(target->Leaf(), SecurePathKind::kRegularFile, labels.file,
+		                          owner_uid);
 	}
 
 	auto CheckSecureRootOwnedFdWithDirectory(int fd, const std::filesystem::path &path,

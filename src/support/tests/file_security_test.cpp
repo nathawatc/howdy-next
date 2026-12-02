@@ -3,11 +3,14 @@
 #include "support/file_security/validation_root.hpp"
 #include "test_support.hpp"
 
+#include <array>
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <system_error>
 
 #include <fcntl.h>
@@ -231,6 +234,182 @@ namespace {
 
 namespace {
 
+	auto MalformedPathMatrixChecks(const std::filesystem::path &temp_root,
+	                               const std::filesystem::path &safe_file,
+	                               const std::filesystem::path &safe_dir) -> bool {
+		namespace fs = std::filesystem;
+		using howdy::native::CheckSecurePath;
+		using howdy::native::CheckSecureRootOwnedDirectory;
+		using howdy::native::CheckSecureRootOwnedDirectoryTree;
+		using howdy::native::CheckSecureRootOwnedFdWithDirectory;
+		using howdy::native::CheckSecureRootOwnedFile;
+		using howdy::native::CheckSecureRootOwnedFileParent;
+		using howdy::native::CheckSecureRootOwnedFileWithDirectory;
+		using howdy::native::SecurePathCheckResult;
+		using howdy::native::SecurePathKind;
+		using howdy::native::SecurePathLabels;
+		using howdy::native::file_security_internal::ValidationRoot;
+
+		bool                        ok = true;
+		const ValidationRoot        boundary{temp_root};
+		const SecurePathLabels      labels{.directory = "Matrix directory", .file = "Matrix file"};
+		const howdy::test::ScopedFd safe_fd(
+		    open(safe_file.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
+		ok &= Expect(safe_fd.Valid(), "open safe file for malformed-path matrix");
+		if (!safe_fd.Valid()) {
+			return false;
+		}
+
+		const auto      dir_symlink = temp_root / "matrix-dir-symlink";
+		std::error_code ec;
+		fs::remove(dir_symlink, ec);
+		ec.clear();
+		fs::create_directory_symlink(safe_dir, dir_symlink, ec);
+		ok &= Expect(!ec, "create directory symlink for malformed-path matrix");
+
+		const auto reject_policy = [](const SecurePathCheckResult &result) -> bool {
+			return !result.ok && result.error_code == 0;
+		};
+
+		struct PathCase {
+			fs::path         path;
+			std::string_view name;
+		};
+
+		// Universal malformed paths rejected by every public path entry point.
+		const auto universal_cases = std::to_array<PathCase>({
+		    {.path = fs::path{}, .name = "empty"},
+		    {.path = fs::path{"."}, .name = "dot"},
+		    {.path = fs::path{".."}, .name = "dotdot"},
+		    {.path = fs::path{"relative/target"}, .name = "relative"},
+		    {.path = safe_dir / ".." / "safe-dir", .name = "interior dotdot"},
+		    {.path = safe_file.parent_path() / "..", .name = "trailing dotdot"},
+		    {
+		        .path = fs::path(safe_file.string() + std::string(1, '\0') + "x"),
+		        .name = "embedded NUL file",
+		    },
+		    {
+		        .path = fs::path(safe_dir.string() + std::string(1, '\0') + "/child"),
+		        .name = "embedded NUL dir",
+		    },
+		});
+
+		for (const auto &entry : universal_cases) {
+			const std::string tag(entry.name);
+			ok &= Expect(reject_policy(CheckSecurePath(entry.path, SecurePathKind::kRegularFile,
+			                                           "Matrix file", std::nullopt)),
+			             "CheckSecurePath(file) rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecurePath(entry.path, SecurePathKind::kDirectory,
+			                                           "Matrix directory", std::nullopt)),
+			             "CheckSecurePath(dir) rejects " + tag);
+			ok &= Expect(
+			    reject_policy(CheckSecureRootOwnedFile(entry.path, "Matrix file", std::nullopt)),
+			    "CheckSecureRootOwnedFile rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedDirectory(entry.path, "Matrix directory",
+			                                                         std::nullopt)),
+			             "CheckSecureRootOwnedDirectory rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedDirectoryTree(
+			                 entry.path, "Matrix directory", std::nullopt, boundary)),
+			             "CheckSecureRootOwnedDirectoryTree rejects " + tag);
+			ok &= Expect(reject_policy(CreateSecureDirectoryTree(
+			                 entry.path, "Matrix directory", 0700, 0700, std::nullopt, boundary)),
+			             "CreateSecureDirectoryTree rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedFileParent(entry.path, labels,
+			                                                          std::nullopt, boundary)),
+			             "CheckSecureRootOwnedFileParent rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedFileWithDirectory(
+			                 entry.path, labels, std::nullopt, boundary)),
+			             "CheckSecureRootOwnedFileWithDirectory rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedFdWithDirectory(
+			                 safe_fd.Get(), entry.path, labels, std::nullopt, boundary)),
+			             "CheckSecureRootOwnedFdWithDirectory rejects " + tag);
+		}
+
+		// File-only malformed paths: root, double-slash, trailing slash, trailing "/.".
+		const auto file_only_cases = std::to_array<PathCase>({
+		    {.path = fs::path{"/"}, .name = "root"},
+		    {.path = fs::path{"//"}, .name = "double slash"},
+		    {.path = safe_file / "", .name = "trailing slash"},
+		    {.path = safe_file / ".", .name = "trailing dot"},
+		});
+
+		for (const auto &entry : file_only_cases) {
+			const std::string tag(entry.name);
+			ok &= Expect(reject_policy(CheckSecurePath(entry.path, SecurePathKind::kRegularFile,
+			                                           "Matrix file", std::nullopt)),
+			             "CheckSecurePath(file) rejects " + tag);
+			ok &= Expect(
+			    reject_policy(CheckSecureRootOwnedFile(entry.path, "Matrix file", std::nullopt)),
+			    "CheckSecureRootOwnedFile rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedFileParent(entry.path, labels,
+			                                                          std::nullopt, boundary)),
+			             "CheckSecureRootOwnedFileParent rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedFileWithDirectory(
+			                 entry.path, labels, std::nullopt, boundary)),
+			             "CheckSecureRootOwnedFileWithDirectory rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedFdWithDirectory(
+			                 safe_fd.Get(), entry.path, labels, std::nullopt, boundary)),
+			             "CheckSecureRootOwnedFdWithDirectory rejects " + tag);
+		}
+
+		// Symlink directory leaf with and without trailing "/" or "/." must be refused by every
+		// directory entry point (including single-node CheckSecurePath /
+		// CheckSecureRootOwnedDirectory).
+		const auto symlink_dir_cases = std::to_array<PathCase>({
+		    {.path = dir_symlink, .name = "symlink dir"},
+		    {.path = dir_symlink / "", .name = "symlink dir with trailing slash"},
+		    {.path = dir_symlink / ".", .name = "symlink dir with trailing dot"},
+		});
+
+		for (const auto &entry : symlink_dir_cases) {
+			const std::string tag(entry.name);
+			ok &= Expect(reject_policy(CheckSecurePath(entry.path, SecurePathKind::kDirectory,
+			                                           "Matrix directory", std::nullopt)),
+			             "CheckSecurePath(dir) rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedDirectory(entry.path, "Matrix directory",
+			                                                         std::nullopt)),
+			             "CheckSecureRootOwnedDirectory rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedDirectoryTree(
+			                 entry.path, "Matrix directory", std::nullopt, boundary)),
+			             "CheckSecureRootOwnedDirectoryTree rejects " + tag);
+			ok &= Expect(reject_policy(CreateSecureDirectoryTree(
+			                 entry.path, "Matrix directory", 0700, 0700, std::nullopt, boundary)),
+			             "CreateSecureDirectoryTree rejects " + tag);
+		}
+
+		// Out-of-root targets are rejected by all boundary-checked tree entry points.
+		const auto out_of_root_cases = std::to_array<PathCase>({
+		    {.path = fs::path{"/"}, .name = "root outside boundary"},
+		    {.path = fs::path{"//"}, .name = "double slash outside boundary"},
+		    {
+		        .path = fs::path{"/tmp/howdy-outside-matrix"},
+		        .name = "unrelated path outside boundary",
+		    },
+		});
+
+		for (const auto &entry : out_of_root_cases) {
+			const std::string tag(entry.name);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedDirectoryTree(
+			                 entry.path, "Matrix directory", std::nullopt, boundary)),
+			             "CheckSecureRootOwnedDirectoryTree rejects " + tag);
+			ok &= Expect(reject_policy(CreateSecureDirectoryTree(
+			                 entry.path, "Matrix directory", 0700, 0700, std::nullopt, boundary)),
+			             "CreateSecureDirectoryTree rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedFileParent(entry.path, labels,
+			                                                          std::nullopt, boundary)),
+			             "CheckSecureRootOwnedFileParent rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedFileWithDirectory(
+			                 entry.path, labels, std::nullopt, boundary)),
+			             "CheckSecureRootOwnedFileWithDirectory rejects " + tag);
+			ok &= Expect(reject_policy(CheckSecureRootOwnedFdWithDirectory(
+			                 safe_fd.Get(), entry.path, labels, std::nullopt, boundary)),
+			             "CheckSecureRootOwnedFdWithDirectory rejects " + tag);
+		}
+
+		fs::remove(dir_symlink, ec);
+		return ok;
+	}
+
 	auto ReadOnlyFdChecks(const std::filesystem::path &fixture) -> bool {
 		using howdy::native::CheckReadOnlyFd;
 		using howdy::test::ScopedFd;
@@ -291,6 +470,7 @@ auto main() -> int {
 
 	ok &= Expect(SecureFile(safe_file).ok, "safe regular file is accepted");
 	ok &= Expect(SecureDir(safe_dir).ok, "safe directory is accepted");
+	ok &= MalformedPathMatrixChecks(temp_root, safe_file, safe_dir);
 
 	const auto        wrong_owner = static_cast<uid_t>(geteuid() == 0 ? 1 : 0);
 	const char *const owner_text  = "must be owned by UID";
