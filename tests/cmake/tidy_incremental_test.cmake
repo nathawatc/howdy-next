@@ -169,6 +169,32 @@ assert_tidy_contains("bin/tool/shared_untracked_consumer[.]cpp$")
 assert_tidy_excludes("src/m/src/ignored_consumer[.]cpp$")
 assert_tidy_excludes("other/unrelated[.]cpp$")
 
+# A changed ordinary source with no dependency rule must fail closed instead of being silently
+# skipped by incremental tidy.
+set(missing_database_source "${fixture_root}/bin/tool/missing.cpp")
+file(WRITE "${missing_database_source}" "int missing_database_source() { return 1; }\n")
+execute_process(
+ COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${build_dir}" -DBASE=HEAD
+  -P "${fixture_root}/cmake/tidy_incremental.cmake"
+ WORKING_DIRECTORY "${fixture_root}"
+ RESULT_VARIABLE missing_source_result
+ OUTPUT_VARIABLE missing_source_output
+ ERROR_VARIABLE missing_source_error
+)
+if(missing_source_result EQUAL 0)
+  message(FATAL_ERROR
+          "A changed source absent from the compile database was not rejected:\n"
+          "${missing_source_output}\n${missing_source_error}")
+endif()
+string(FIND "${missing_source_output}\n${missing_source_error}"
+       "Changed source is absent from" missing_source_message)
+if(missing_source_message EQUAL -1)
+  message(FATAL_ERROR
+          "Missing compile-database source was rejected without an actionable message:\n"
+          "${missing_source_output}\n${missing_source_error}")
+endif()
+file(REMOVE "${missing_database_source}")
+
 run_git(checkout -- src/m/src/tracked.cpp tests/include/shared_tracked.hpp)
 file(REMOVE "${tidy_log}")
 execute_process(

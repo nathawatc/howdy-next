@@ -10,9 +10,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <fcntl.h>
-#include <unistd.h>
 
 #include <sys/stat.h>
 
@@ -33,9 +33,13 @@ namespace {
 		struct stat info{};
 		const int   descriptor_flags = fcntl(fd, F_GETFD);
 		const int   status_flags     = fcntl(fd, F_GETFL);
-		return descriptor_flags >= 0 && (descriptor_flags & FD_CLOEXEC) != 0 && status_flags >= 0 &&
-		       (status_flags & O_ACCMODE) == O_RDONLY && fstat(fd, &info) == 0 &&
-		       S_ISREG(info.st_mode) && info.st_uid == 0;
+		return descriptor_flags >= 0 &&
+		       (static_cast<unsigned int>(descriptor_flags) &
+		        static_cast<unsigned int>(FD_CLOEXEC)) != 0U &&
+		       status_flags >= 0 &&
+		       (static_cast<unsigned int>(status_flags) & static_cast<unsigned int>(O_ACCMODE)) ==
+		           static_cast<unsigned int>(O_RDONLY) &&
+		       fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_uid == 0;
 	}
 
 	auto ExpectedState(std::string_view name, message::ModelState *state) -> bool {

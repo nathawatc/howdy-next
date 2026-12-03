@@ -51,10 +51,12 @@ auto main(int argc, char **argv) -> int {
 	}
 
 	int            information_count = 0;
-	const pam_conv conversation{.conv        = InformationalConversation,
-	                            .appdata_ptr = &information_count};
-	pam_handle_t  *handle = nullptr;
-	const int      start_result =
+	const pam_conv conversation{
+	    .conv        = InformationalConversation,
+	    .appdata_ptr = &information_count,
+	};
+	pam_handle_t *handle = nullptr;
+	const int     start_result =
 	    pam_start_confdir(service, user, &conversation, config_directory, &handle);
 	if (start_result != PAM_SUCCESS) {
 		std::cerr << "pam_start_confdir failed: " << pam_strerror(handle, start_result) << " ("

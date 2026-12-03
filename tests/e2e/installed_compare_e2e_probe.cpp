@@ -17,6 +17,7 @@
 
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 
 // Stands in for howdy-compare in the installed e2e: checks what the installed PAM module hands
 // compare in descriptor mode, then reports success the way compare does.
@@ -52,7 +53,9 @@ namespace {
 		struct stat metadata{};
 		const int   flags = fcntl(fd, F_GETFL);
 		char        byte  = 0;
-		if (!Announced(name, value) || flags < 0 || (flags & O_ACCMODE) != O_RDONLY ||
+		if (!Announced(name, value) || flags < 0 ||
+		    (static_cast<unsigned int>(flags) & static_cast<unsigned int>(O_ACCMODE)) !=
+		        static_cast<unsigned int>(O_RDONLY) ||
 		    fstat(fd, &metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_uid != 0 ||
 		    pread(fd, &byte, 1, 0) != 1) {
 			return false;
@@ -125,8 +128,9 @@ auto main(int argc, char **argv) -> int {
 	// Walk to the terminating nullptr so a shorter or longer environment is a plain mismatch,
 	// never an out-of-bounds read.
 	std::vector<std::string> environment;
-	for (std::size_t index = 0; environ[index] != nullptr; ++index) {
-		environment.emplace_back(environ[index]);
+	for (char *const *entry = environ; *entry != nullptr;
+	     ++entry) {  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+		environment.emplace_back(*entry);
 	}
 	if (environment != expected) {
 		return Fail("compare environment was not isolated");
