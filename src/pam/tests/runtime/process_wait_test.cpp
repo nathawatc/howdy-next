@@ -692,12 +692,19 @@ namespace {
 				const int slot = child.process.verdict_fd.Get();
 				(void)close(slot);
 				std::array<int, 2> pipe_fds{-1, -1};
-				if (pipe2(pipe_fds.data(), O_CLOEXEC | O_NONBLOCK) == 0) {
+				const bool pipe_opened = pipe2(pipe_fds.data(), O_CLOEXEC | O_NONBLOCK) == 0;
+				ok &= Expect(pipe_opened, "verdict reused fd slot: creates replacement pipe");
+				if (pipe_opened) {
 					const std::array<unsigned char, 2> payload{0, 0};
-					(void)write(pipe_fds.at(1), payload.data(), payload.size());
+					const ssize_t written = write(pipe_fds.at(1), payload.data(), payload.size());
+					ok &= Expect(std::cmp_equal(written, payload.size()),
+					             "verdict reused fd slot: writes replacement payload");
 					(void)close(pipe_fds.at(1));
-					(void)dup2(pipe_fds.at(0), slot);
-					(void)close(pipe_fds.at(0));
+					if (pipe_fds.at(0) != slot) {
+						ok &= Expect(dup2(pipe_fds.at(0), slot) == slot,
+						             "verdict reused fd slot: binds replacement pipe to slot");
+						(void)close(pipe_fds.at(0));
+					}
 				}
 			}
 
