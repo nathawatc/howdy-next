@@ -1,7 +1,7 @@
 #pragma once
 
 #include "runtime/auth_helper_process.hpp"
-#include "support/scoped_fd.hpp"
+#include "runtime/child_process.hpp"
 
 #include <array>
 #include <span>
@@ -9,10 +9,11 @@
 
 #include <spawn.h>
 
-#include <sys/types.h>
-
 namespace howdy::pam::auth_helper_process::internal {
 
+	// Pair of socket descriptors created through Operations::socketpair / duplicate_fd and closed
+	// through Operations::close by HelperSpawnCleanup. Kept as raw descriptors rather than
+	// ScopedFd so Operations::close remains a test-injection seam for synthetic descriptors.
 	class __attribute__((visibility("hidden"))) ProcessChannel {
 	public:
 		[[nodiscard]] auto Data() noexcept -> int * {
@@ -40,11 +41,9 @@ namespace howdy::pam::auth_helper_process::internal {
 		ProcessChannel             socket;
 		posix_spawn_file_actions_t actions{};
 		bool                       actions_initialized = false;
-		// -1 once the helper was reaped, or when it was already gone as its pidfd was taken.
-		pid_t child_pid = -1;
-		// Taken right after spawn, so later waits and signals name the helper itself even if
-		// the PAM application reaps it and the PID is reused.
-		howdy::native::ScopedFd child_pidfd;
+		// Owns the helper's PID, spawn-time pidfd, and reap state; reset once reaped or when the
+		// helper was already gone as its pidfd was taken.
+		howdy::pam::runtime::TrackedChild child;
 	};
 
 	// Closes what the spawn still holds and stops and reaps a helper that is still ours.

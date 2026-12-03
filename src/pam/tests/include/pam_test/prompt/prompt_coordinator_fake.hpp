@@ -266,12 +266,10 @@ namespace howdy::test::prompt_coordinator {
 		       lhs.submitter == rhs.submitter && lhs.auth == rhs.auth;
 	}
 
-	// NOLINTBEGIN(bugprone-easily-swappable-parameters)
 	inline auto SpawnCompareProcess(void *context, const howdy::pam::CompareLaunchRequest &request,
-	                                pid_t *child_pid, int *child_pidfd, int *verdict_fd) -> int {
-		// NOLINTEND(bugprone-easily-swappable-parameters)
-		auto &fake  = *static_cast<FakeContext *>(context);
-		*verdict_fd = -1;
+	                                howdy::pam::SpawnedCompareProcess *process) -> int {
+		auto &fake = *static_cast<FakeContext *>(context);
+		*process   = {};
 
 		++fake.spawn_calls;
 		fake.spawned_username  = std::string(request.username);
@@ -282,10 +280,10 @@ namespace howdy::test::prompt_coordinator {
 			return fake.spawn_result;
 		}
 
-		*child_pid       = fake.next_child_pid;
-		*child_pidfd     = std::exchange(fake.next_child_pidfd, -1);
-		*verdict_fd      = std::exchange(fake.next_verdict_fd, -1);
-		fake.spawned_pid = *child_pid;
+		process->child = howdy::pam::runtime::TrackedChild(
+		    fake.next_child_pid, howdy::native::ScopedFd(std::exchange(fake.next_child_pidfd, -1)));
+		process->verdict_fd.Reset(std::exchange(fake.next_verdict_fd, -1));
+		fake.spawned_pid = process->child.Pid();
 		if (fake.throw_after_spawn) {
 			throw std::runtime_error("Fake compare spawn failure after hand-off");
 		}
@@ -311,25 +309,27 @@ namespace howdy::test::prompt_coordinator {
 		return true;
 	}
 
-	inline void CancelAndReapCompare(void *context, pid_t child_pid, int child_pidfd) noexcept;
+	inline void CancelAndReapCompare(void                              *context,
+	                                 howdy::pam::runtime::TrackedChild &child) noexcept;
 
-	inline auto WaitForCompare(void *context, pid_t child_pid, int child_pidfd, int verdict_fd,
+	inline auto WaitForCompare(void *context, howdy::pam::SpawnedCompareProcess &process,
 	                           [[maybe_unused]] std::chrono::steady_clock::time_point deadline,
 	                           void                                      *cancellation_context,
 	                           howdy::pam::CompareCancellationRequestedFn cancellation_requested,
 	                           int                                        cancellation_fd) -> int {
 		(void)cancellation_fd;
-		auto &fake = *static_cast<FakeContext *>(context);
+		auto       &fake      = *static_cast<FakeContext *>(context);
+		const pid_t child_pid = process.child.Pid();
 		++fake.wait_calls;
 		fake.waited_pid        = child_pid;
-		fake.waited_pidfd      = child_pidfd;
-		fake.waited_verdict_fd = verdict_fd;
+		fake.waited_pidfd      = process.child.Pidfd();
+		fake.waited_verdict_fd = process.verdict_fd.Get();
 		fake.wait_thread       = std::this_thread::get_id();
 		if (fake.throw_compare_wait) {
 			throw std::runtime_error("simulated compare wait failure");
 		}
 		if (fake.request_native_prompt && !WaitForNativePromptCompletion(fake)) {
-			CancelAndReapCompare(context, child_pid, child_pidfd);
+			CancelAndReapCompare(context, process.child);
 			return howdy::native::EncodeWaitExitStatus(CompareExit::kAbort);
 		}
 		while (true) {
@@ -370,11 +370,13 @@ namespace howdy::test::prompt_coordinator {
 		}
 	}
 
-	inline void CancelAndReapCompare(void *context, pid_t child_pid, int child_pidfd) noexcept {
-		auto &fake = *static_cast<FakeContext *>(context);
+	inline void CancelAndReapCompare(void                              *context,
+	                                 howdy::pam::runtime::TrackedChild &child) noexcept {
+		auto       &fake      = *static_cast<FakeContext *>(context);
+		const pid_t child_pid = child.Pid();
 		++fake.cleanup_calls;
 		fake.cleaned_pid   = child_pid;
-		fake.cleaned_pidfd = child_pidfd;
+		fake.cleaned_pidfd = child.Pidfd();
 		(void)kill(child_pid, SIGTERM);
 		int status = 0;
 		(void)howdy::test::process::ReapTestChild(child_pid, &status);

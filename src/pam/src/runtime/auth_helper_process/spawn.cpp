@@ -24,6 +24,7 @@
 
 #include <sys/socket.h>
 #include <sys/syslog.h>
+#include <sys/types.h>
 
 namespace {
 
@@ -129,8 +130,9 @@ namespace howdy::pam::auth_helper_process::internal {
 		DestroySpawnActions(operations_, spawn_);
 		CloseOwnedFd(operations_, spawn_.socket.Parent());
 		CloseOwnedFd(operations_, spawn_.socket.Child());
-		if (spawn_.child_pid > 0) {
-			TerminateAndReapHelperProcess(spawn_.child_pid, spawn_.child_pidfd.Get());
+		if (spawn_.child.Valid()) {
+			TerminateAndReapHelperProcess(spawn_.child);
+			spawn_.child.Reset();
 		}
 	}
 
@@ -243,10 +245,11 @@ namespace howdy::pam::auth_helper_process::internal {
 		    nullptr,
 		};
 		std::array<char *, 1> env         = {nullptr};
+		pid_t                 spawned_pid = -1;
 		int                   spawn_pidfd = -1;
 		const int             result      = operations.spawn({
 		    .context     = operations.context,
-		    .child_pid   = &spawn->child_pid,
+		    .child_pid   = &spawned_pid,
 		    .child_pidfd = &spawn_pidfd,
 		    .path        = kAuthHelperPath,
 		    .actions     = &spawn->actions,
@@ -257,42 +260,45 @@ namespace howdy::pam::auth_helper_process::internal {
 		howdy::native::ScopedFd taken_pidfd(spawn_pidfd);
 		bool                    spawned = result == 0;
 		if (!spawned) {
-			spawn->child_pid = -1;
+			spawn->child.Reset();
 			// SpawnChild's error may come from pidfd_spawn, pidfd_getpid or posix_spawn.
 			LogAuthHelperFailure(operations, "spawn", result);
 		} else if (taken_pidfd.Valid()) {
 			// Taken with the child, so it names the helper whatever the application reaps.
-			if (spawn->child_pid > 0) {
-				spawn->child_pidfd = std::move(taken_pidfd);
+			if (spawned_pid > 0) {
+				spawn->child =
+				    howdy::pam::runtime::TrackedChild(spawned_pid, std::move(taken_pidfd));
 			} else {
 				// Already exited and reaped by the application: nothing is left to wait for or
 				// stop, and its message, already in the socket, decides.
-				spawn->child_pid = -1;
+				spawn->child.Reset();
 				LogAuthHelperMessage(
 				    operations, LOG_DEBUG,
 				    "Howdy auth helper was reaped elsewhere before its PID was read");
 			}
-		} else if (spawn->child_pid <= 0) {
-			spawned          = false;
-			spawn->child_pid = -1;
+		} else if (spawned_pid <= 0) {
+			spawned = false;
+			spawn->child.Reset();
 			LogAuthHelperFailure(operations, "posix_spawn", ECHILD);
 		} else {
 			// A pidfd opened later could name another process, so a failure fails the open,
 			// unless the helper is already gone: then nothing is left to name or stop, and its
 			// message, already in the socket, decides.
-			int error_number = 0;
-			spawn->child_pidfd.Reset(
-			    howdy::pam::runtime::TakeSpawnedChildPidfd(spawn->child_pid, &error_number));
-			if (!spawn->child_pidfd.Valid() &&
-			    howdy::pam::runtime::PidfdErrorMeansChildGone(error_number)) {
-				spawn->child_pid = -1;
+			int  error_number = 0;
+			auto child_pidfd =
+			    howdy::pam::runtime::TakeSpawnedChildPidfd(spawned_pid, &error_number);
+			if (child_pidfd.Valid()) {
+				spawn->child =
+				    howdy::pam::runtime::TrackedChild(spawned_pid, std::move(child_pidfd));
+			} else if (howdy::pam::runtime::PidfdErrorMeansChildGone(error_number)) {
+				spawn->child.Reset();
 				LogAuthHelperMessage(
 				    operations, LOG_DEBUG,
 				    "Howdy auth helper was reaped elsewhere before its pidfd was taken");
-			} else if (!spawn->child_pidfd.Valid()) {
+			} else {
 				LogAuthHelperFailure(operations, "pidfd_open", error_number);
-				spawn->child_pid = -1;
-				spawned          = false;
+				spawn->child.Reset();
+				spawned = false;
 			}
 		}
 		DestroySpawnActions(operations, *spawn);

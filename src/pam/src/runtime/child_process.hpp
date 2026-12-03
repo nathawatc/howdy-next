@@ -1,6 +1,7 @@
 #pragma once
 
 #include "base/strong_types.hpp"
+#include "support/scoped_fd.hpp"
 
 // clang-format off
 // Declare pid_t from <sys/types.h> before <chrono>/<spawn.h> can declare it in <time.h>/<sched.h>.
@@ -24,19 +25,19 @@ namespace howdy::pam::runtime {
 	};
 
 	// Close-on-exec pidfd for `child_pid`, placed above STDERR_FILENO even when the PAM
-	// application runs with stdio closed, or -1 with errno set. A pidfd is only as good as the
-	// moment it is opened: open it right after spawn, before the PAM application can reap the
-	// child and let the PID be reused. Opened later, it may name another process; a pidfd wait
-	// reports ECHILD unless that process is also a child of this one.
+	// application runs with stdio closed, or an invalid ScopedFd with errno set. A pidfd is only
+	// as good as the moment it is opened: open it right after spawn, before the PAM application
+	// can reap the child and let the PID be reused. Opened later, it may name another process; a
+	// pidfd wait reports ECHILD unless that process is also a child of this one.
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
-	OpenChildPidfd(pid_t child_pid) noexcept -> int;
+	OpenChildPidfd(pid_t child_pid) noexcept -> howdy::native::ScopedFd;
 
-	// One child process, signalled and reaped through its pidfd rather than its bare PID. A pidfd
-	// names one process for as long as it is open, so from the moment it was opened nothing here
-	// can reach an unrelated process that reuses the PID after the PAM application reaped the
-	// child itself. Once anything shows that happened (ECHILD from a pidfd wait, or ESRCH from a
-	// signal, which a merely exited child never returns), the child is never signalled or waited
-	// on again.
+	// One child process, signalled and reaped through its owned spawn-time pidfd rather than its
+	// bare PID. A pidfd names one process for as long as it is open, so from the moment it was
+	// opened nothing here can reach an unrelated process that reuses the PID after the PAM
+	// application reaped the child itself. Once anything shows that happened (ECHILD from a pidfd
+	// wait, or ESRCH from a signal, which a merely exited child never returns), the child is never
+	// signalled or waited on again.
 	//
 	// A pidfd is required: spawns stop the child and fail when they cannot take one (only the auth
 	// helper continues when it was already reaped elsewhere; see src/runtime/AGENTS.md). Where a
@@ -45,23 +46,48 @@ namespace howdy::pam::runtime {
 	// PID only on a kernel without waitid(P_PIDFD) (Linux 5.3); other wait failures fail. That is
 	// weaker than the pidfd: it cannot tell the tracked child from another child of the application
 	// that reused the PID, which no PID-based call can, and a short window remains between the
-	// check and the kill in which the application could reap the child. Constructed with pidfd -1,
-	// every operation uses that PID mode. A PID at or below 0 (unknown) is never used: without a
-	// usable pidfd wait, wait and exit-await fallbacks report the child as reaped elsewhere, while
-	// a non-ESRCH pidfd signal failure returns that error without marking the child reaped
-	// elsewhere.
-	// A child as the runtime names it. Named fields keep the PID and the pidfd, both ints, from
-	// being passed in each other's place.
-	struct ChildHandles {
-		// At or below 0 when unknown.
-		pid_t pid = -1;
-		// Borrowed; -1 when there is none.
-		int pidfd = -1;
-	};
-
-	class __attribute__((visibility("hidden"))) TrackedChild {
+	// check and the kill in which the application could reap the child. Constructed without a
+	// pidfd, every operation uses that PID mode. A PID at or below 0 (unknown) is never used:
+	// without a usable pidfd wait, wait and exit-await fallbacks report the child as reaped
+	// elsewhere, while a non-ESRCH pidfd signal failure returns that error without marking the
+	// child reaped elsewhere.
+	class TrackedChild {
 	public:
-		explicit TrackedChild(ChildHandles handles) noexcept;
+		TrackedChild() noexcept = default;
+		TrackedChild(pid_t pid, howdy::native::ScopedFd pidfd) noexcept;
+
+		[[nodiscard]] static auto WithoutPidfd(pid_t pid) noexcept -> TrackedChild {
+			return {pid, {}};
+		}
+
+		TrackedChild(const TrackedChild &)                     = delete;
+		auto operator=(const TrackedChild &) -> TrackedChild & = delete;
+		TrackedChild(TrackedChild &&other) noexcept;
+		auto operator=(TrackedChild &&other) noexcept -> TrackedChild &;
+		~TrackedChild() = default;
+
+		[[nodiscard]] auto Valid() const noexcept -> bool {
+			return pid_ > 0 || pidfd_.Valid();
+		}
+
+		[[nodiscard]] auto HasPid() const noexcept -> bool {
+			return pid_ > 0;
+		}
+
+		[[nodiscard]] auto HasPidfd() const noexcept -> bool {
+			return pidfd_.Valid();
+		}
+
+		[[nodiscard]] auto Pid() const noexcept -> pid_t {
+			return pid_;
+		}
+
+		// Borrowed descriptor for thin syscall wrappers (such as ppoll); owned by this object.
+		[[nodiscard]] auto Pidfd() const noexcept -> int {
+			return pidfd_.Get();
+		}
+
+		void Reset() noexcept;
 
 		// Reaps the child, waiting for it to exit when `block` is set. `status` receives a
 		// wait(2)-style status once reaped. kError leaves errno set; ECHILD means the child was
@@ -86,10 +112,10 @@ namespace howdy::pam::runtime {
 		[[nodiscard]] auto SignalByPid(int signal) noexcept -> int;
 		[[nodiscard]] auto ReapedElsewhere() noexcept -> int;
 
-		pid_t pid_;
-		int   pidfd_;
-		bool  pidfd_wait_usable_;
-		bool  reaped_elsewhere_ = false;
+		pid_t                   pid_ = -1;
+		howdy::native::ScopedFd pidfd_;
+		bool                    pidfd_wait_usable_ = false;
+		bool                    reaped_elsewhere_  = false;
 	};
 
 	// Stops a child that may still be running: SIGKILL, then a blocking reap only when the signal
@@ -147,9 +173,9 @@ namespace howdy::pam::runtime {
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
 	SpawnChild(pid_t *pid, int *pidfd, const SpawnArguments &arguments) noexcept -> int;
 
-	// Takes the pidfd for a child just spawned. On failure returns -1, stores the error (never
-	// 0) in `*error`, and stops the child when that error leaves it ours.
+	// Takes the pidfd for a child just spawned. On failure returns an invalid ScopedFd, stores
+	// the error (never 0) in `*error`, and stops the child when that error leaves it ours.
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
-	TakeSpawnedChildPidfd(pid_t child_pid, int *error) noexcept -> int;
+	TakeSpawnedChildPidfd(pid_t child_pid, int *error) noexcept -> howdy::native::ScopedFd;
 
 }  // namespace howdy::pam::runtime

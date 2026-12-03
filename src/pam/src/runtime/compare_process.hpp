@@ -7,8 +7,6 @@
 
 #include <spawn.h>
 
-#include <sys/types.h>
-
 namespace howdy::pam::compare_process {
 
 	using SpawnRequest = runtime::SpawnRequest;
@@ -33,31 +31,29 @@ namespace howdy::pam::compare_process {
 	// and end_report), the verdict socket at fd 3, the request's config and model at fds 4 and 5
 	// (protocol/compare_descriptors.hpp), and nothing above. All three descriptors and stdio
 	// actions are required, so a socket or file action that cannot be set up fails the spawn. On
-	// success `child_pidfd` receives an owned pidfd for the child taken right after spawn, and
-	// `verdict_fd` the owned, non-blocking PAM end of the verdict socket compare reports its exit
-	// code on (protocol/compare_verdict.hpp); the caller passes both to the wait. All
-	// out-parameters, the username and both descriptors are required (EINVAL otherwise). When no
-	// pidfd can be taken, the child is stopped and Spawn returns the error.
+	// success `process->child` owns the child identity and spawn-time pidfd, and
+	// `process->verdict_fd` owns the non-blocking PAM end of the verdict socket compare reports its
+	// exit code on (protocol/compare_verdict.hpp); the caller passes `*process` to the wait.
+	// `process`, the username, and both descriptors are required (EINVAL otherwise). When no pidfd
+	// can be taken, the child is stopped and Spawn returns the error.
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
-	Spawn(const CompareLaunchRequest &request, pid_t *child_pid, int *child_pidfd, int *verdict_fd,
+	Spawn(const CompareLaunchRequest &request, SpawnedCompareProcess *process,
 	      const Operations &operations) -> int;
-	// `child_pidfd` is the borrowed pidfd from Spawn and is required: with -1 the child is
-	// stopped by PID and the wait fails closed. `verdict_fd` is the borrowed verdict socket from
-	// Spawn, or -1 for none; it is read only when the PAM application reaped compare and took
-	// the exit status, and without exactly one verdict byte that wait fails closed. A timeout or
-	// cancellation stays one when compare is gone by the time this wait ends it, whether this
-	// wait or the application reaped it.
+	// `process.child` must hold a valid PID and its spawn-time pidfd: without a pidfd the child is
+	// stopped by confirmed PID and the wait fails closed. `process.verdict_fd` is read only when
+	// the PAM application reaped compare and took the exit status, and without exactly one verdict
+	// byte that wait fails closed. A timeout or cancellation stays one when compare is gone by the
+	// time this wait ends it, whether this wait or the application reaped it.
 	// cancellation_fd is borrowed until return; signal it whenever cancellation becomes true. The
 	// callback preserves the initial cancellation/exit race and is not polled.
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
-	WaitUntil(pid_t child_pid, int child_pidfd, int verdict_fd,
-	          std::chrono::steady_clock::time_point deadline, void *cancellation_context,
-	          CompareCancellationRequestedFn cancellation_requested, int cancellation_fd) -> int;
+	WaitUntil(SpawnedCompareProcess &process, std::chrono::steady_clock::time_point deadline,
+	          void *cancellation_context, CompareCancellationRequestedFn cancellation_requested,
+	          int cancellation_fd) -> int;
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
-	Wait(void *context, pid_t child_pid, int child_pidfd, int verdict_fd,
+	Wait(void *context, SpawnedCompareProcess &process,
 	     std::chrono::steady_clock::time_point deadline, void *cancellation_context,
 	     CompareCancellationRequestedFn cancellation_requested, int cancellation_fd) -> int;
-	__attribute__((visibility("hidden"))) void CancelAndReap(pid_t child_pid,
-	                                                         int   child_pidfd) noexcept;
+	__attribute__((visibility("hidden"))) void CancelAndReap(runtime::TrackedChild &child) noexcept;
 
 }  // namespace howdy::pam::compare_process

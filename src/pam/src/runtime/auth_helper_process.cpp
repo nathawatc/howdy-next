@@ -109,15 +109,14 @@ namespace {
 	// The result is already decided by the message; the exit status is only reaped and logged.
 	void ReapFinishedHelper(HelperSpawn &spawn, HelperDeadline deadline,
 	                        const Operations &operations) {
-		if (spawn.child_pid <= 0) {
+		if (!spawn.child.Valid()) {
 			return;
 		}
 		int        status = 0;
 		const auto result = howdy::pam::auth_helper_process::internal::WaitForHelperProcessUntil(
-		    spawn.child_pid, deadline, &status, spawn.child_pidfd.Get());
+		    spawn.child, deadline, &status);
 		// The nonthrowing wait consumes child ownership on every outcome, including timeout.
-		spawn.child_pid = -1;
-		spawn.child_pidfd.Reset();
+		spawn.child.Reset();
 		switch (result) {
 			case HelperWaitResult::kExited:
 				if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {

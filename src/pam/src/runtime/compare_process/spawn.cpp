@@ -228,20 +228,17 @@ namespace howdy::pam::compare_process {
 		return kPosixSpawnOperations;
 	}
 
-	auto Spawn(const CompareLaunchRequest &request, pid_t *child_pid, int *child_pidfd,
-	           int *verdict_fd, const Operations &operations) -> int {
-		if (child_pid == nullptr || child_pidfd == nullptr || verdict_fd == nullptr ||
-		    request.username.empty() || request.config_fd < 0 || request.model_fd < 0 ||
-		    operations.socketpair == nullptr || operations.file_actions_init == nullptr ||
-		    operations.file_actions_addopen == nullptr ||
+	auto Spawn(const CompareLaunchRequest &request, SpawnedCompareProcess *process,
+	           const Operations &operations) -> int {
+		if (process == nullptr || request.username.empty() || request.config_fd < 0 ||
+		    request.model_fd < 0 || operations.socketpair == nullptr ||
+		    operations.file_actions_init == nullptr || operations.file_actions_addopen == nullptr ||
 		    operations.file_actions_adddup2 == nullptr ||
 		    operations.file_actions_addclosefrom == nullptr ||
 		    operations.file_actions_destroy == nullptr || operations.spawn == nullptr) {
 			return EINVAL;  // the pidfd is required, so there is nowhere to put a child without it
 		}
-		*child_pid   = -1;
-		*child_pidfd = -1;
-		*verdict_fd  = -1;
+		*process = {};
 		howdy::native::ScopedFd verdict_pam_end;
 		howdy::native::ScopedFd verdict_compare_end;
 		if (const int error_number =
@@ -264,8 +261,9 @@ namespace howdy::pam::compare_process {
 			       howdy::native::SystemErrorMessage(copy_error).c_str(), copy_error);
 			return copy_error;
 		}
+		pid_t     child_pid   = -1;
 		int       spawn_pidfd = -1;
-		const int result      = SpawnCompareProcess(request, child_pid, &spawn_pidfd,
+		const int result      = SpawnCompareProcess(request, &child_pid, &spawn_pidfd,
 		                                            {
 		                                                .verdict = verdict_compare_end.Get(),
 		                                                .config  = config.Get(),
@@ -279,41 +277,38 @@ namespace howdy::pam::compare_process {
 		config.Reset();
 		model.Reset();
 		if (result != 0) {
-			*child_pid = -1;
 			return result;
 		}
 		if (taken_pidfd.Valid()) {
 			// Taken with the child. Compare has no gone path: one the application already reaped
 			// before its PID was read fails the spawn, as a pidfd_open that finds it gone does.
-			if (*child_pid <= 0) {
+			if (child_pid <= 0) {
 				syslog(LOG_AUTHPRIV | LOG_ERR,
 				       "pam_howdy: Compare process was reaped elsewhere before its PID was read");
-				*child_pid = -1;
 				return ECHILD;
 			}
-			*child_pidfd = taken_pidfd.Release();
-			*verdict_fd  = verdict_pam_end.Release();
+			process->child      = runtime::TrackedChild(child_pid, std::move(taken_pidfd));
+			process->verdict_fd = std::move(verdict_pam_end);
 			return 0;
 		}
-		if (*child_pid <= 0) {
+		if (child_pid <= 0) {
 			syslog(LOG_AUTHPRIV | LOG_ERR,
 			       "pam_howdy: Compare process spawn succeeded without a child process");
-			*child_pid = -1;
 			return ECHILD;
 		}
 		// Without one, taken right after spawn, before the PAM application can reap compare and
 		// let the PID be reused.
 		// A pidfd opened later could name another process, so a failure fails the spawn.
-		int error_number = 0;
-		*child_pidfd     = howdy::pam::runtime::TakeSpawnedChildPidfd(*child_pid, &error_number);
-		if (*child_pidfd < 0) {
+		int  error_number = 0;
+		auto child_pidfd  = howdy::pam::runtime::TakeSpawnedChildPidfd(child_pid, &error_number);
+		if (!child_pidfd.Valid()) {
 			syslog(LOG_AUTHPRIV | LOG_ERR,
 			       "pam_howdy: Could not take a pidfd for compare process: %s (%d)",
 			       howdy::native::SystemErrorMessage(error_number).c_str(), error_number);
-			*child_pid = -1;
 			return error_number;
 		}
-		*verdict_fd = verdict_pam_end.Release();
+		process->child      = runtime::TrackedChild(child_pid, std::move(child_pidfd));
+		process->verdict_fd = std::move(verdict_pam_end);
 		return 0;
 	}
 

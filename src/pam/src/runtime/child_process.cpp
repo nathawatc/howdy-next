@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 #include <signal.h>
 #include <spawn.h>
@@ -103,10 +104,10 @@ namespace {
 
 namespace howdy::pam::runtime {
 
-	auto OpenChildPidfd(pid_t child_pid) noexcept -> int {
+	auto OpenChildPidfd(pid_t child_pid) noexcept -> howdy::native::ScopedFd {
 		howdy::native::ScopedFd pidfd(pidfd_open(child_pid, 0));
 		if (!pidfd.Valid()) {
-			return -1;
+			return {};
 		}
 		if (!internal::RaiseFdAbove(&pidfd, STDERR_FILENO + 1)) {
 			// Retain errno set by RaiseFdAbove (EMFILE instead of EINVAL on RLIMIT_NOFILE)
@@ -114,7 +115,7 @@ namespace howdy::pam::runtime {
 			const int error = errno;
 			pidfd.Reset();
 			errno = error;
-			return -1;
+			return {};
 		}
 		// If the PID was reaped and reused before the open, the pidfd may name a process that is
 		// not our child; a pidfd wait reports that as ECHILD. Linux 5.3 has no P_PIDFD (EINVAL),
@@ -127,15 +128,38 @@ namespace howdy::pam::runtime {
 		if (peek == ChildPeek::kNotOurs) {
 			pidfd.Reset();
 			errno = ECHILD;
-			return -1;
+			return {};
 		}
-		return pidfd.Release();
+		return pidfd;
 	}
 
-	TrackedChild::TrackedChild(ChildHandles handles) noexcept
-	    : pid_(handles.pid)
-	    , pidfd_(handles.pidfd)
-	    , pidfd_wait_usable_(handles.pidfd >= 0) {}
+	TrackedChild::TrackedChild(pid_t pid, howdy::native::ScopedFd pidfd) noexcept
+	    : pid_(pid)
+	    , pidfd_(std::move(pidfd))
+	    , pidfd_wait_usable_(pidfd_.Valid()) {}
+
+	TrackedChild::TrackedChild(TrackedChild &&other) noexcept
+	    : pid_(std::exchange(other.pid_, -1))
+	    , pidfd_(std::move(other.pidfd_))
+	    , pidfd_wait_usable_(std::exchange(other.pidfd_wait_usable_, false))
+	    , reaped_elsewhere_(std::exchange(other.reaped_elsewhere_, false)) {}
+
+	auto TrackedChild::operator=(TrackedChild &&other) noexcept -> TrackedChild & {
+		if (this != &other) {
+			pid_               = std::exchange(other.pid_, -1);
+			pidfd_             = std::move(other.pidfd_);
+			pidfd_wait_usable_ = std::exchange(other.pidfd_wait_usable_, false);
+			reaped_elsewhere_  = std::exchange(other.reaped_elsewhere_, false);
+		}
+		return *this;
+	}
+
+	void TrackedChild::Reset() noexcept {
+		pid_ = -1;
+		pidfd_.Reset();
+		pidfd_wait_usable_ = false;
+		reaped_elsewhere_  = false;
+	}
 
 	auto TrackedChild::ReapedElsewhere() noexcept -> int {
 		reaped_elsewhere_ = true;
@@ -157,7 +181,7 @@ namespace howdy::pam::runtime {
 			const int options = block ? WEXITED : WEXITED | WNOHANG;
 			if (howdy::native::RetryOnEintr([&] -> int {
 				    info = {};
-				    return waitid(P_PIDFD, static_cast<id_t>(pidfd_), &info, options);
+				    return waitid(P_PIDFD, static_cast<id_t>(pidfd_.Get()), &info, options);
 			    }) == 0) {
 				// WNOHANG with no state change succeeds and leaves si_pid zero.
 				if (info.si_pid == 0) {
@@ -205,8 +229,8 @@ namespace howdy::pam::runtime {
 		if (reaped_elsewhere_) {
 			return ECHILD;
 		}
-		if (pidfd_ >= 0) {
-			if (pidfd_send_signal(pidfd_, signal, nullptr, 0) == 0) {
+		if (pidfd_.Valid()) {
+			if (pidfd_send_signal(pidfd_.Get(), signal, nullptr, 0) == 0) {
 				return 0;
 			}
 			const int signal_error = errno;
@@ -230,7 +254,7 @@ namespace howdy::pam::runtime {
 		if (pid_ <= 0) {
 			return ReapedElsewhere();
 		}
-		switch (PeekTracked(pidfd_wait_usable_, pidfd_, pid_)) {
+		switch (PeekTracked(pidfd_wait_usable_, pidfd_.Get(), pid_)) {
 			case ChildPeek::kNotOurs:
 				return ReapedElsewhere();
 			case ChildPeek::kExited:
@@ -255,14 +279,14 @@ namespace howdy::pam::runtime {
 		const auto max_timeout_ms =
 		    std::chrono::duration_cast<std::chrono::milliseconds>(Clock::time_point::max() - now);
 		const auto deadline = timeout >= max_timeout_ms ? Clock::time_point::max() : now + timeout;
-		bool       poll_pidfd = pidfd_ >= 0;
+		bool       poll_pidfd = pidfd_.Valid();
 		while (!reaped_elsewhere_) {
 			const int remaining_ms = internal::PollTimeoutMs(deadline);
 			if (remaining_ms <= 0) {
 				return false;
 			}
 			if (poll_pidfd) {
-				pollfd    descriptor{.fd = pidfd_, .events = POLLIN, .revents = 0};
+				pollfd    descriptor{.fd = pidfd_.Get(), .events = POLLIN, .revents = 0};
 				const int result = poll(&descriptor, 1, remaining_ms);
 				if (result > 0 && howdy::native::HasAnyBits(descriptor.revents, POLLIN, POLLHUP)) {
 					return true;  // exited
@@ -280,7 +304,7 @@ namespace howdy::pam::runtime {
 				(void)ReapedElsewhere();
 				return false;
 			}
-			switch (PeekTracked(pidfd_wait_usable_, pidfd_, pid_)) {
+			switch (PeekTracked(pidfd_wait_usable_, pidfd_.Get(), pid_)) {
 				case ChildPeek::kExited:
 					return true;
 				case ChildPeek::kNotOurs:
@@ -320,7 +344,7 @@ namespace howdy::pam::runtime {
 		if (PidfdErrorMeansChildGone(open_error.Get())) {
 			return;
 		}
-		TrackedChild child({.pid = child_pid, .pidfd = -1});
+		TrackedChild child = TrackedChild::WithoutPidfd(child_pid);
 		(void)KillAndReap(child);
 	}
 
@@ -370,14 +394,14 @@ namespace howdy::pam::runtime {
 				// application), nothing else can name the child safely: it runs until its own
 				// timeout, and the spawn still fails.
 				(void)pidfd_send_signal(spawned_pidfd.Get(), SIGKILL, nullptr, 0);
-				TrackedChild child({.pid = -1, .pidfd = spawned_pidfd.Get()});
+				TrackedChild child(-1, std::move(spawned_pidfd));
 				(void)KillAndReap(child);
 				return getpid_error;
 			}
 			if (!internal::RaiseFdAbove(&spawned_pidfd, STDERR_FILENO + 1)) {
 				const int move_error = errno;
 				// The child is ours and still named by this pidfd: stop it before letting go.
-				TrackedChild child({.pid = child_pid, .pidfd = spawned_pidfd.Get()});
+				TrackedChild child(child_pid, std::move(spawned_pidfd));
 				(void)KillAndReap(child);
 				return move_error;
 			}
@@ -390,9 +414,9 @@ namespace howdy::pam::runtime {
 		                   arguments.envp);
 	}
 
-	auto TakeSpawnedChildPidfd(pid_t child_pid, int *error) noexcept -> int {
-		const int pidfd = OpenChildPidfd(child_pid);
-		if (pidfd >= 0) {
+	auto TakeSpawnedChildPidfd(pid_t child_pid, int *error) noexcept -> howdy::native::ScopedFd {
+		auto pidfd = OpenChildPidfd(child_pid);
+		if (pidfd.Valid()) {
 			return pidfd;
 		}
 		const int open_error = errno != 0 ? errno : EAGAIN;
@@ -400,7 +424,7 @@ namespace howdy::pam::runtime {
 			*error = open_error;
 		}
 		StopChildWithoutPidfd(child_pid, howdy::native::ErrorNumber(open_error));
-		return -1;
+		return {};
 	}
 
 }  // namespace howdy::pam::runtime

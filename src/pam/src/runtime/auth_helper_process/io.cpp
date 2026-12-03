@@ -14,7 +14,6 @@
 
 #include <sys/poll.h>
 #include <sys/syslog.h>
-#include <sys/types.h>
 
 namespace howdy::pam::auth_helper_process::internal {
 
@@ -62,17 +61,15 @@ namespace howdy::pam::auth_helper_process::internal {
 
 	// Every helper wait and signal goes through TrackedChild, so a helper the PAM application
 	// reaped itself is reported as kReapedElsewhere and never signalled.
-	void TerminateAndReapHelperProcess(pid_t child_pid, int pidfd) noexcept {
+	void TerminateAndReapHelperProcess(TrackedChild &child) noexcept {
 		// Signal confirms the helper is still ours before sending anything, and a helper that
 		// already exited is reaped after the (immediate) grace wait.
-		TrackedChild child({.pid = child_pid, .pidfd = pidfd});
 		TerminateAndReapTracked(child);
 	}
 
-	auto WaitForHelperProcessUntil(pid_t child_pid, HelperDeadline deadline, int *status,
-	                               int pidfd) noexcept -> HelperWaitResult {
-		TrackedChild child({.pid = child_pid, .pidfd = pidfd});
-		bool         exit_seen = false;
+	auto WaitForHelperProcessUntil(TrackedChild &child, HelperDeadline deadline,
+	                               int *status) noexcept -> HelperWaitResult {
+		bool exit_seen = false;
 		while (true) {
 			switch (child.Wait(false, status)) {
 				case ChildState::kReaped:

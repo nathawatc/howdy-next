@@ -11,6 +11,7 @@
 #include "runtime/compare_launch.hpp"
 #include "support/eintr.hpp"
 #include "support/process_status.hpp"
+#include "support/scoped_fd.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,19 +37,21 @@ namespace {
 	using howdy::pam::runtime::ChildState;
 
 	// The compare child with this module's logging and status policy; the pidfd and PID-fallback
-	// rules live in runtime::TrackedChild. `verdict_fd` is the borrowed PAM end of the verdict
-	// socket (protocol/compare_verdict.hpp), or -1. Once any wait or signal reports the child
-	// reaped elsewhere (ECHILD), Gone() is true and the child is never touched again.
+	// rules live in runtime::TrackedChild. `verdict_fd` is the PAM end of the verdict socket
+	// (protocol/compare_verdict.hpp), or invalid when none is provided. Once any wait or signal
+	// reports the child reaped elsewhere (ECHILD), Gone() is true and the child is never touched
+	// again.
 	class CompareChild {
 	public:
-		CompareChild(howdy::pam::runtime::ChildHandles handles, int verdict_fd)
-		    : child_(handles)
-		    , verdict_fd_(verdict_fd) {}
+		CompareChild(howdy::pam::runtime::TrackedChild &child,
+		             const howdy::native::ScopedFd     &verdict_fd)
+		    : child_(&child)
+		    , verdict_fd_(&verdict_fd) {}
 
 		// Non-blocking. On kError `status` holds the abort status, and a child that may still be
 		// running (any failure but ECHILD) has been stopped, as the helper path does.
 		auto TryWait(int *status) -> ChildState {
-			const auto state = child_.Wait(false, status);
+			const auto state = child_->Wait(false, status);
 			if (state == ChildState::kError) {
 				const int error_number = errno;
 				*status                = howdy::native::EncodeWaitExitStatus(CompareExit::kAbort);
@@ -58,7 +61,7 @@ namespace {
 				syslog(LOG_AUTHPRIV | LOG_ERR,
 				       "pam_howdy: wait failed for compare process: %s (%d)",
 				       howdy::native::SystemErrorMessage(error_number).c_str(), error_number);
-				(void)howdy::pam::runtime::KillAndReap(child_);
+				(void)howdy::pam::runtime::KillAndReap(*child_);
 			}
 			return state;
 		}
@@ -77,7 +80,7 @@ namespace {
 		// application reaped it (Gone()).
 		auto Reap() -> std::optional<int> {
 			int status = 0;
-			if (child_.Wait(true, &status) == ChildState::kReaped) {
+			if (child_->Wait(true, &status) == ChildState::kReaped) {
 				return status;
 			}
 			const int error_number = errno;
@@ -101,7 +104,7 @@ namespace {
 
 		// False means the child could not be signalled at all; do not block on it afterwards.
 		[[nodiscard]] auto Signal(int signal) -> bool {
-			const int error_number = child_.Signal(signal);
+			const int error_number = child_->Signal(signal);
 			if (error_number == 0) {
 				return true;
 			}
@@ -116,7 +119,11 @@ namespace {
 
 		// The child exited and the application reaped it: there is nothing left to stop or reap.
 		[[nodiscard]] auto Gone() const -> bool {
-			return child_.WasReapedElsewhere();
+			return child_->WasReapedElsewhere();
+		}
+
+		[[nodiscard]] auto Tracked() const noexcept -> const howdy::pam::runtime::TrackedChild & {
+			return *child_;
 		}
 
 	private:
@@ -124,7 +131,7 @@ namespace {
 		// write, if any, is in the socket. The verdict counts only as the one byte the socket
 		// holds; anything else, or no byte at all, fails closed.
 		[[nodiscard]] auto ReapedElsewhereStatus() const -> int {
-			if (verdict_fd_ < 0) {
+			if (!verdict_fd_->Valid()) {
 				// Without a verdict socket there is nothing to read; the abort that follows is
 				// reported where the result is mapped.
 				syslog(LOG_AUTHPRIV | LOG_NOTICE,
@@ -136,7 +143,7 @@ namespace {
 			std::array<unsigned char, 2> record{};
 			const auto                   read_record = [this, &record] -> ssize_t {
 				return howdy::native::RetryOnEintr([&] -> ssize_t {
-					return read(verdict_fd_, record.data(), record.size());
+					return read(verdict_fd_->Get(), record.data(), record.size());
 				});
 			};
 			const ssize_t first = read_record();
@@ -175,8 +182,8 @@ namespace {
 			return howdy::native::EncodeWaitExitStatus(verdict);
 		}
 
-		howdy::pam::runtime::TrackedChild child_;
-		int                               verdict_fd_;
+		howdy::pam::runtime::TrackedChild *child_;
+		const howdy::native::ScopedFd     *verdict_fd_;
 	};
 
 	enum class WaitOutcome : std::uint8_t {
@@ -186,7 +193,7 @@ namespace {
 		kError,
 	};
 
-	auto PollCompareUntil(int pidfd, int cancellation_fd,
+	auto PollCompareUntil(const howdy::pam::runtime::TrackedChild &child, int cancellation_fd,
 	                      std::chrono::steady_clock::time_point deadline) -> WaitOutcome {
 		using Clock = std::chrono::steady_clock;
 		while (true) {
@@ -199,7 +206,7 @@ namespace {
 			};
 			std::array<pollfd, 2> descriptors{
 			    {
-			        {.fd = pidfd, .events = POLLIN, .revents = 0},
+			        {.fd = child.Pidfd(), .events = POLLIN, .revents = 0},
 			        {.fd = cancellation_fd, .events = POLLIN, .revents = 0},
 			    },
 			};
@@ -240,7 +247,7 @@ namespace {
 
 	// Ends a compare that had not exited when the wait reached its outcome (timeout,
 	// cancellation, or a poll error); the decision is made.
-	auto EndUnfinishedCompare(CompareChild &child, int child_pidfd, WaitOutcome outcome) -> int {
+	auto EndUnfinishedCompare(CompareChild &child, WaitOutcome outcome) -> int {
 		using Clock            = std::chrono::steady_clock;
 		const int abort_status = howdy::native::EncodeWaitExitStatus(CompareExit::kAbort);
 		int       terminal_status =
@@ -272,7 +279,7 @@ namespace {
 			// Also after a refused signal: compare may still end on its own within the grace, and
 			// one that is never reaped stays a zombie in the PAM application.
 			const auto grace =
-			    PollCompareUntil(child_pidfd, -1, Clock::now() + kCompareTerminationGrace);
+			    PollCompareUntil(child.Tracked(), -1, Clock::now() + kCompareTerminationGrace);
 			if (grace == WaitOutcome::kExited) {
 				return end(child.Reap().has_value());
 			}
@@ -292,33 +299,31 @@ namespace {
 		return end(child.Reap().has_value());
 	}
 
-	void KillAndReapCompare(pid_t child_pid, int child_pidfd) noexcept {
-		howdy::pam::runtime::TrackedChild child({.pid = child_pid, .pidfd = child_pidfd});
-		(void)howdy::pam::runtime::KillAndReap(child);
-	}
-
-	auto WaitForCompareProcess(pid_t child_pid, int child_pidfd, int verdict_fd,
-	                           std::chrono::steady_clock::time_point      deadline,
-	                           void                                      *cancellation_context,
-	                           howdy::pam::CompareCancellationRequestedFn cancellation_requested,
-	                           int                                        cancellation_fd) -> int {
+	auto WaitForCompareChild(howdy::pam::runtime::TrackedChild         &tracked_child,
+	                         const howdy::native::ScopedFd             &verdict_fd,
+	                         std::chrono::steady_clock::time_point      deadline,
+	                         void                                      *cancellation_context,
+	                         howdy::pam::CompareCancellationRequestedFn cancellation_requested,
+	                         int                                        cancellation_fd) -> int {
 		using Clock            = std::chrono::steady_clock;
 		const int abort_status = howdy::native::EncodeWaitExitStatus(CompareExit::kAbort);
-		if (child_pid <= 0) {
-			syslog(LOG_AUTHPRIV | LOG_ERR, "pam_howdy: Invalid compare child pid: %d", child_pid);
+		if (!tracked_child.HasPid()) {
+			syslog(LOG_AUTHPRIV | LOG_ERR, "pam_howdy: Invalid compare child pid: %d",
+			       tracked_child.Pid());
 			return abort_status;
 		}
-		// The pidfd taken at spawn is borrowed and required: it is what the wait polls, and one
-		// opened now could name a process that reused the PID. Without it, stop the child by PID
+		// The pidfd taken at spawn is required: it is what the wait polls, and one opened now
+		// could name a process that reused the PID. Without it, stop the child by confirmed PID
 		// and fail closed.
-		if (child_pidfd < 0) {
-			syslog(LOG_AUTHPRIV | LOG_ERR, "pam_howdy: No pidfd for compare process %d", child_pid);
-			KillAndReapCompare(child_pid, -1);
+		if (!tracked_child.HasPidfd()) {
+			syslog(LOG_AUTHPRIV | LOG_ERR, "pam_howdy: No pidfd for compare process %d",
+			       tracked_child.Pid());
+			(void)howdy::pam::runtime::KillAndReap(tracked_child);
 			return abort_status;
 		}
 
 		// Preserve exit-before-cancellation precedence and the terminal decision once made.
-		CompareChild child({.pid = child_pid, .pidfd = child_pidfd}, verdict_fd);
+		CompareChild child(tracked_child, verdict_fd);
 		int          status = 0;
 		const auto   first  = child.TryWaitForResult(&status);
 		if (first != ChildState::kRunning) {
@@ -328,39 +333,40 @@ namespace {
 		if (cancellation_requested != nullptr && cancellation_requested(cancellation_context)) {
 			outcome = WaitOutcome::kCancelled;
 		} else if (Clock::now() < deadline) {
-			outcome = PollCompareUntil(child_pidfd, cancellation_fd, deadline);
+			outcome = PollCompareUntil(child.Tracked(), cancellation_fd, deadline);
 		}
 		if (outcome == WaitOutcome::kExited) {
 			return child.ReapExited();
 		}
-		return EndUnfinishedCompare(child, child_pidfd, outcome);
+		return EndUnfinishedCompare(child, outcome);
 	}
 
 }  // namespace
 
 namespace howdy::pam::compare_process {
 
-	auto WaitUntil(pid_t child_pid, int child_pidfd, int verdict_fd,
-	               std::chrono::steady_clock::time_point deadline, void *cancellation_context,
+	auto WaitUntil(SpawnedCompareProcess &process, std::chrono::steady_clock::time_point deadline,
+	               void                          *cancellation_context,
 	               CompareCancellationRequestedFn cancellation_requested, int cancellation_fd)
 	    -> int {
-		return WaitForCompareProcess(child_pid, child_pidfd, verdict_fd, deadline,
-		                             cancellation_context, cancellation_requested, cancellation_fd);
+		return WaitForCompareChild(process.child, process.verdict_fd, deadline,
+		                           cancellation_context, cancellation_requested, cancellation_fd);
 	}
 
-	auto Wait([[maybe_unused]] void *context, pid_t child_pid, int child_pidfd, int verdict_fd,
+	auto Wait([[maybe_unused]] void *context, SpawnedCompareProcess &process,
 	          std::chrono::steady_clock::time_point deadline, void *cancellation_context,
 	          CompareCancellationRequestedFn cancellation_requested, int cancellation_fd) -> int {
-		return WaitUntil(child_pid, child_pidfd, verdict_fd, deadline, cancellation_context,
-		                 cancellation_requested, cancellation_fd);
+		return WaitUntil(process, deadline, cancellation_context, cancellation_requested,
+		                 cancellation_fd);
 	}
 
-	void CancelAndReap(pid_t child_pid, int child_pidfd) noexcept {
+	void CancelAndReap(runtime::TrackedChild &child) noexcept {
 		try {
-			(void)WaitForCompareProcess(child_pid, child_pidfd, -1,
-			                            std::chrono::steady_clock::now(), nullptr, nullptr, -1);
+			const howdy::native::ScopedFd no_verdict;
+			(void)WaitForCompareChild(child, no_verdict, std::chrono::steady_clock::now(), nullptr,
+			                          nullptr, -1);
 		} catch (...) {
-			KillAndReapCompare(child_pid, child_pidfd);
+			(void)howdy::pam::runtime::KillAndReap(child);
 		}
 	}
 

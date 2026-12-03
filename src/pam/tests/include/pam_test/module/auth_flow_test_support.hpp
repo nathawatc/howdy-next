@@ -265,40 +265,33 @@ namespace howdy::test::auth_flow {
 		return state->lid;
 	}
 
-	// NOLINTBEGIN(bugprone-easily-swappable-parameters)
 	inline auto FlowSpawnCompare(void *context, const howdy::pam::CompareLaunchRequest &request,
-	                             pid_t *child_pid, int *child_pidfd, int *verdict_fd) -> int {
-		// NOLINTEND(bugprone-easily-swappable-parameters)
+	                             howdy::pam::SpawnedCompareProcess *process) -> int {
 		(void)request;
 		auto *state = static_cast<PromptFlowState *>(context);
 		++state->spawn_calls;
-		*child_pid   = 1;
-		*child_pidfd = -1;
-		*verdict_fd  = -1;
+		process->child = howdy::pam::runtime::TrackedChild::WithoutPidfd(1);
+		process->verdict_fd.Reset();
 		return 0;
 	}
 
-	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-	inline auto FlowWaitCompare(void *context, pid_t child_pid, int child_pidfd, int verdict_fd,
+	inline auto FlowWaitCompare(void *context, howdy::pam::SpawnedCompareProcess &process,
 	                            std::chrono::steady_clock::time_point      deadline,
 	                            void                                      *cancellation_context,
 	                            howdy::pam::CompareCancellationRequestedFn cancellation_requested,
 	                            int                                        cancellation_fd) -> int {
 		(void)cancellation_fd;
-		(void)child_pid;
-		(void)child_pidfd;
-		(void)verdict_fd;
+		(void)process;
 		(void)deadline;
 		(void)cancellation_context;
 		(void)cancellation_requested;
 		return static_cast<const PromptFlowState *>(context)->compare_status;
 	}
 
-	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-	inline void FlowCancelAndReapCompare(void *context, pid_t child_pid, int child_pidfd) noexcept {
+	inline void FlowCancelAndReapCompare(void                              *context,
+	                                     howdy::pam::runtime::TrackedChild &child) noexcept {
 		(void)context;
-		(void)child_pid;
-		(void)child_pidfd;
+		(void)child;
 	}
 
 	inline auto FlowInputPromptPreflight(void *context) -> bool {

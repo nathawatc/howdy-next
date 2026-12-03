@@ -4,6 +4,7 @@
 #include "protocol/compare_verdict.hpp"
 #include "runtime/auth_helper_process/wait.hpp"
 #include "runtime/child_process.hpp"
+#include "runtime/compare_launch.hpp"
 #include "runtime/compare_process.hpp"
 #include "support/eintr.hpp"
 #include "support/process_status.hpp"
@@ -14,6 +15,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <string>
@@ -215,6 +217,7 @@ namespace {
 		using howdy::pam::auth_helper_process::internal::HelperWaitResult;
 		using howdy::pam::auth_helper_process::internal::TerminateAndReapHelperProcess;
 		using howdy::pam::auth_helper_process::internal::WaitForHelperProcessUntil;
+		using howdy::pam::runtime::TrackedChild;
 		bool ok = true;
 
 		const pid_t reaped_child = SpawnExitingChild(0);
@@ -225,13 +228,14 @@ namespace {
 				             return waitpid(reaped_child, &status, 0);
 			             }) == reaped_child,
 			             "application reaps the helper first");
-			TerminateAndReapHelperProcess(reaped_child, -1);
+			auto reaped = TrackedChild::WithoutPidfd(reaped_child);
+			TerminateAndReapHelperProcess(reaped);
 			int        wait_status = 0;
 			const auto waited      = WaitForHelperProcessUntil(
-			    reaped_child, std::chrono::steady_clock::now() + std::chrono::seconds(1),
-			    &wait_status, -1);
-			ok &= Expect(waited == HelperWaitResult::kReapedElsewhere,
-			             "waiting on a helper reaped elsewhere reports that, not success");
+			    reaped, std::chrono::steady_clock::now() + std::chrono::seconds(1), &wait_status);
+			ok &=
+			    Expect(waited == HelperWaitResult::kReapedElsewhere && reaped.WasReapedElsewhere(),
+				       "waiting on a helper reaped elsewhere reports that, not success");
 		}
 
 		// A live process that is not our child holds the PID, as after the application reaps
@@ -240,7 +244,8 @@ namespace {
 		const pid_t             reused_pid = SpawnUnrelatedProcess(alive_fd);
 		ok &= Expect(reused_pid > 0, "spawns live process that is not our child");
 		if (reused_pid > 0) {
-			TerminateAndReapHelperProcess(reused_pid, -1);
+			auto unrelated = TrackedChild::WithoutPidfd(reused_pid);
+			TerminateAndReapHelperProcess(unrelated);
 			pollfd alive = {.fd = alive_fd.Get(), .events = POLLIN, .revents = 0};
 			ok &= Expect(poll(&alive, 1, 100) == 0,
 			             "terminating a helper never signals a reused PID");
@@ -251,8 +256,9 @@ namespace {
 		ok &= Expect(stuck_child > 0, "spawns SIGTERM-resistant helper");
 		if (stuck_child > 0) {
 			int        status = 0;
-			const auto waited = WaitForHelperProcessUntil(
-			    stuck_child, std::chrono::steady_clock::now(), &status, -1);
+			auto       stuck  = TrackedChild::WithoutPidfd(stuck_child);
+			const auto waited =
+			    WaitForHelperProcessUntil(stuck, std::chrono::steady_clock::now(), &status);
 			ok &= Expect(waited == HelperWaitResult::kTimedOut, "helper deadline reports timeout");
 			ok &= Expect(ChildReaped(stuck_child), "helper deadline kills and reaps the helper");
 		}
@@ -262,10 +268,10 @@ namespace {
 		const pid_t polite_child = SpawnBlockedChild();
 		ok &= Expect(polite_child > 0, "spawns helper that exits on SIGTERM");
 		if (polite_child > 0) {
-			const howdy::native::ScopedFd pidfd(howdy::pam::runtime::OpenChildPidfd(polite_child));
+			TrackedChild polite(polite_child, howdy::pam::runtime::OpenChildPidfd(polite_child));
 			errno            = EINTR;
 			const auto start = std::chrono::steady_clock::now();
-			TerminateAndReapHelperProcess(polite_child, pidfd.Get());
+			TerminateAndReapHelperProcess(polite);
 			const auto elapsed = std::chrono::steady_clock::now() - start;
 			ok &= Expect(ChildReaped(polite_child), "helper terminated by SIGTERM is reaped");
 			ok &= Expect(elapsed < std::chrono::milliseconds(300),
@@ -275,10 +281,10 @@ namespace {
 		const pid_t exiting_child = SpawnExitingChild(5);
 		ok &= Expect(exiting_child > 0, "spawns exiting helper");
 		if (exiting_child > 0) {
-			int        status = 0;
-			const auto waited = WaitForHelperProcessUntil(
-			    exiting_child, std::chrono::steady_clock::now() + std::chrono::seconds(5), &status,
-			    -1);
+			int        status  = 0;
+			auto       exiting = TrackedChild::WithoutPidfd(exiting_child);
+			const auto waited  = WaitForHelperProcessUntil(
+			    exiting, std::chrono::steady_clock::now() + std::chrono::seconds(5), &status);
 			ok &= Expect(waited == HelperWaitResult::kExited && WIFEXITED(status) &&
 			                 WEXITSTATUS(status) == 5,
 			             "helper wait preserves exit status through the pidfd");
@@ -315,10 +321,8 @@ namespace {
 	// socket, then exits with `exit_code`. The gate lets the test take the pidfd before the child
 	// can exit and, under SIG_IGN, be reaped by the kernel.
 	struct VerdictChild {
-		pid_t                   pid = -1;
-		howdy::native::ScopedFd pidfd;
-		howdy::native::ScopedFd verdict_read;
-		howdy::native::ScopedFd gate_write;
+		howdy::pam::SpawnedCompareProcess process;
+		howdy::native::ScopedFd           gate_write;
 	};
 
 	// `reports` records of `record_bytes` bytes each, every byte `verdict`.
@@ -338,8 +342,8 @@ namespace {
 			(void)close(gate.at(1));
 			return child;
 		}
-		child.pid = fork();
-		if (child.pid == 0) {
+		const pid_t pid = fork();
+		if (pid == 0) {
 			char go = '\0';
 			if (read(gate.at(0), &go, 1) == 1 && verdict >= 0) {
 				const std::array<unsigned char, 2> record{
@@ -358,9 +362,10 @@ namespace {
 		(void)close(gate.at(0));
 		(void)close(verdict_socket.at(1));
 		child.gate_write.Reset(gate.at(1));
-		child.verdict_read.Reset(verdict_socket.at(0));
-		if (child.pid > 0) {
-			child.pidfd.Reset(howdy::pam::runtime::OpenChildPidfd(child.pid));
+		child.process.verdict_fd.Reset(verdict_socket.at(0));
+		if (pid > 0) {
+			child.process.child =
+			    howdy::pam::runtime::TrackedChild(pid, howdy::pam::runtime::OpenChildPidfd(pid));
 		}
 		return child;
 	}
@@ -371,8 +376,8 @@ namespace {
 			return -1;
 		}
 		return howdy::pam::compare_process::WaitUntil(
-		    child.pid, child.pidfd.Get(), child.verdict_read.Get(),
-		    std::chrono::steady_clock::now() + std::chrono::seconds(2), nullptr, nullptr, -1);
+		    child.process, std::chrono::steady_clock::now() + std::chrono::seconds(2), nullptr,
+		    nullptr, -1);
 	}
 
 	// With SIGCHLD ignored the kernel reaps compare on exit and its exit status is gone; the
@@ -389,33 +394,35 @@ namespace {
 			for (const auto verdict : {CompareExit::kSuccess, CompareExit::kTooDark}) {
 				auto child =
 				    StartVerdictChild(static_cast<int>(verdict), static_cast<int>(verdict));
-				ok &= Expect(child.pidfd.Valid(), "verdict child has a pidfd");
+				ok &= Expect(child.process.child.HasPidfd(), "verdict child has a pidfd");
 				ok &= Expect(RunVerdictChild(child) == encode(verdict),
 				             "compare reaped by the kernel reports through its verdict");
 			}
 			auto silent = StartVerdictChild(-1, static_cast<int>(CompareExit::kSuccess));
-			ok &= Expect(silent.pidfd.Valid(), "silent child has a pidfd");
+			ok &= Expect(silent.process.child.HasPidfd(), "silent child has a pidfd");
 			ok &= Expect(RunVerdictChild(silent) == encode(CompareExit::kAbort),
 			             "compare reaped without a verdict fails closed");
 			auto twice = StartVerdictChild(static_cast<int>(CompareExit::kSuccess),
 			                               static_cast<int>(CompareExit::kSuccess), 2);
-			ok &= Expect(twice.pidfd.Valid(), "double-report child has a pidfd");
+			ok &= Expect(twice.process.child.HasPidfd(), "double-report child has a pidfd");
 			ok &= Expect(RunVerdictChild(twice) == encode(CompareExit::kAbort),
 			             "more than one reported result fails closed");
 			auto longer = StartVerdictChild(static_cast<int>(CompareExit::kSuccess),
 			                                static_cast<int>(CompareExit::kSuccess), 1, 2);
-			ok &= Expect(longer.pidfd.Valid(), "long-record child has a pidfd");
+			ok &= Expect(longer.process.child.HasPidfd(), "long-record child has a pidfd");
 			ok &= Expect(RunVerdictChild(longer) == encode(CompareExit::kAbort),
 			             "a result record longer than one byte fails closed");
 			// A timeout stays a timeout when the kernel reaps compare after the wait's SIGTERM.
-			const pid_t                   blocked = SpawnBlockedChild();
-			const howdy::native::ScopedFd blocked_pidfd(
-			    howdy::pam::runtime::OpenChildPidfd(blocked));
-			ok &= Expect(blocked > 0 && blocked_pidfd.Valid(), "blocked child has a pidfd");
+			const pid_t                       blocked = SpawnBlockedChild();
+			howdy::pam::SpawnedCompareProcess blocked_process{
+			    .child = howdy::pam::runtime::TrackedChild(
+			        blocked, howdy::pam::runtime::OpenChildPidfd(blocked)),
+			};
+			ok &= Expect(blocked > 0 && blocked_process.child.HasPidfd(),
+			             "blocked child has a pidfd");
 			const int timed_out = howdy::pam::compare_process::WaitUntil(
-			    blocked, blocked_pidfd.Get(), -1,
-			    std::chrono::steady_clock::now() + std::chrono::milliseconds(40), nullptr, nullptr,
-			    -1);
+			    blocked_process, std::chrono::steady_clock::now() + std::chrono::milliseconds(40),
+			    nullptr, nullptr, -1);
 			ok &= Expect(timed_out == encode(CompareExit::kTimeoutReached),
 			             "a timeout survives the kernel reaping compare");
 			ok &= Expect(CurrentSigchldAction().sa_handler == SIG_IGN,
@@ -423,9 +430,9 @@ namespace {
 		}
 		auto reaped = StartVerdictChild(static_cast<int>(CompareExit::kSuccess),
 		                                static_cast<int>(CompareExit::kTooDark));
-		ok &= Expect(reaped.pidfd.Valid(), "exit-status child has a pidfd");
+		ok &= Expect(reaped.process.child.HasPidfd(), "exit-status child has a pidfd");
 		ok &= Expect(RunVerdictChild(reaped) == encode(CompareExit::kTooDark) &&
-		                 ChildReaped(reaped.pid),
+		                 ChildReaped(reaped.process.child.Pid()),
 		             "an available exit status decides over the verdict");
 		return ok;
 	}
@@ -468,21 +475,18 @@ namespace {
 		capture.spawn_gate_fd = gate_read.Get();
 		auto operations       = howdy::test::prompt_coordinator::PosixSpawnOperations(&capture);
 		operations.spawn      = SpawnVerdictWriter;
-		pid_t                                                      child_pid      = -1;
-		int                                                        raw_pidfd      = -1;
-		int                                                        raw_verdict_fd = -1;
+		howdy::pam::SpawnedCompareProcess                          process;
 		const howdy::test::prompt_coordinator::CompareRequestFiles files;
-		const int result = howdy::pam::compare_process::Spawn(
-		    files.Request(), &child_pid, &raw_pidfd, &raw_verdict_fd, operations);
-		const howdy::native::ScopedFd pidfd(raw_pidfd);
-		const howdy::native::ScopedFd verdict_fd(raw_verdict_fd);
-		bool ok = Expect(ignored.Valid() && result == 0 && pidfd.Valid() && verdict_fd.Valid(),
-		                 "spawn returns a pidfd and a verdict socket");
+		const int                                                  result =
+		    howdy::pam::compare_process::Spawn(files.Request(), &process, operations);
+		bool       ok = Expect(ignored.Valid() && result == 0 && process.child.HasPidfd() &&
+		                           process.verdict_fd.Valid(),
+		                       "spawn returns a pidfd and a verdict socket");
 		const char go = '1';
 		ok &= Expect(write(gate_write.Get(), &go, 1) == 1, "spawn verdict test opens the gate");
 		const int status = howdy::pam::compare_process::WaitUntil(
-		    child_pid, pidfd.Get(), verdict_fd.Get(),
-		    std::chrono::steady_clock::now() + std::chrono::seconds(2), nullptr, nullptr, -1);
+		    process, std::chrono::steady_clock::now() + std::chrono::seconds(2), nullptr, nullptr,
+		    -1);
 		ok &= Expect(status ==
 		                 howdy::native::EncodeWaitExitStatus(howdy::native::CompareExit::kTooDark),
 		             "the spawned child's verdict reaches the wait under SIG_IGN");
@@ -504,6 +508,246 @@ namespace {
 		              "near-term deadline stays positive within millisecond range");
 	}
 
+	enum class PidfdFault : std::uint8_t {
+		kNegativePid,
+		kZeroPid,
+		kMissingPidfd,
+		kClosedPidfd,
+		kNonPidfd,
+		kReusedFdSlot,
+	};
+
+	auto IsCompareAuthSuccess(int status) -> bool {
+		return WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS;
+	}
+
+	void ReapIfStillAlive(pid_t pid) {
+		if (pid <= 0 || ChildReaped(pid)) {
+			return;
+		}
+		(void)kill(pid, SIGKILL);
+		(void)howdy::native::RetryOnEintr([pid] -> pid_t {
+			return waitpid(pid, nullptr, 0);
+		});
+	}
+
+	auto BuildFaultedPidfdChild(pid_t child_pid, PidfdFault fault, const char *label, bool &ok)
+	    -> howdy::pam::runtime::TrackedChild {
+		using howdy::pam::runtime::TrackedChild;
+		if (fault == PidfdFault::kMissingPidfd) {
+			return TrackedChild::WithoutPidfd(child_pid);
+		}
+		if (fault == PidfdFault::kNonPidfd) {
+			return {child_pid, howdy::native::ScopedFd(open("/dev/null", O_RDONLY | O_CLOEXEC))};
+		}
+		auto         pidfd  = howdy::pam::runtime::OpenChildPidfd(child_pid);
+		const int    fd_num = pidfd.Get();
+		TrackedChild child(child_pid, std::move(pidfd));
+		// Simulate host closing the pidfd (and optionally reusing the exact fd slot).
+		(void)close(fd_num);
+		if (fault == PidfdFault::kReusedFdSlot) {
+			const howdy::native::ScopedFd null_fd(open("/dev/null", O_RDONLY | O_CLOEXEC));
+			ok &= Expect(null_fd.Valid() && dup2(null_fd.Get(), fd_num) == fd_num,
+			             std::string(label) + ": reuses closed fd slot");
+		}
+		return child;
+	}
+
+	auto ExpectComparePidfdFailureMatrix() -> bool {
+		using howdy::native::CompareExit;
+		using howdy::pam::runtime::TrackedChild;
+		const int abort_status = howdy::native::EncodeWaitExitStatus(CompareExit::kAbort);
+
+		struct ComparePidfdCase {
+			const char *label;
+			PidfdFault  fault;
+		};
+
+		constexpr auto compare_pidfd_cases = std::to_array<ComparePidfdCase>({
+		    {.label = "negative pid", .fault = PidfdFault::kNegativePid},
+		    {.label = "zero pid", .fault = PidfdFault::kZeroPid},
+		    {.label = "missing pidfd", .fault = PidfdFault::kMissingPidfd},
+		    {.label = "closed pidfd", .fault = PidfdFault::kClosedPidfd},
+		    {.label = "non-pidfd descriptor", .fault = PidfdFault::kNonPidfd},
+		    {.label = "reused pidfd slot", .fault = PidfdFault::kReusedFdSlot},
+		});
+
+		bool ok = true;
+		for (const auto &test_case : compare_pidfd_cases) {
+			pid_t                             child_pid = -1;
+			howdy::pam::SpawnedCompareProcess process;
+			if (test_case.fault == PidfdFault::kNegativePid) {
+				process.child = TrackedChild::WithoutPidfd(-1);
+			} else if (test_case.fault == PidfdFault::kZeroPid) {
+				process.child = TrackedChild::WithoutPidfd(0);
+			} else {
+				child_pid = SpawnBlockedChild();
+				ok &= Expect(child_pid > 0, std::string(test_case.label) + ": spawns child");
+				if (child_pid <= 0) {
+					continue;
+				}
+				process.child =
+				    BuildFaultedPidfdChild(child_pid, test_case.fault, test_case.label, ok);
+			}
+			const int status = howdy::pam::compare_process::WaitUntil(
+			    process, std::chrono::steady_clock::now() + std::chrono::milliseconds(50), nullptr,
+			    nullptr, -1);
+			ok &= Expect(status == abort_status && !IsCompareAuthSuccess(status),
+			             std::string("compare ") + test_case.label +
+			                 " fails closed without auth success");
+			ReapIfStillAlive(child_pid);
+		}
+		return ok;
+	}
+
+	auto ExpectHelperPidfdFailureMatrix() -> bool {
+		using howdy::pam::auth_helper_process::internal::HelperWaitResult;
+		using howdy::pam::auth_helper_process::internal::WaitForHelperProcessUntil;
+
+		struct HelperPidfdCase {
+			const char *label;
+			PidfdFault  fault;
+		};
+
+		constexpr auto helper_pidfd_cases = std::to_array<HelperPidfdCase>({
+		    {.label = "closed pidfd", .fault = PidfdFault::kClosedPidfd},
+		    {.label = "non-pidfd descriptor", .fault = PidfdFault::kNonPidfd},
+		    {.label = "reused pidfd slot", .fault = PidfdFault::kReusedFdSlot},
+		});
+
+		bool ok = true;
+		for (const auto &test_case : helper_pidfd_cases) {
+			const pid_t child_pid = SpawnBlockedChild();
+			ok &=
+			    Expect(child_pid > 0, std::string("helper ") + test_case.label + ": spawns child");
+			if (child_pid <= 0) {
+				continue;
+			}
+			auto child  = BuildFaultedPidfdChild(child_pid, test_case.fault, test_case.label, ok);
+			int  status = 0;
+			const auto waited = WaitForHelperProcessUntil(
+			    child, std::chrono::steady_clock::now() + std::chrono::milliseconds(50), &status);
+			ok &= Expect(waited == HelperWaitResult::kWaitError,
+			             std::string("helper ") + test_case.label + " fails closed as wait error");
+			ReapIfStillAlive(child_pid);
+		}
+		return ok;
+	}
+
+	auto ExpectVerdictDescriptorFailureMatrix() -> bool {
+		using howdy::native::CompareExit;
+		const int abort_status = howdy::native::EncodeWaitExitStatus(CompareExit::kAbort);
+
+		enum class VerdictFault : std::uint8_t {
+			kMissingFd,
+			kClosedFd,
+			kNonSocketFd,
+			kReusedFdSlot,
+			kEmptyVerdict,
+			kOversizedRecord,
+			kMultipleRecords,
+		};
+
+		struct VerdictCase {
+			const char  *label;
+			VerdictFault fault;
+		};
+
+		constexpr auto verdict_cases = std::to_array<VerdictCase>({
+		    {.label = "missing verdict fd", .fault = VerdictFault::kMissingFd},
+		    {.label = "closed verdict fd", .fault = VerdictFault::kClosedFd},
+		    {.label = "non-socket verdict fd", .fault = VerdictFault::kNonSocketFd},
+		    {.label = "reused verdict fd slot", .fault = VerdictFault::kReusedFdSlot},
+		    {.label = "empty verdict", .fault = VerdictFault::kEmptyVerdict},
+		    {.label = "oversized verdict record", .fault = VerdictFault::kOversizedRecord},
+		    {.label = "multiple verdict records", .fault = VerdictFault::kMultipleRecords},
+		});
+
+		bool                      ok = true;
+		const ScopedSigchldAction ignored(SIG_IGN, 0);
+		ok &= Expect(ignored.Valid(), "descriptor matrix ignores SIGCHLD for verdict cases");
+		for (const auto &test_case : verdict_cases) {
+			VerdictChild child;
+			if (test_case.fault == VerdictFault::kEmptyVerdict) {
+				child = StartVerdictChild(-1, EXIT_SUCCESS);
+			} else if (test_case.fault == VerdictFault::kOversizedRecord) {
+				child = StartVerdictChild(EXIT_SUCCESS, EXIT_SUCCESS, 1, 2);
+			} else if (test_case.fault == VerdictFault::kMultipleRecords) {
+				child = StartVerdictChild(EXIT_SUCCESS, EXIT_SUCCESS, 2, 1);
+			} else {
+				child = StartVerdictChild(EXIT_SUCCESS, EXIT_SUCCESS);
+			}
+			ok &= Expect(child.process.child.HasPidfd(),
+			             std::string("verdict ") + test_case.label + ": has pidfd");
+			if (!child.process.child.HasPidfd()) {
+				continue;
+			}
+			if (test_case.fault == VerdictFault::kMissingFd) {
+				child.process.verdict_fd.Reset();
+			} else if (test_case.fault == VerdictFault::kClosedFd) {
+				(void)close(child.process.verdict_fd.Get());
+			} else if (test_case.fault == VerdictFault::kNonSocketFd) {
+				child.process.verdict_fd.Reset(open("/dev/null", O_RDONLY | O_CLOEXEC));
+			} else if (test_case.fault == VerdictFault::kReusedFdSlot) {
+				const int slot = child.process.verdict_fd.Get();
+				(void)close(slot);
+				std::array<int, 2> pipe_fds{-1, -1};
+				if (pipe2(pipe_fds.data(), O_CLOEXEC | O_NONBLOCK) == 0) {
+					const std::array<unsigned char, 2> payload{0, 0};
+					(void)write(pipe_fds.at(1), payload.data(), payload.size());
+					(void)close(pipe_fds.at(1));
+					(void)dup2(pipe_fds.at(0), slot);
+					(void)close(pipe_fds.at(0));
+				}
+			}
+
+			const int status = RunVerdictChild(child);
+			ok &= Expect(status == abort_status && !IsCompareAuthSuccess(status),
+			             std::string("verdict ") + test_case.label +
+			                 " fails closed without auth success");
+		}
+		return ok;
+	}
+
+	auto ExpectTrackedChildStateRetention() -> bool {
+		using howdy::native::CompareExit;
+		using howdy::pam::auth_helper_process::internal::TerminateAndReapHelperProcess;
+		using howdy::pam::runtime::TrackedChild;
+		const int abort_status = howdy::native::EncodeWaitExitStatus(CompareExit::kAbort);
+
+		const pid_t child_pid = SpawnExitingChild(0);
+		bool        ok        = Expect(child_pid > 0, "state retention test spawns child");
+		if (child_pid <= 0) {
+			return ok;
+		}
+		auto pidfd = howdy::pam::runtime::OpenChildPidfd(child_pid);
+		ok &= Expect(howdy::native::RetryOnEintr([child_pid] -> pid_t {
+			             return waitpid(child_pid, nullptr, 0);
+		             }) == child_pid,
+		             "state retention test reaps child externally");
+		howdy::pam::SpawnedCompareProcess process{
+		    .child = TrackedChild(child_pid, std::move(pidfd)),
+		};
+		const int status = howdy::pam::compare_process::WaitUntil(
+		    process, std::chrono::steady_clock::now() + std::chrono::seconds(1), nullptr, nullptr,
+		    -1);
+		ok &= Expect(status == abort_status && process.child.WasReapedElsewhere(),
+		             "wait records reaped-elsewhere on the owned TrackedChild");
+		howdy::pam::compare_process::CancelAndReap(process.child);
+		TerminateAndReapHelperProcess(process.child);
+		ok &= Expect(process.child.WasReapedElsewhere(),
+		             "cleanup preserves reaped-elsewhere state without reconstruction");
+		return ok;
+	}
+
+	// Table-driven regression coverage for invalid, missing, closed, non-pidfd, malformed, and
+	// reused descriptor slots across compare and auth-helper waits. Every failure must fail closed
+	// and never produce authentication success (EXIT_SUCCESS).
+	auto ExpectDescriptorFailureMatrix() -> bool {
+		return ExpectComparePidfdFailureMatrix() && ExpectHelperPidfdFailureMatrix() &&
+		       ExpectVerdictDescriptorFailureMatrix() && ExpectTrackedChildStateRetention();
+	}
+
 	auto ExpectProcessWaiting() -> bool {
 		bool ok = true;
 		ok &= ExpectDeadlinePollTimeoutBounds();
@@ -520,11 +764,12 @@ namespace {
 		const pid_t helper_child_pid = SpawnExitingChild(9);
 		ok &= Expect(helper_child_pid > 0, "spawns helper child");
 		if (helper_child_pid > 0) {
-			int        status = 0;
+			int  status       = 0;
+			auto helper_child = howdy::pam::runtime::TrackedChild::WithoutPidfd(helper_child_pid);
 			const auto waited =
 			    howdy::pam::auth_helper_process::internal::WaitForHelperProcessUntil(
-			        helper_child_pid, std::chrono::steady_clock::now() + std::chrono::seconds(5),
-			        &status, -1);
+			        helper_child, std::chrono::steady_clock::now() + std::chrono::seconds(5),
+			        &status);
 			ok &= Expect(
 			    waited == howdy::pam::auth_helper_process::internal::HelperWaitResult::kExited &&
 			        WIFEXITED(status) && WEXITSTATUS(status) == 9,
@@ -538,40 +783,42 @@ namespace {
 		const auto abort_code = static_cast<int>(howdy::native::CompareExit::kAbort);
 		ok &= Expect(WIFEXITED(compare_failure) && WEXITSTATUS(compare_failure) == abort_code,
 		             "compare wait failure returns abort status");
-		int helper_failure_status = 0;
+		int  helper_failure_status = 0;
+		auto nonexistent_helper =
+		    howdy::pam::runtime::TrackedChild::WithoutPidfd(nonexistent_child);
 		ok &= Expect(
 		    howdy::pam::auth_helper_process::internal::WaitForHelperProcessUntil(
-		        nonexistent_child, std::chrono::steady_clock::now() + std::chrono::seconds(1),
-		        &helper_failure_status, -1) ==
+		        nonexistent_helper, std::chrono::steady_clock::now() + std::chrono::seconds(1),
+		        &helper_failure_status) ==
 		        howdy::pam::auth_helper_process::internal::HelperWaitResult::kReapedElsewhere,
 		    "helper wait on a process that is not a child reports it gone");
 		// Past the deadline, a helper gone elsewhere counts as a timeout, as one the wait
 		// collects late does; the prepare uses the same rule for a helper gone before its pidfd.
+		auto nonexistent_after_deadline =
+		    howdy::pam::runtime::TrackedChild::WithoutPidfd(nonexistent_child);
 		ok &= Expect(howdy::pam::auth_helper_process::internal::WaitForHelperProcessUntil(
-		                 nonexistent_child,
+		                 nonexistent_after_deadline,
 		                 std::chrono::steady_clock::now() - std::chrono::milliseconds(1),
-		                 &helper_failure_status, -1) ==
+		                 &helper_failure_status) ==
 		                 howdy::pam::auth_helper_process::internal::HelperWaitResult::kTimedOut,
 		             "helper gone elsewhere after its deadline counts as a timeout");
 
 		// Any other wait failure is an error, not a helper gone elsewhere: a descriptor that is
 		// not a pidfd makes the pidfd wait fail with EBADF while the child still runs.
-		const pid_t unwaitable_child = SpawnBlockedChild();
-		const int   not_a_pidfd      = open("/dev/null", O_RDONLY | O_CLOEXEC);
-		ok &=
-		    Expect(unwaitable_child > 0 && not_a_pidfd >= 0, "spawns helper child to fail waiting");
-		if (unwaitable_child > 0 && not_a_pidfd >= 0) {
-			int        unwaitable_status = 0;
-			const auto waited =
+		const pid_t             unwaitable_child = SpawnBlockedChild();
+		howdy::native::ScopedFd not_a_pidfd(open("/dev/null", O_RDONLY | O_CLOEXEC));
+		ok &= Expect(unwaitable_child > 0 && not_a_pidfd.Valid(),
+		             "spawns helper child to fail waiting");
+		if (unwaitable_child > 0 && not_a_pidfd.Valid()) {
+			int                               unwaitable_status = 0;
+			howdy::pam::runtime::TrackedChild unwaitable(unwaitable_child, std::move(not_a_pidfd));
+			const auto                        waited =
 			    howdy::pam::auth_helper_process::internal::WaitForHelperProcessUntil(
-			        unwaitable_child, std::chrono::steady_clock::now() + std::chrono::seconds(1),
-			        &unwaitable_status, not_a_pidfd);
+			        unwaitable, std::chrono::steady_clock::now() + std::chrono::seconds(1),
+			        &unwaitable_status);
 			ok &= Expect(
 			    waited == howdy::pam::auth_helper_process::internal::HelperWaitResult::kWaitError,
 			    "helper wait failure is reported as an error");
-		}
-		if (not_a_pidfd >= 0) {
-			(void)close(not_a_pidfd);
 		}
 		if (unwaitable_child > 0) {
 			// The failed wait could not stop it either, so the test does.
@@ -600,11 +847,13 @@ namespace {
 		ok &= ExpectHelperTrackedThroughPidfd();
 		ok &= ExpectVerdictWhenReapedElsewhere();
 		ok &= ExpectSpawnWiresVerdictSocket();
+		ok &= ExpectDescriptorFailureMatrix();
 
 		const pid_t cleanup_child = SpawnSigtermIgnoringChild();
 		ok &= Expect(cleanup_child > 0, "spawns compare child for noexcept cleanup");
 		if (cleanup_child > 0) {
-			howdy::pam::compare_process::CancelAndReap(cleanup_child, -1);
+			auto cleanup = howdy::pam::runtime::TrackedChild::WithoutPidfd(cleanup_child);
+			howdy::pam::compare_process::CancelAndReap(cleanup);
 			ok &= Expect(ChildReaped(cleanup_child), "noexcept compare cleanup reaps child");
 		}
 

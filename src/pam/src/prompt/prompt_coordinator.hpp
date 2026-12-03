@@ -22,23 +22,23 @@
 namespace howdy::pam {
 	class PromptCoordinatorTestAccess;
 
-	// On success `child_pidfd` receives an owned pidfd for the child, taken right after spawn and
-	// already placed above STDERR_FILENO (runtime::OpenChildPidfd); a spawn that cannot take one
-	// stops the child and fails. Wait and cancel borrow it and require it: with -1 the production
-	// wait stops the child by confirmed PID and fails closed. `verdict_fd` receives the owned PAM
-	// end of the socket compare reports its exit code on (protocol/compare_verdict.hpp), or -1; the
-	// wait borrows it and reads it only when the application reaped compare first.
+	// On success `process->child` owns the child identity and spawn-time pidfd, already placed
+	// above STDERR_FILENO (runtime::OpenChildPidfd); a spawn that cannot take one stops the child
+	// and fails. Wait and cancel operate on the owned SpawnedCompareProcess / TrackedChild:
+	// without a pidfd the production wait stops the child by confirmed PID and fails closed.
+	// `process->verdict_fd` owns the PAM end of the socket compare reports its exit code on
+	// (protocol/compare_verdict.hpp), or is invalid; the wait reads it only when the application
+	// reaped compare first.
 	using SpawnCompareProcessFn = int (*)(void *context, const CompareLaunchRequest &request,
-	                                      pid_t *child_pid, int *child_pidfd, int *verdict_fd);
+	                                      SpawnedCompareProcess *process);
 
-	using WaitForCompareProcessFn = int (*)(void *context, pid_t child_pid, int child_pidfd,
-	                                        int                                   verdict_fd,
+	using WaitForCompareProcessFn = int (*)(void *context, SpawnedCompareProcess &process,
 	                                        std::chrono::steady_clock::time_point deadline,
 	                                        void                          *cancellation_context,
 	                                        CompareCancellationRequestedFn cancellation_requested,
 	                                        int                            cancellation_fd);
-	using CancelAndReapCompareProcessFn = void (*)(void *context, pid_t child_pid,
-	                                               int child_pidfd) noexcept;
+	using CancelAndReapCompareProcessFn = void (*)(void                  *context,
+	                                               runtime::TrackedChild &child) noexcept;
 
 	using InputPromptPreflightFn = bool (*)(void *context);
 
@@ -78,24 +78,20 @@ namespace howdy::pam {
 		}
 
 		[[nodiscard]] auto SpawnCompareProcess(const CompareLaunchRequest &request,
-		                                       pid_t *child_pid, int *child_pidfd,
-		                                       int *verdict_fd) const -> int {
-			return spawn_compare_process_(context_, request, child_pid, child_pidfd, verdict_fd);
+		                                       SpawnedCompareProcess      *process) const -> int {
+			return spawn_compare_process_(context_, request, process);
 		}
 
-		[[nodiscard]] auto
-		WaitForCompareProcess(pid_t child_pid, int child_pidfd, int verdict_fd,
-		                      std::chrono::steady_clock::time_point deadline,
-		                      void                                 *cancellation_context,
-		                      CompareCancellationRequestedFn        cancellation_requested,
-		                      int cancellation_fd = -1) const -> int {
-			return wait_for_compare_process_(context_, child_pid, child_pidfd, verdict_fd, deadline,
-			                                 cancellation_context, cancellation_requested,
-			                                 cancellation_fd);
+		[[nodiscard]] auto WaitForCompareProcess(
+		    SpawnedCompareProcess &process, std::chrono::steady_clock::time_point deadline,
+		    void *cancellation_context, CompareCancellationRequestedFn cancellation_requested,
+		    int cancellation_fd = -1) const -> int {
+			return wait_for_compare_process_(context_, process, deadline, cancellation_context,
+			                                 cancellation_requested, cancellation_fd);
 		}
 
-		void CancelAndReapCompareProcess(pid_t child_pid, int child_pidfd) const noexcept {
-			cancel_and_reap_compare_process_(context_, child_pid, child_pidfd);
+		void CancelAndReapCompareProcess(runtime::TrackedChild &child) const noexcept {
+			cancel_and_reap_compare_process_(context_, child);
 		}
 
 		[[nodiscard]] auto InputPromptPreflight() const -> bool {
@@ -252,22 +248,20 @@ namespace howdy::pam {
 		static auto SecretPromptBegin(void *context) noexcept -> SecretPromptGeneration;
 		static void SecretPromptEnd(void *context, SecretPromptGeneration generation) noexcept;
 		[[nodiscard]] auto
-		WaitForCompare(pid_t                                 child_pid,
-		               std::chrono::steady_clock::time_point compare_deadline) noexcept -> int;
+		WaitForCompare(std::chrono::steady_clock::time_point compare_deadline) noexcept -> int;
 		[[nodiscard]] auto PublishCompareCompletion(int status) -> SuccessAction;
 		void               RequestNativeAbort() noexcept;
 		[[nodiscard]] auto WaitForPromptSubmissionClaim() -> bool;
 		[[nodiscard]] auto SubmitPromptAndRecordResult() noexcept -> PromptSubmissionResult;
 		void               SubmitPromptForGenerations() noexcept;
-		void CompareWorker(pid_t                                 child_pid,
-		                   std::chrono::steady_clock::time_point compare_deadline) noexcept;
+		void CompareWorker(std::chrono::steady_clock::time_point compare_deadline) noexcept;
 		void ConfigureNativeWorkaround(const CallerThreadToken &token);
 		void DisableNativeWorkaround(const CallerThreadToken &token, bool unavailable);
 		[[nodiscard]] auto ConfigurePromptWorkaround(const CallerThreadToken &token) -> bool;
 		void               ConfigureInputWorkaround(const CallerThreadToken &token);
 		void               InitializeRunState(bool ask_pass);
 		void               PublishPasswordCallEntered();
-		void CleanupSpawnedChild(const CallerThreadToken &token, pid_t child_pid,
+		void CleanupSpawnedChild(const CallerThreadToken              &token,
 		                         std::chrono::steady_clock::time_point compare_deadline) noexcept;
 		[[nodiscard]] auto RequestPassword(const CallerThreadToken &token) noexcept -> int;
 		void               PublishPasswordCallReturned(const CallerThreadToken &token);
@@ -287,13 +281,12 @@ namespace howdy::pam {
 		std::unique_ptr<SecretPromptConversation> secret_prompt_conversation_;
 		std::unique_ptr<PromptSubmitter>          prompt_submitter_;
 		howdy::native::ScopedFd                   cancellation_fd_;
-		// The spawned compare child's pidfd and verdict socket, owned for the run; the worker only
-		// borrows them.
-		howdy::native::ScopedFd child_pidfd_;
-		howdy::native::ScopedFd compare_verdict_fd_;
-		State                   state_;
-		Workaround              effective_workaround_ = Workaround::kOff;
-		bool                    run_started_          = false;
+		// Owned compare child process and its verdict socket for the duration of the run; the
+		// worker operates on this member directly and Run resets it after the worker joins.
+		SpawnedCompareProcess compare_process_;
+		State                 state_;
+		Workaround            effective_workaround_ = Workaround::kOff;
+		bool                  run_started_          = false;
 	};
 
 }  // namespace howdy::pam

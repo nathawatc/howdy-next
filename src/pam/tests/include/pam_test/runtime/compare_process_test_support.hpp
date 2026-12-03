@@ -255,10 +255,12 @@ namespace howdy::test::prompt_coordinator {
 	                      void                                      *cancellation_context,
 	                      howdy::pam::CompareCancellationRequestedFn cancellation_requested,
 	                      int                                        cancellation_fd) -> int {
-		const howdy::native::ScopedFd pidfd(howdy::pam::runtime::OpenChildPidfd(child_pid));
-		return howdy::pam::compare_process::WaitUntil(child_pid, pidfd.Get(), -1, deadline,
-		                                              cancellation_context, cancellation_requested,
-		                                              cancellation_fd);
+		howdy::pam::SpawnedCompareProcess process{
+		    .child = howdy::pam::runtime::TrackedChild(
+		        child_pid, howdy::pam::runtime::OpenChildPidfd(child_pid)),
+		};
+		return howdy::pam::compare_process::WaitUntil(process, deadline, cancellation_context,
+		                                              cancellation_requested, cancellation_fd);
 	}
 
 	inline auto TimeoutWaitStatus() -> int {

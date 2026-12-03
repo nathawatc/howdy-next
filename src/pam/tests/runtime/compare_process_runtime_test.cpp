@@ -451,14 +451,18 @@ namespace {
 		}
 		// Opened before the injection: the spawn-time pidfd exists, and a later pidfd wait is
 		// what reports the child gone.
-		const howdy::native::ScopedFd pidfd(howdy::pam::runtime::OpenChildPidfd(child));
+		howdy::pam::SpawnedCompareProcess process{
+		    .child = howdy::pam::runtime::TrackedChild(child,
+			                                           howdy::pam::runtime::OpenChildPidfd(child)),
+		};
 		WaitState().waitid_error = ECHILD;
 		WaitState().term_calls = WaitState().kill_calls = 0;
 		const int status                                = howdy::pam::compare_process::WaitUntil(
-		    child, pidfd.Get(), -1, std::chrono::steady_clock::now() + 5s, nullptr, nullptr, -1);
+		    process, std::chrono::steady_clock::now() + 5s, nullptr, nullptr, -1);
 		WaitState().waitid_error = 0;
 		const bool untouched     = WaitState().term_calls == 0 && WaitState().kill_calls == 0;
-		howdy::pam::compare_process::CancelAndReap(child, -1);
+		auto       cleanup       = howdy::pam::runtime::TrackedChild::WithoutPidfd(child);
+		howdy::pam::compare_process::CancelAndReap(cleanup);
 		return Expect(status ==
 		                  howdy::native::EncodeWaitExitStatus(howdy::native::CompareExit::kAbort),
 		              "child reaped elsewhere returns abort") &&
@@ -579,16 +583,13 @@ namespace {
 	                                const std::vector<std::string>         &expected_argv,
 	                                const std::string                      &label,
 	                                const std::vector<std::string> &expected_environment) -> bool {
-		PosixSpawnCapture capture;
-		pid_t             child_pid      = -1;
-		int               raw_pidfd      = -1;
-		int               raw_verdict_fd = -1;
-		const int         result         = howdy::pam::compare_process::Spawn(
-		    request, &child_pid, &raw_pidfd, &raw_verdict_fd, PosixSpawnOperations(&capture));
-		const howdy::native::ScopedFd pidfd(raw_pidfd);
-		const howdy::native::ScopedFd verdict_fd(raw_verdict_fd);
-		const bool reaped = child_pid > 0 && waitpid(child_pid, nullptr, 0) == child_pid;
-		const bool binds_stdin_null =
+		PosixSpawnCapture                 capture;
+		howdy::pam::SpawnedCompareProcess process;
+		const int                         result =
+		    howdy::pam::compare_process::Spawn(request, &process, PosixSpawnOperations(&capture));
+		const pid_t child_pid = process.child.Pid();
+		const bool  reaped    = child_pid > 0 && waitpid(child_pid, nullptr, 0) == child_pid;
+		const bool  binds_stdin_null =
 		    !capture.addopen.empty() &&
 		    capture.addopen.front() == howdy::test::prompt_coordinator::OpenAction{
 		                                   .fd    = STDIN_FILENO,
@@ -597,8 +598,9 @@ namespace {
 		                               };
 
 		return Expect(result == 0, label + " returns spawn success") &&
-		       Expect(pidfd.Get() > STDERR_FILENO, label + " takes a pidfd for the child") &&
-		       Expect(verdict_fd.Get() > STDERR_FILENO,
+		       Expect(process.child.Pidfd() > STDERR_FILENO,
+		              label + " takes a pidfd for the child") &&
+		       Expect(process.verdict_fd.Get() > STDERR_FILENO,
 		              label + " returns the verdict socket above stdio") &&
 		       Expect(binds_stdin_null && capture.addopen_actions == capture.initialized_actions,
 		              label + " redirects stdin to /dev/null on the initialized actions") &&
@@ -664,13 +666,10 @@ namespace {
 		                   },
 				           "request without a username"},
 		     }) {
-			PosixSpawnCapture capture;
-			pid_t             child_pid      = -1;
-			int               unused_pidfd   = -1;
-			int               unused_verdict = -1;
-			const int         result =
-			    howdy::pam::compare_process::Spawn(request, &child_pid, &unused_pidfd,
-				                                   &unused_verdict, PosixSpawnOperations(&capture));
+			PosixSpawnCapture                 capture;
+			howdy::pam::SpawnedCompareProcess process;
+			const int result = howdy::pam::compare_process::Spawn(request, &process,
+			                                                      PosixSpawnOperations(&capture));
 			ok &= Expect(result == EINVAL && capture.init_calls == 0 && capture.spawn_calls == 0,
 			             std::string(label) + " is rejected before spawning");
 		}
@@ -680,37 +679,32 @@ namespace {
 	auto TestProductionFileActionsInitFailure() -> bool {
 		const CompareRequestFiles files;
 		PosixSpawnCapture         capture;
-		capture.init_result      = ENOMEM;
-		pid_t     child_pid      = -1;
-		int       unused_pidfd   = -1;
-		int       unused_verdict = -1;
-		const int result =
-		    howdy::pam::compare_process::Spawn(files.Request(), &child_pid, &unused_pidfd,
-			                                   &unused_verdict, PosixSpawnOperations(&capture));
+		capture.init_result = ENOMEM;
+		howdy::pam::SpawnedCompareProcess process;
+		const int result = howdy::pam::compare_process::Spawn(files.Request(), &process,
+		                                                      PosixSpawnOperations(&capture));
 
 		return Expect(result == ENOMEM, "file-actions init failure preserves error") &&
 		       Expect(capture.init_calls == 1, "file-actions init failure initializes once") &&
 		       Expect(capture.addopen_calls == 0 && capture.adddup2_calls == 0 &&
 		                  capture.addclosefrom_calls == 0,
 		              "file-actions init failure adds no file actions") &&
-		       Expect(unused_verdict == -1,
+		       Expect(!process.verdict_fd.Valid(),
 		              "file-actions init failure returns no verdict socket") &&
 		       Expect(capture.spawn_calls == 0, "file-actions init failure does not spawn") &&
 		       Expect(capture.destroy_calls == 0,
 		              "file-actions init failure does not destroy uninitialized actions") &&
-		       Expect(child_pid == -1, "file-actions init failure leaves child PID unchanged");
+		       Expect(!process.child.Valid(),
+		              "file-actions init failure leaves child PID unchanged");
 	}
 
 	auto TestProductionClosefromFailure() -> bool {
 		const CompareRequestFiles files;
 		PosixSpawnCapture         capture;
 		capture.addclosefrom_result = EINVAL;
-		pid_t     child_pid         = -1;
-		int       unused_pidfd      = -1;
-		int       unused_verdict    = -1;
-		const int result =
-		    howdy::pam::compare_process::Spawn(files.Request(), &child_pid, &unused_pidfd,
-			                                   &unused_verdict, PosixSpawnOperations(&capture));
+		howdy::pam::SpawnedCompareProcess process;
+		const int result = howdy::pam::compare_process::Spawn(files.Request(), &process,
+		                                                      PosixSpawnOperations(&capture));
 
 		return Expect(result == EINVAL, "close-from setup failure preserves error") &&
 		       Expect(capture.init_calls == 1, "close-from setup failure initializes once") &&
@@ -718,13 +712,15 @@ namespace {
 		              "close-from setup failure adds action once") &&
 		       Expect(PlacesDescriptors(capture) && capture.closefrom_fd == kFirstUnusedFd,
 		              "close-from setup failure begins above the model descriptor") &&
-		       Expect(unused_verdict == -1, "close-from setup failure returns no verdict socket") &&
+		       Expect(!process.verdict_fd.Valid(),
+		              "close-from setup failure returns no verdict socket") &&
 		       Expect(capture.spawn_calls == 0, "close-from setup failure does not spawn") &&
 		       Expect(capture.destroy_calls == 1,
 		              "close-from setup failure destroys initialized actions once") &&
 		       Expect(capture.destroyed_actions == capture.initialized_actions,
 		              "close-from setup failure destroys initialized file actions") &&
-		       Expect(child_pid == -1, "close-from setup failure leaves child PID unchanged");
+		       Expect(!process.child.Valid(),
+		              "close-from setup failure leaves child PID unchanged");
 	}
 
 #ifdef HOWDY_HAVE_PIDFD_SPAWN
@@ -753,21 +749,17 @@ namespace {
 		const CompareRequestFiles files;
 		auto                      operations = howdy::pam::compare_process::ProductionOperations();
 		operations.spawn                     = SpawnShellWithPidfd;
-		pid_t child_pid                      = -1;
-		int   raw_pidfd                      = -1;
-		int   raw_verdict_fd                 = -1;
-		WaitState().fail_pidfd               = true;
-		const int result                     = howdy::pam::compare_process::Spawn(
-		    files.Request(), &child_pid, &raw_pidfd, &raw_verdict_fd, operations);
+		howdy::pam::SpawnedCompareProcess process;
+		WaitState().fail_pidfd = true;
+		const int result =
+		    howdy::pam::compare_process::Spawn(files.Request(), &process, operations);
 		WaitState().fail_pidfd = false;
-		const howdy::native::ScopedFd     pidfd(raw_pidfd);
-		const howdy::native::ScopedFd     verdict_fd(raw_verdict_fd);
-		howdy::pam::runtime::TrackedChild child({.pid = child_pid, .pidfd = pidfd.Get()});
-		int                               status = 0;
-		return Expect(result == 0 && child_pid > 0 && pidfd.Get() > STDERR_FILENO &&
-		                  verdict_fd.Valid(),
+		int status             = 0;
+		return Expect(result == 0 && process.child.HasPid() &&
+		                  process.child.Pidfd() > STDERR_FILENO && process.verdict_fd.Valid(),
 		              "compare's pidfd comes from pidfd_spawn without a pidfd_open") &&
-		       Expect(child.Wait(true, &status) == howdy::pam::runtime::ChildState::kReaped &&
+		       Expect(process.child.Wait(true, &status) ==
+		                      howdy::pam::runtime::ChildState::kReaped &&
 		                  WIFEXITED(status) && WEXITSTATUS(status) == 0,
 		              "the compare child is reaped through the spawn-time pidfd");
 #else
@@ -790,22 +782,19 @@ namespace {
 	// application reaps it and the PID is reused before the wait starts.
 	auto TestProductionSpawnReturnsPidfd() -> bool {
 		PosixSpawnCapture capture;
-		auto              operations             = PosixSpawnOperations(&capture);
-		operations.spawn                         = SpawnBlockedForTest;
-		pid_t                     child_pid      = -1;
-		int                       raw_pidfd      = -1;
-		int                       raw_verdict_fd = -1;
-		const CompareRequestFiles files;
-		const int                 result = howdy::pam::compare_process::Spawn(
-		    files.Request(), &child_pid, &raw_pidfd, &raw_verdict_fd, operations);
-		const howdy::native::ScopedFd pidfd(raw_pidfd);
-		const howdy::native::ScopedFd verdict_fd(raw_verdict_fd);
-		if (!Expect(result == 0 && child_pid > 0, "spawn with pidfd starts the child")) {
+		auto              operations = PosixSpawnOperations(&capture);
+		operations.spawn             = SpawnBlockedForTest;
+		howdy::pam::SpawnedCompareProcess process;
+		const CompareRequestFiles         files;
+		const int                         result =
+		    howdy::pam::compare_process::Spawn(files.Request(), &process, operations);
+		if (!Expect(result == 0 && process.child.HasPid(), "spawn with pidfd starts the child")) {
 			return false;
 		}
-		const int status = howdy::pam::compare_process::WaitUntil(
-		    child_pid, pidfd.Get(), -1, std::chrono::steady_clock::now(), nullptr, nullptr, -1);
-		return Expect(pidfd.Get() > STDERR_FILENO, "spawn returns a pidfd above stdio") &&
+		const pid_t child_pid = process.child.Pid();
+		const int   status    = howdy::pam::compare_process::WaitUntil(
+		    process, std::chrono::steady_clock::now(), nullptr, nullptr, -1);
+		return Expect(process.child.Pidfd() > STDERR_FILENO, "spawn returns a pidfd above stdio") &&
 		       Expect(status == TimeoutWaitStatus(), "wait through the spawn pidfd times out") &&
 		       Expect(ChildReaped(child_pid), "wait through the spawn pidfd reaps the child");
 	}
@@ -817,11 +806,11 @@ namespace {
 		if (!Expect(child_pid > 0, "reaped-elsewhere signal test spawns child")) {
 			return false;
 		}
-		const howdy::native::ScopedFd pidfd(howdy::pam::runtime::OpenChildPidfd(child_pid));
-		int                           status = 0;
-		bool ok = Expect(pidfd.Valid(), "reaped-elsewhere signal test opens a pidfd");
+		auto pidfd  = howdy::pam::runtime::OpenChildPidfd(child_pid);
+		int  status = 0;
+		bool ok     = Expect(pidfd.Valid(), "reaped-elsewhere signal test opens a pidfd");
 		ok &= Expect(waitpid(child_pid, &status, 0) == child_pid, "application reaps the child");
-		howdy::pam::runtime::TrackedChild child({.pid = child_pid, .pidfd = pidfd.Get()});
+		howdy::pam::runtime::TrackedChild child(child_pid, std::move(pidfd));
 		WaitState().waitid_error = EINVAL;
 		const int  signal_result = child.Signal(SIGKILL);
 		const auto start         = std::chrono::steady_clock::now();
@@ -842,17 +831,15 @@ namespace {
 		PosixSpawnCapture capture;
 		auto              operations = PosixSpawnOperations(&capture);
 		operations.spawn             = SpawnBlockedForTest;
-		pid_t child_pid              = -1;
-		int   raw_pidfd              = -1;
-		int   raw_verdict_fd         = -1;
-		WaitState().fail_pidfd       = true;
+		howdy::pam::SpawnedCompareProcess process;
+		WaitState().fail_pidfd = true;
 		const CompareRequestFiles files;
-		const int                 result = howdy::pam::compare_process::Spawn(
-		    files.Request(), &child_pid, &raw_pidfd, &raw_verdict_fd, operations);
+		const int                 result =
+		    howdy::pam::compare_process::Spawn(files.Request(), &process, operations);
 		WaitState().fail_pidfd = false;
 		const pid_t spawned    = capture.next_pid;
 		return Expect(result != 0, "spawn without a pidfd reports failure") &&
-		       Expect(child_pid == -1 && raw_pidfd == -1 && raw_verdict_fd == -1,
+		       Expect(!process.child.Valid() && !process.verdict_fd.Valid(),
 		              "spawn without a pidfd returns no child") &&
 		       Expect(spawned <= 0 || ChildReaped(spawned),
 		              "spawn without a pidfd stops and reaps the child");
@@ -865,9 +852,12 @@ namespace {
 		if (!Expect(child_pid > 0, "no-pidfd wait spawns child")) {
 			return false;
 		}
-		const auto start   = std::chrono::steady_clock::now();
-		const int  status  = howdy::pam::compare_process::WaitUntil(child_pid, -1, -1, start + 5s,
-		                                                            nullptr, nullptr, -1);
+		howdy::pam::SpawnedCompareProcess process{
+		    .child = howdy::pam::runtime::TrackedChild::WithoutPidfd(child_pid),
+		};
+		const auto start = std::chrono::steady_clock::now();
+		const int  status =
+		    howdy::pam::compare_process::WaitUntil(process, start + 5s, nullptr, nullptr, -1);
 		const auto elapsed = std::chrono::steady_clock::now() - start;
 		return Expect(status ==
 		                  howdy::native::EncodeWaitExitStatus(howdy::native::CompareExit::kAbort),
@@ -879,13 +869,10 @@ namespace {
 	// OpenChildPidfd refuses a process that is not a child of this one, such as one that took
 	// over a reaped child's PID.
 	auto TestChildPidfdRefusesNonChild() -> bool {
-		errno           = 0;
-		const int pidfd = howdy::pam::runtime::OpenChildPidfd(getppid());
-		const int error = errno;
-		if (pidfd >= 0) {
-			(void)close(pidfd);
-		}
-		return Expect(pidfd < 0 && error == ECHILD, "a pidfd for a non-child is refused");
+		errno            = 0;
+		const auto pidfd = howdy::pam::runtime::OpenChildPidfd(getppid());
+		const int  error = errno;
+		return Expect(!pidfd.Valid() && error == ECHILD, "a pidfd for a non-child is refused");
 	}
 
 	// When the pidfd could not be taken because the child is already gone, its PID is left
@@ -924,12 +911,12 @@ namespace {
 			(void)getrlimit(RLIMIT_NOFILE, &limit);
 			limit.rlim_cur = STDERR_FILENO + 1;
 			(void)setrlimit(RLIMIT_NOFILE, &limit);
-			errno           = 0;
-			const int pidfd = howdy::pam::runtime::OpenChildPidfd(child);
-			const int error = errno;
+			errno            = 0;
+			const auto pidfd = howdy::pam::runtime::OpenChildPidfd(child);
+			const int  error = errno;
 			(void)RealKill(child, SIGKILL);
 			(void)waitpid(child, nullptr, 0);
-			_exit(child > 0 && pidfd < 0 && error == EMFILE ? EXIT_SUCCESS : EXIT_FAILURE);
+			_exit(child > 0 && !pidfd.Valid() && error == EMFILE ? EXIT_SUCCESS : EXIT_FAILURE);
 		}
 		int status = 0;
 		return Expect(probe > 0 && waitpid(probe, &status, 0) == probe && WIFEXITED(status) &&
@@ -943,8 +930,8 @@ namespace {
 		if (!Expect(child_pid > 0, "unconfirmed-PID test spawns child")) {
 			return false;
 		}
-		const howdy::native::ScopedFd     pidfd(howdy::pam::runtime::OpenChildPidfd(child_pid));
-		howdy::pam::runtime::TrackedChild child({.pid = child_pid, .pidfd = pidfd.Get()});
+		howdy::pam::runtime::TrackedChild child(child_pid,
+		                                        howdy::pam::runtime::OpenChildPidfd(child_pid));
 		WaitState().fail_pidfd_signal = true;
 		WaitState().waitid_any_error  = EPERM;
 		WaitState().term_calls = WaitState().kill_calls = 0;
@@ -969,9 +956,8 @@ namespace {
 		if (!Expect(blocked > 0, "Linux 5.3 signal-peek test spawns child")) {
 			return false;
 		}
-		const howdy::native::ScopedFd blocked_pidfd(howdy::pam::runtime::OpenChildPidfd(blocked));
 		howdy::pam::runtime::TrackedChild blocked_child(
-		    {.pid = blocked, .pidfd = blocked_pidfd.Get()});
+		    blocked, howdy::pam::runtime::OpenChildPidfd(blocked));
 		WaitState().waitid_error      = EINVAL;
 		WaitState().fail_pidfd_signal = true;
 		WaitState().kill_calls        = 0;
@@ -991,9 +977,8 @@ namespace {
 		if (!Expect(filtered > 0, "filtered P_PIDFD peek test spawns child")) {
 			return false;
 		}
-		const howdy::native::ScopedFd filtered_pidfd(howdy::pam::runtime::OpenChildPidfd(filtered));
 		howdy::pam::runtime::TrackedChild filtered_child(
-		    {.pid = filtered, .pidfd = filtered_pidfd.Get()});
+		    filtered, howdy::pam::runtime::OpenChildPidfd(filtered));
 		WaitState().waitid_error      = EPERM;
 		WaitState().fail_pidfd_signal = true;
 		WaitState().kill_calls        = 0;
@@ -1019,13 +1004,13 @@ namespace {
 			(void)waitpid(exited, nullptr, 0);
 			return false;
 		}
-		howdy::pam::runtime::TrackedChild exited_child({.pid = exited, .pidfd = stale_fd});
+		howdy::pam::runtime::TrackedChild exited_child(exited, howdy::native::ScopedFd(stale_fd));
 		WaitState().waitid_error = EINVAL;
 		const auto start         = std::chrono::steady_clock::now();
 		const bool saw_exit      = exited_child.AwaitExit(500ms);
 		const auto elapsed       = std::chrono::steady_clock::now() - start;
 
-		howdy::pam::runtime::TrackedChild unknown_pid_child({.pid = -1, .pidfd = stale_fd});
+		howdy::pam::runtime::TrackedChild unknown_pid_child(-1, howdy::native::ScopedFd(stale_fd));
 		const bool                        unknown_exited = unknown_pid_child.AwaitExit(500ms);
 		WaitState().waitid_error                         = 0;
 		ok &= Expect(saw_exit && elapsed < 200ms,
@@ -1044,7 +1029,7 @@ namespace {
 		if (!Expect(child_pid > 0, "signal-without-pid test spawns child")) {
 			return false;
 		}
-		const howdy::native::ScopedFd pidfd(howdy::pam::runtime::OpenChildPidfd(child_pid));
+		auto pidfd = howdy::pam::runtime::OpenChildPidfd(child_pid);
 		if (!Expect(pidfd.Valid(), "signal-without-pid test opens child pidfd")) {
 			(void)kill(child_pid, SIGKILL);
 			(void)waitpid(child_pid, nullptr, 0);
@@ -1107,7 +1092,8 @@ namespace {
 		bool ok = true;
 		for (const auto &test_case : cases) {
 			howdy::pam::runtime::TrackedChild child(
-			    {.pid = test_case.pid, .pidfd = test_case.use_pidfd ? pidfd.Get() : -1});
+			    test_case.pid, test_case.use_pidfd ? howdy::pam::runtime::OpenChildPidfd(child_pid)
+				                                   : howdy::native::ScopedFd{});
 			WaitState().pidfd_signal_error = test_case.injected_error;
 			WaitState().kill_calls         = 0;
 			const int result               = child.Signal(SIGKILL);
@@ -1124,7 +1110,7 @@ namespace {
 			}
 		}
 
-		howdy::pam::runtime::TrackedChild cleanup({.pid = -1, .pidfd = pidfd.Get()});
+		howdy::pam::runtime::TrackedChild cleanup(-1, std::move(pidfd));
 		const auto                        reaped = howdy::pam::runtime::KillAndReap(cleanup);
 		ok &= Expect(reaped.has_value() && WIFSIGNALED(*reaped) && WTERMSIG(*reaped) == SIGKILL,
 		             "signal-without-pid test stops and reaps child through pidfd");
@@ -1141,17 +1127,17 @@ namespace {
 			return false;
 		}
 		WaitState().waitid_error = EINVAL;
-		const howdy::native::ScopedFd child_pidfd(howdy::pam::runtime::OpenChildPidfd(child_pid));
+		auto child_pidfd         = howdy::pam::runtime::OpenChildPidfd(child_pid);
 		errno                    = 0;
-		const int self_pidfd     = howdy::pam::runtime::OpenChildPidfd(getpid());
-		const int self_error     = errno;
+		const auto self_pidfd    = howdy::pam::runtime::OpenChildPidfd(getpid());
+		const int  self_error    = errno;
 		WaitState().waitid_error = 0;
 
 		ok &= Expect(child_pidfd.Get() > STDERR_FILENO,
 		             "OpenChildPidfd accepts our child via P_PID fallback on Linux 5.3 EINVAL");
-		ok &= Expect(self_pidfd < 0 && self_error == ECHILD,
+		ok &= Expect(!self_pidfd.Valid() && self_error == ECHILD,
 		             "OpenChildPidfd rejects non-child with ECHILD via P_PID fallback on EINVAL");
-		howdy::pam::runtime::TrackedChild child({.pid = child_pid, .pidfd = child_pidfd.Get()});
+		howdy::pam::runtime::TrackedChild child(child_pid, std::move(child_pidfd));
 		(void)howdy::pam::runtime::KillAndReap(child);
 		ok &= Expect(ChildReaped(child_pid), "Linux 5.3 OpenChildPidfd child is reaped");
 		return ok;
@@ -1164,7 +1150,7 @@ namespace {
 		if (!Expect(child_pid > 0, "tracked-child-without-pid test spawns child")) {
 			return false;
 		}
-		const howdy::native::ScopedFd pidfd(howdy::pam::runtime::OpenChildPidfd(child_pid));
+		auto pidfd = howdy::pam::runtime::OpenChildPidfd(child_pid);
 		if (!Expect(pidfd.Valid(), "tracked-child-without-pid test opens pidfd")) {
 			(void)kill(child_pid, SIGKILL);
 			(void)waitpid(child_pid, nullptr, 0);
@@ -1174,18 +1160,19 @@ namespace {
 		bool ok = true;
 		for (const pid_t bad_pid : {pid_t{-1}, pid_t{0}}) {
 			// 1. Wait with pid <= 0 and no pidfd fails closed without waitpid().
-			howdy::pam::runtime::TrackedChild no_pidfd({.pid = bad_pid, .pidfd = -1});
-			int                               status = 0;
-			WaitState().waitpid_calls                = 0;
-			errno                                    = 0;
-			const auto wait_no_pidfd                 = no_pidfd.Wait(false, &status);
+			auto no_pidfd             = howdy::pam::runtime::TrackedChild::WithoutPidfd(bad_pid);
+			int  status               = 0;
+			WaitState().waitpid_calls = 0;
+			errno                     = 0;
+			const auto wait_no_pidfd  = no_pidfd.Wait(false, &status);
 			ok &= Expect(wait_no_pidfd == howdy::pam::runtime::ChildState::kError &&
 			                 errno == ECHILD && no_pidfd.WasReapedElsewhere() &&
 			                 WaitState().waitpid_calls == 0,
 			             "Wait with pid <= 0 and no pidfd fails closed without waitpid");
 
 			// 2. Wait with pid <= 0 and pidfd on Linux 5.3 EINVAL fails closed without waitpid().
-			howdy::pam::runtime::TrackedChild einval_pidfd({.pid = bad_pid, .pidfd = pidfd.Get()});
+			howdy::pam::runtime::TrackedChild einval_pidfd(
+			    bad_pid, howdy::pam::runtime::OpenChildPidfd(child_pid));
 			WaitState().waitid_error  = EINVAL;
 			WaitState().waitpid_calls = 0;
 			errno                     = 0;
@@ -1197,7 +1184,7 @@ namespace {
 				       "Wait with pid <= 0 on Linux 5.3 EINVAL fails closed without waitpid");
 
 			// 3. AwaitExit with pid <= 0 and no pidfd fails closed without waitid().
-			howdy::pam::runtime::TrackedChild await_no_pidfd({.pid = bad_pid, .pidfd = -1});
+			auto await_no_pidfd      = howdy::pam::runtime::TrackedChild::WithoutPidfd(bad_pid);
 			WaitState().waitid_calls = 0;
 			const bool exited        = await_no_pidfd.AwaitExit(500ms);
 			ok &= Expect(!exited && await_no_pidfd.WasReapedElsewhere() &&
@@ -1205,7 +1192,7 @@ namespace {
 			             "AwaitExit with pid <= 0 and no pidfd fails closed without waitid");
 		}
 
-		howdy::pam::runtime::TrackedChild cleanup({.pid = -1, .pidfd = pidfd.Get()});
+		howdy::pam::runtime::TrackedChild cleanup(-1, std::move(pidfd));
 		(void)howdy::pam::runtime::KillAndReap(cleanup);
 		ok &= Expect(ChildReaped(child_pid), "tracked-child-without-pid child is reaped");
 		return ok;
@@ -1243,11 +1230,14 @@ namespace {
 		const howdy::native::ScopedFd saved_stdin(fcntl(STDIN_FILENO, F_DUPFD_CLOEXEC, 3));
 		bool                          ok = Expect(saved_stdin.Valid(), "saves stdin");
 		ok &= Expect(close(STDIN_FILENO) == 0, "closes stdin to free descriptor 0");
-		const howdy::native::ScopedFd pidfd(howdy::pam::runtime::OpenChildPidfd(child_pid));
+		auto pidfd = howdy::pam::runtime::OpenChildPidfd(child_pid);
 		ok &= Expect(dup2(saved_stdin.Get(), STDIN_FILENO) == STDIN_FILENO, "restores stdin");
 		ok &= Expect(pidfd.Get() > STDERR_FILENO, "pidfd is placed above stdio");
+		howdy::pam::SpawnedCompareProcess process{
+		    .child = howdy::pam::runtime::TrackedChild(child_pid, std::move(pidfd)),
+		};
 		const int status = howdy::pam::compare_process::WaitUntil(
-		    child_pid, pidfd.Get(), -1, std::chrono::steady_clock::now(), nullptr, nullptr, -1);
+		    process, std::chrono::steady_clock::now(), nullptr, nullptr, -1);
 		ok &= Expect(status == TimeoutWaitStatus() && ChildReaped(child_pid),
 		             "stdio pidfd test reaps the child");
 		return ok;
@@ -1257,16 +1247,14 @@ namespace {
 	// compare is not started.
 	auto ExpectSpawnFailsWithoutVerdictSocket(PosixSpawnCapture &capture, int expected_error,
 	                                          const std::string &label) -> bool {
-		const CompareRequestFiles files;
-		pid_t                     child_pid      = -1;
-		int                       raw_pidfd      = -1;
-		int                       raw_verdict_fd = -1;
-		const int                 result =
-		    howdy::pam::compare_process::Spawn(files.Request(), &child_pid, &raw_pidfd,
-			                                   &raw_verdict_fd, PosixSpawnOperations(&capture));
+		const CompareRequestFiles         files;
+		howdy::pam::SpawnedCompareProcess process;
+		const int result = howdy::pam::compare_process::Spawn(files.Request(), &process,
+		                                                      PosixSpawnOperations(&capture));
 		return Expect(result == expected_error, label + " fails the spawn") &&
-		       Expect(capture.spawn_calls == 0 && child_pid == -1, label + " starts no compare") &&
-		       Expect(raw_pidfd == -1 && raw_verdict_fd == -1,
+		       Expect(capture.spawn_calls == 0 && !process.child.Valid(),
+		              label + " starts no compare") &&
+		       Expect(!process.child.HasPidfd() && !process.verdict_fd.Valid(),
 		              label + " returns no pidfd or verdict socket");
 	}
 
@@ -1299,13 +1287,10 @@ namespace {
 	auto TestProductionSpawnFailure() -> bool {
 		const CompareRequestFiles files;
 		PosixSpawnCapture         capture;
-		capture.spawn_result     = EACCES;
-		pid_t     child_pid      = -1;
-		int       unused_pidfd   = -1;
-		int       unused_verdict = -1;
-		const int result =
-		    howdy::pam::compare_process::Spawn(files.Request(), &child_pid, &unused_pidfd,
-			                                   &unused_verdict, PosixSpawnOperations(&capture));
+		capture.spawn_result = EACCES;
+		howdy::pam::SpawnedCompareProcess process;
+		const int result = howdy::pam::compare_process::Spawn(files.Request(), &process,
+		                                                      PosixSpawnOperations(&capture));
 
 		return Expect(result == EACCES, "production spawn failure preserves error") &&
 		       Expect(capture.init_calls == 1, "production spawn failure initializes once") &&
@@ -1317,12 +1302,14 @@ namespace {
 		              "production spawn failure passes non-null file actions") &&
 		       Expect(capture.destroy_calls == 1,
 		              "production spawn failure destroys file actions once") &&
-		       Expect(child_pid == -1, "production spawn failure leaves child PID unchanged") &&
+		       Expect(!process.child.Valid(),
+		              "production spawn failure leaves child PID unchanged") &&
 		       Expect(capture.path == kCompareProcessPath,
 		              "production spawn failure preserves executable path") &&
 		       Expect(capture.argv == std::vector<std::string>{kCompareProcessPath, "alice"},
 		              "production spawn failure preserves exact argv") &&
-		       Expect(unused_verdict == -1, "production spawn failure returns no verdict socket") &&
+		       Expect(!process.verdict_fd.Valid(),
+		              "production spawn failure returns no verdict socket") &&
 		       Expect(capture.environment == DescriptorModeEnvironment(),
 		              "production spawn failure preserves the fixed descriptor-mode environment");
 	}
@@ -1330,23 +1317,20 @@ namespace {
 	auto TestProductionSpawnRejectsNullCallbacks() -> bool {
 		const CompareRequestFiles                     files;
 		const howdy::pam::compare_process::Operations empty_operations{};
-		pid_t                                         child_pid      = 42;
-		int                                           raw_pidfd      = -1;
-		int                                           raw_verdict_fd = -1;
-		const int                                     result = howdy::pam::compare_process::Spawn(
-		    files.Request(), &child_pid, &raw_pidfd, &raw_verdict_fd, empty_operations);
+		howdy::pam::SpawnedCompareProcess             process;
+		const int                                     result =
+		    howdy::pam::compare_process::Spawn(files.Request(), &process, empty_operations);
 		PosixSpawnCapture capture;
 		auto              missing_addopen    = PosixSpawnOperations(&capture);
 		missing_addopen.file_actions_addopen = nullptr;
-		int       addopen_pidfd              = -1;
-		int       addopen_verdict            = -1;
-		const int missing_addopen_result     = howdy::pam::compare_process::Spawn(
-		    files.Request(), &child_pid, &addopen_pidfd, &addopen_verdict, missing_addopen);
+		howdy::pam::SpawnedCompareProcess addopen_process;
+		const int                         missing_addopen_result =
+		    howdy::pam::compare_process::Spawn(files.Request(), &addopen_process, missing_addopen);
 		return Expect(result == EINVAL, "spawn rejects missing operations callbacks") &&
-		       Expect(raw_pidfd == -1 && raw_verdict_fd == -1,
+		       Expect(!process.child.Valid() && !process.verdict_fd.Valid(),
 		              "rejected spawn leaves pidfd and verdict descriptors unset") &&
-		       Expect(missing_addopen_result == EINVAL && addopen_pidfd == -1 &&
-		                  addopen_verdict == -1 && capture.init_calls == 0,
+		       Expect(missing_addopen_result == EINVAL && !addopen_process.child.Valid() &&
+		                  !addopen_process.verdict_fd.Valid() && capture.init_calls == 0,
 		              "spawn rejects null file_actions_addopen callback before setup");
 	}
 
@@ -1393,16 +1377,12 @@ namespace {
 			    !ConfigureHostStdioFd(STDERR_FILENO, test_case.stderr_state)) {
 				_exit(EXIT_FAILURE);
 			}
-			PosixSpawnCapture capture;
-			pid_t             child_pid      = -1;
-			int               raw_pidfd      = -1;
-			int               raw_verdict_fd = -1;
-			const int         result =
-			    howdy::pam::compare_process::Spawn(files.Request(), &child_pid, &raw_pidfd,
-				                                   &raw_verdict_fd, PosixSpawnOperations(&capture));
-			const howdy::native::ScopedFd pidfd(raw_pidfd);
-			const howdy::native::ScopedFd verdict_fd(raw_verdict_fd);
-			const bool reaped = child_pid > 0 && waitpid(child_pid, nullptr, 0) == child_pid;
+			PosixSpawnCapture                 capture;
+			howdy::pam::SpawnedCompareProcess process;
+			const int   result = howdy::pam::compare_process::Spawn(files.Request(), &process,
+			                                                        PosixSpawnOperations(&capture));
+			const pid_t child_pid = process.child.Pid();
+			const bool  reaped    = child_pid > 0 && waitpid(child_pid, nullptr, 0) == child_pid;
 
 			std::vector<OpenAction> expected_opens = {
 			    {.fd = STDIN_FILENO, .path = "/dev/null", .flags = O_RDONLY},
@@ -1415,9 +1395,10 @@ namespace {
 				expected_opens.push_back(
 				    {.fd = STDERR_FILENO, .path = "/dev/null", .flags = O_WRONLY});
 			}
-			const bool ok = result == 0 && reaped && pidfd.Get() > STDERR_FILENO &&
-			                verdict_fd.Get() > STDERR_FILENO && capture.addopen == expected_opens &&
-			                PlacesDescriptors(capture) && capture.closefrom_fd == kFirstUnusedFd;
+			const bool ok = result == 0 && reaped && process.child.Pidfd() > STDERR_FILENO &&
+			                process.verdict_fd.Get() > STDERR_FILENO &&
+			                capture.addopen == expected_opens && PlacesDescriptors(capture) &&
+			                capture.closefrom_fd == kFirstUnusedFd;
 			_exit(ok ? EXIT_SUCCESS : EXIT_FAILURE);
 		}
 		int status = 0;
@@ -1488,14 +1469,11 @@ namespace {
 				PosixSpawnCapture capture;
 				capture.addopen_fail_index = fail_index;
 				capture.addopen_result     = ENOMEM;
-				pid_t     child_pid        = -1;
-				int       raw_pidfd        = -1;
-				int       raw_verdict_fd   = -1;
-				const int result           = howdy::pam::compare_process::Spawn(
-				    files.Request(), &child_pid, &raw_pidfd, &raw_verdict_fd,
-				    PosixSpawnOperations(&capture));
-				const bool ok = result == ENOMEM && child_pid == -1 && raw_pidfd == -1 &&
-				                raw_verdict_fd == -1 && capture.spawn_calls == 0 &&
+				howdy::pam::SpawnedCompareProcess process;
+				const int                         result = howdy::pam::compare_process::Spawn(
+				    files.Request(), &process, PosixSpawnOperations(&capture));
+				const bool ok = result == ENOMEM && !process.child.Valid() &&
+				                !process.verdict_fd.Valid() && capture.spawn_calls == 0 &&
 				                capture.adddup2_calls == 0 && capture.destroy_calls == 1 &&
 				                capture.addopen_calls == fail_index + 1;
 				if (!ok) {
@@ -1578,19 +1556,15 @@ namespace {
 		auto                      operations = howdy::pam::compare_process::ProductionOperations();
 		operations.context                   = &mode_arg;
 		operations.spawn                     = SpawnSelfStdioProbe;
-		pid_t     child_pid                  = -1;
-		int       raw_pidfd                  = -1;
-		int       raw_verdict_fd             = -1;
-		const int result                     = howdy::pam::compare_process::Spawn(
-		    files.Request(), &child_pid, &raw_pidfd, &raw_verdict_fd, operations);
-		const howdy::native::ScopedFd pidfd(raw_pidfd);
-		const howdy::native::ScopedFd verdict_fd(raw_verdict_fd);
-		if (result != 0 || child_pid <= 0 || !pidfd.Valid() || !verdict_fd.Valid()) {
+		howdy::pam::SpawnedCompareProcess process;
+		const int                         result =
+		    howdy::pam::compare_process::Spawn(files.Request(), &process, operations);
+		if (result != 0 || !process.child.HasPid() || !process.child.HasPidfd() ||
+		    !process.verdict_fd.Valid()) {
 			return false;
 		}
-		howdy::pam::runtime::TrackedChild child({.pid = child_pid, .pidfd = pidfd.Get()});
-		int                               status = 0;
-		return child.Wait(true, &status) == howdy::pam::runtime::ChildState::kReaped &&
+		int status = 0;
+		return process.child.Wait(true, &status) == howdy::pam::runtime::ChildState::kReaped &&
 		       WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS;
 	}
 
@@ -1687,15 +1661,15 @@ namespace {
 		operations.spawn = [](const howdy::pam::compare_process::SpawnRequest &) -> int {
 			return 0;
 		};
-		pid_t     child_pid      = 4242;
-		int       raw_pidfd      = -1;
-		int       raw_verdict_fd = -1;
-		const int result         = howdy::pam::compare_process::Spawn(
-		    files.Request(), &child_pid, &raw_pidfd, &raw_verdict_fd, operations);
+		howdy::pam::SpawnedCompareProcess process{
+		    .child = howdy::pam::runtime::TrackedChild::WithoutPidfd(4242),
+		};
+		const int result =
+		    howdy::pam::compare_process::Spawn(files.Request(), &process, operations);
 		return Expect(result == ECHILD,
 		              "spawn returning success without child pid or pidfd fails closed with "
 		              "ECHILD") &&
-		       Expect(child_pid == -1 && raw_pidfd == -1 && raw_verdict_fd == -1,
+		       Expect(!process.child.Valid() && !process.verdict_fd.Valid(),
 		              "fail-closed spawn clears child pid, pidfd, and verdict socket");
 	}
 

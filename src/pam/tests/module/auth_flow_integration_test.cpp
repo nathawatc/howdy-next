@@ -13,11 +13,11 @@
 #include "prompt/observed_prompt_conversation.hpp"
 #include "protocol/compare_exit.hpp"
 #include "runtime/child_process.hpp"
+#include "runtime/compare_launch.hpp"
 #include "runtime/compare_process.hpp"
 #include "runtime/lid_probe.hpp"
 #include "storage_readiness/user_model_status.hpp"
 #include "support/process_status.hpp"
-#include "support/scoped_fd.hpp"
 #include "test_support.hpp"
 
 #include <array>
@@ -518,11 +518,13 @@ namespace {
 		ok &= Expect(wait_child > 0, "production wait adapter test spawns child");
 		if (wait_child > 0) {
 			// Production hands the spawn-time pidfd; this test forked the child, so opens one.
-			const howdy::native::ScopedFd wait_pidfd(
-			    howdy::pam::runtime::OpenChildPidfd(wait_child));
+			howdy::pam::SpawnedCompareProcess wait_process{
+			    .child = howdy::pam::runtime::TrackedChild(
+			        wait_child, howdy::pam::runtime::OpenChildPidfd(wait_child)),
+			};
 			const int wait_status = production_prompt.WaitForCompareProcess(
-			    wait_child, wait_pidfd.Get(), -1,
-			    std::chrono::steady_clock::now() + std::chrono::seconds(1), nullptr, nullptr);
+			    wait_process, std::chrono::steady_clock::now() + std::chrono::seconds(1), nullptr,
+			    nullptr);
 			ok &= Expect(WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 7,
 			             "production wait adapter preserves child exit status");
 			ok &= Expect(ChildReaped(wait_child), "production wait adapter reaps direct child");
@@ -531,7 +533,8 @@ namespace {
 		const pid_t blocked_child = SpawnBlockedChild();
 		ok &= Expect(blocked_child > 0, "production cancel adapter test spawns child");
 		if (blocked_child > 0) {
-			production_prompt.CancelAndReapCompareProcess(blocked_child, -1);
+			auto cancel_child = howdy::pam::runtime::TrackedChild::WithoutPidfd(blocked_child);
+			production_prompt.CancelAndReapCompareProcess(cancel_child);
 			ok &= Expect(ChildReaped(blocked_child),
 			             "production cancel adapter terminates and reaps compare child");
 		}

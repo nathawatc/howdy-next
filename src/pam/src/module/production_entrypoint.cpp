@@ -11,6 +11,7 @@
 #include "prompt/observed_prompt_conversation.hpp"
 #include "prompt/prompt_coordinator.hpp"
 #include "prompt/prompt_submitter.hpp"
+#include "runtime/child_process.hpp"
 #include "runtime/compare_launch.hpp"
 #include "runtime/compare_process.hpp"
 #include "runtime/runtime_session.hpp"
@@ -24,7 +25,6 @@
 #include <security/pam_ext.h>
 
 #include <sys/syslog.h>
-#include <sys/types.h>
 
 namespace {
 
@@ -68,18 +68,18 @@ namespace {
 	}
 
 	auto SpawnCompareProcess(void *context, const howdy::pam::CompareLaunchRequest &request,
-	                         pid_t *child_pid, int *child_pidfd, int *verdict_fd) -> int {
+	                         howdy::pam::SpawnedCompareProcess *process) -> int {
 		auto const *operations = static_cast<howdy::pam::compare_process::Operations *>(context);
 		if (operations == nullptr) {
 			return EINVAL;
 		}
-		return howdy::pam::compare_process::Spawn(request, child_pid, child_pidfd, verdict_fd,
-		                                          *operations);
+		return howdy::pam::compare_process::Spawn(request, process, *operations);
 	}
 
-	void CancelAndReapCompareProcess(void *context, pid_t child_pid, int child_pidfd) noexcept {
+	void CancelAndReapCompareProcess(void                              *context,
+	                                 howdy::pam::runtime::TrackedChild &child) noexcept {
 		(void)context;
-		howdy::pam::compare_process::CancelAndReap(child_pid, child_pidfd);
+		howdy::pam::compare_process::CancelAndReap(child);
 	}
 
 	auto ProductionIdentifyDependencies() -> howdy::pam::auth_flow::IdentifyDependencies {

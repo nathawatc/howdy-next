@@ -70,23 +70,24 @@ namespace {
 	using howdy::test::prompt_coordinator::Timeout;
 	using howdy::test::prompt_coordinator::TimeoutWaitStatus;
 
-	auto WatchdogWaitForCompare(void *context, pid_t child_pid, int child_pidfd, int verdict_fd,
+	auto WatchdogWaitForCompare(void *context, howdy::pam::SpawnedCompareProcess &process,
 	                            std::chrono::steady_clock::time_point      deadline,
 	                            void                                      *cancellation_context,
 	                            howdy::pam::CompareCancellationRequestedFn cancellation_requested,
 	                            int                                        cancellation_fd) -> int {
-		auto &fake = *static_cast<FakeContext *>(context);
+		auto       &fake      = *static_cast<FakeContext *>(context);
+		const pid_t child_pid = process.child.Pid();
 		++fake.wait_calls;
 		fake.waited_pid      = child_pid;
-		fake.waited_pidfd    = child_pidfd;
+		fake.waited_pidfd    = process.child.Pidfd();
 		const auto remaining = std::max(deadline - std::chrono::steady_clock::now(),
 		                                std::chrono::steady_clock::duration::zero());
 		// The fake spawn usually hands no pidfd; the test forked the child, so it may open one.
 		const auto wait_deadline = std::chrono::steady_clock::now() + remaining;
-		const int  status        = child_pidfd >= 0
+		const int  status        = process.child.HasPidfd()
 		                               ? howdy::pam::compare_process::WaitUntil(
-		                                     child_pid, child_pidfd, verdict_fd, wait_deadline,
-		                                     cancellation_context, cancellation_requested, cancellation_fd)
+		                                     process, wait_deadline, cancellation_context,
+		                                     cancellation_requested, cancellation_fd)
 		                               : howdy::test::prompt_coordinator::WaitUntilForTestChild(
 		                                     child_pid, wait_deadline, cancellation_context,
 		                                     cancellation_requested, cancellation_fd);
@@ -186,7 +187,7 @@ namespace {
 		}
 		FakeContext context;
 		context.next_child_pid          = child_pid;
-		context.next_child_pidfd        = howdy::pam::runtime::OpenChildPidfd(child_pid);
+		context.next_child_pidfd        = howdy::pam::runtime::OpenChildPidfd(child_pid).Release();
 		const int          handed_pidfd = context.next_child_pidfd;
 		std::array<int, 2> verdict_socket{-1, -1};
 		const bool         piped = pipe2(verdict_socket.data(), O_CLOEXEC) == 0;
@@ -229,8 +230,8 @@ namespace {
 				return false;
 			}
 			FakeContext context;
-			context.next_child_pid          = child_pid;
-			context.next_child_pidfd        = howdy::pam::runtime::OpenChildPidfd(child_pid);
+			context.next_child_pid   = child_pid;
+			context.next_child_pidfd = howdy::pam::runtime::OpenChildPidfd(child_pid).Release();
 			const int          handed_pidfd = context.next_child_pidfd;
 			std::array<int, 2> verdict_pipe{-1, -1};
 			const bool         piped = pipe2(verdict_pipe.data(), O_CLOEXEC) == 0;
