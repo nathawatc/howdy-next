@@ -5,7 +5,7 @@
 /CMakeUserPresets.json
 
 # Generated translation template
-/pam/po/howdy.pot
+/src/pam/po/howdy.pot
 
 # Local cache and temporary files
 /.cache/

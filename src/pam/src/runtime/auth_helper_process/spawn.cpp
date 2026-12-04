@@ -1,0 +1,313 @@
+#ifndef _GNU_SOURCE
+#	define _GNU_SOURCE
+#endif
+
+#include "base/bit_flags.hpp"
+#include "base/error_message.hpp"
+#include "install_paths/install_paths.hpp"
+#include "internal.hpp"
+#include "protocol/runtime_descriptor_message.hpp"
+#include "runtime/auth_helper_process.hpp"
+#include "runtime/auth_helper_process/wait.hpp"
+#include "runtime/child_process.hpp"
+#include "runtime/child_process/internal.hpp"
+#include "support/scoped_fd.hpp"
+
+#include <array>
+#include <cerrno>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <sys/socket.h>
+#include <sys/syslog.h>
+#include <sys/types.h>
+
+namespace {
+
+	using AuthHelperOperations = howdy::pam::auth_helper_process::Operations;
+	using howdy::native::runtime_descriptor_message::kHelperSocketFd;
+	using howdy::pam::auth_helper_process::internal::CloseOwnedFd;
+	using howdy::pam::auth_helper_process::internal::HelperSpawn;
+	using howdy::pam::auth_helper_process::internal::LogAuthHelperFailure;
+	using howdy::pam::auth_helper_process::internal::ProcessChannel;
+	using howdy::pam::runtime::internal::kNullDevice;
+
+	auto ProductionDuplicateFd(void *context, int fd, int minimum_fd) -> int {
+		(void)context;
+		return fcntl(fd, F_DUPFD_CLOEXEC, minimum_fd);
+	}
+
+	auto ProductionClose(void *context, int fd) -> int {
+		(void)context;
+		return close(fd);
+	}
+
+	// Moves both ends above the helper's socket descriptor, so the dup2 onto it in the child
+	// never meets one of them (a dup2 onto itself would also leave it close-on-exec).
+	auto RaiseSocketEnds(const AuthHelperOperations &operations, ProcessChannel &channel) -> bool {
+		for (int &end : channel.Descriptors()) {
+			if (end > kHelperSocketFd) {
+				continue;
+			}
+			const int raised =
+			    operations.duplicate_fd(operations.context, end, kHelperSocketFd + 1);
+			if (raised < 0) {
+				LogAuthHelperFailure(operations, "fcntl(F_DUPFD_CLOEXEC)", errno);
+				CloseOwnedFd(operations, channel.Parent());
+				CloseOwnedFd(operations, channel.Child());
+				return false;
+			}
+			CloseOwnedFd(operations, end);
+			end = raised;
+		}
+		return true;
+	}
+
+	void DestroySpawnActions(const AuthHelperOperations &operations, HelperSpawn &spawn) noexcept {
+		if (!std::exchange(spawn.actions_initialized, false)) {
+			return;
+		}
+		try {
+			const int result = operations.actions_destroy(operations.context, &spawn.actions);
+			if (result != 0) {
+				LogAuthHelperFailure(operations, "posix_spawn_file_actions_destroy", result);
+			}
+		} catch (...) {
+			syslog(LOG_AUTHPRIV | LOG_ERR,
+			       "pam_howdy: Exception destroying auth helper spawn actions");
+		}
+	}
+
+	auto FailSpawnSetup(const AuthHelperOperations &operations, HelperSpawn *spawn,
+	                    const char *operation, int error_code) -> bool {
+		LogAuthHelperFailure(operations, operation, error_code);
+		DestroySpawnActions(operations, *spawn);
+		CloseOwnedFd(operations, spawn->socket.Parent());
+		CloseOwnedFd(operations, spawn->socket.Child());
+		return false;
+	}
+
+}  // namespace
+
+namespace howdy::pam::auth_helper_process::internal {
+
+	void LogAuthHelperMessage(const AuthHelperOperations &operations, int priority,
+	                          std::string_view message) {
+		syslog(LOG_AUTHPRIV | priority, "pam_howdy: %.*s", static_cast<int>(message.size()),
+		       message.data());
+		if (operations.log_observer != nullptr) {
+			operations.log_observer(operations.context, message);
+		}
+	}
+
+	void LogAuthHelperFailure(const AuthHelperOperations &operations, const char *operation,
+	                          int error_code) noexcept {
+		try {
+			const std::string error_message = howdy::native::SystemErrorMessage(error_code);
+			syslog(LOG_AUTHPRIV | LOG_ERR, "pam_howdy: %s failed for auth helper: %s (%d)",
+			       operation, error_message.c_str(), error_code);
+			if (operations.log_observer != nullptr) {
+				const std::string message = std::string(operation) +
+				                            " failed for auth helper: " + error_message + " (" +
+				                            std::to_string(error_code) + ")";
+				operations.log_observer(operations.context, message);
+			}
+		} catch (...) {
+			syslog(LOG_AUTHPRIV | LOG_ERR, "pam_howdy: %s failed for auth helper (%d)", operation,
+			       error_code);
+		}
+	}
+
+	HelperSpawnCleanup::HelperSpawnCleanup(const Operations &operations, HelperSpawn &spawn)
+	    : operations_(operations)
+	    , spawn_(spawn) {}
+
+	HelperSpawnCleanup::~HelperSpawnCleanup() {
+		DestroySpawnActions(operations_, spawn_);
+		CloseOwnedFd(operations_, spawn_.socket.Parent());
+		CloseOwnedFd(operations_, spawn_.socket.Child());
+		if (spawn_.child.Valid()) {
+			TerminateAndReapHelperProcess(spawn_.child);
+			spawn_.child.Reset();
+		}
+	}
+
+	auto ProductionOperations() -> AuthHelperOperations {
+		return {
+		    .socketpair           = howdy::pam::runtime::internal::Socketpair,
+		    .duplicate_fd         = ProductionDuplicateFd,
+		    .actions_init         = howdy::pam::runtime::internal::ActionsInit,
+		    .actions_addopen      = howdy::pam::runtime::internal::ActionsAddopen,
+		    .actions_adddup2      = howdy::pam::runtime::internal::ActionsAdddup2,
+		    .actions_addclosefrom = howdy::pam::runtime::internal::ActionsAddclosefrom,
+		    .actions_destroy      = howdy::pam::runtime::internal::ActionsDestroy,
+		    .spawn                = howdy::pam::runtime::internal::Spawn,
+		    .close                = ProductionClose,
+		};
+	}
+
+	void CloseOwnedFd(const AuthHelperOperations &operations, int &fd) noexcept {
+		if (fd < 0) {
+			return;
+		}
+		const int owned_fd = std::exchange(fd, -1);
+		try {
+			(void)operations.close(operations.context, owned_fd);
+		} catch (...) {
+			// Never retry a close: the callback may have closed the descriptor before throwing.
+			syslog(LOG_AUTHPRIV | LOG_ERR, "pam_howdy: Exception closing auth helper descriptor");
+		}
+	}
+
+	// The helper's socket cannot be reopened through /proc/<pid>/fd, and its exit status is only
+	// logged, never used to decide, so a host that reaps the helper itself changes nothing.
+	//
+	// The helper gets /dev/null as stdio (its diagnostics go to syslog), its end of the socket at
+	// kHelperSocketFd, and nothing else.
+	auto SetupHelperSpawn(const AuthHelperOperations &operations, HelperSpawn *spawn) -> bool {
+		if (operations.socketpair(operations.context, AF_UNIX,
+		                          howdy::native::CombineBitsAs<int>(SOCK_SEQPACKET, SOCK_CLOEXEC),
+		                          0, spawn->socket.Data()) != 0) {
+			spawn->socket = ProcessChannel{};
+			LogAuthHelperFailure(operations, "socketpair", errno);
+			return false;
+		}
+		if (!RaiseSocketEnds(operations, spawn->socket)) {
+			return false;
+		}
+		const int init_result = operations.actions_init(operations.context, &spawn->actions);
+		if (init_result != 0) {
+			LogAuthHelperFailure(operations, "posix_spawn_file_actions_init", init_result);
+			CloseOwnedFd(operations, spawn->socket.Parent());
+			CloseOwnedFd(operations, spawn->socket.Child());
+			return false;
+		}
+		spawn->actions_initialized = true;
+
+		struct StdioTarget {
+			int         fd;
+			int         flags;
+			const char *operation;
+		};
+
+		for (const auto &target : {
+		         StdioTarget{
+		             .fd        = STDIN_FILENO,
+		             .flags     = O_RDONLY,
+		             .operation = "posix_spawn_file_actions_addopen(stdin)",
+		         },
+		         StdioTarget{
+		             .fd        = STDOUT_FILENO,
+		             .flags     = O_WRONLY,
+		             .operation = "posix_spawn_file_actions_addopen(stdout)",
+		         },
+		         StdioTarget{
+		             .fd        = STDERR_FILENO,
+		             .flags     = O_WRONLY,
+		             .operation = "posix_spawn_file_actions_addopen(stderr)",
+		         },
+		     }) {
+			const int result = operations.actions_addopen(operations.context, &spawn->actions,
+			                                              target.fd, kNullDevice, target.flags);
+			if (result != 0) {
+				return FailSpawnSetup(operations, spawn, target.operation, result);
+			}
+		}
+		int result = operations.actions_adddup2(operations.context, &spawn->actions,
+		                                        spawn->socket.Child(), kHelperSocketFd);
+		if (result != 0) {
+			return FailSpawnSetup(operations, spawn, "posix_spawn_file_actions_adddup2(socket)",
+			                      result);
+		}
+		// Both socket ends sit above kHelperSocketFd, so this closes them too.
+		result = operations.actions_addclosefrom(operations.context, &spawn->actions,
+		                                         kHelperSocketFd + 1);
+		if (result != 0) {
+			return FailSpawnSetup(operations, spawn, "posix_spawn_file_actions_addclosefrom",
+			                      result);
+		}
+		return true;
+	}
+
+	auto SpawnOpenHelper(std::string_view username, const AuthHelperOperations &operations,
+	                     HelperSpawn *spawn) -> bool {
+		std::string           helper_path(kAuthHelperPath);
+		std::string           command(howdy::native::runtime_descriptor_message::kOpenSubcommand);
+		std::string           username_string(username);
+		std::array<char *, 4> args = {
+		    helper_path.data(),
+		    command.data(),
+		    username_string.data(),
+		    nullptr,
+		};
+		std::array<char *, 1> env         = {nullptr};
+		pid_t                 spawned_pid = -1;
+		int                   spawn_pidfd = -1;
+		const int             result      = operations.spawn({
+		    .context     = operations.context,
+		    .child_pid   = &spawned_pid,
+		    .child_pidfd = &spawn_pidfd,
+		    .path        = kAuthHelperPath,
+		    .actions     = &spawn->actions,
+		    .argv        = args,
+		    .envp        = env,
+		});
+		// Owned at once, so it is closed on every path below that does not keep it.
+		howdy::native::ScopedFd taken_pidfd(spawn_pidfd);
+		bool                    spawned = result == 0;
+		if (!spawned) {
+			spawn->child.Reset();
+			// SpawnChild's error may come from pidfd_spawn, pidfd_getpid or posix_spawn.
+			LogAuthHelperFailure(operations, "spawn", result);
+		} else if (taken_pidfd.Valid()) {
+			// Taken with the child, so it names the helper whatever the application reaps.
+			if (spawned_pid > 0) {
+				spawn->child =
+				    howdy::pam::runtime::TrackedChild(spawned_pid, std::move(taken_pidfd));
+			} else {
+				// Already exited and reaped by the application: nothing is left to wait for or
+				// stop, and its message, already in the socket, decides.
+				spawn->child.Reset();
+				LogAuthHelperMessage(
+				    operations, LOG_DEBUG,
+				    "Howdy auth helper was reaped elsewhere before its PID was read");
+			}
+		} else if (spawned_pid <= 0) {
+			spawned = false;
+			spawn->child.Reset();
+			LogAuthHelperFailure(operations, "posix_spawn", ECHILD);
+		} else {
+			// A pidfd opened later could name another process, so a failure fails the open,
+			// unless the helper is already gone: then nothing is left to name or stop, and its
+			// message, already in the socket, decides.
+			int  error_number = 0;
+			auto child_pidfd =
+			    howdy::pam::runtime::TakeSpawnedChildPidfd(spawned_pid, &error_number);
+			if (child_pidfd.Valid()) {
+				spawn->child =
+				    howdy::pam::runtime::TrackedChild(spawned_pid, std::move(child_pidfd));
+			} else if (howdy::pam::runtime::PidfdErrorMeansChildGone(error_number)) {
+				spawn->child.Reset();
+				LogAuthHelperMessage(
+				    operations, LOG_DEBUG,
+				    "Howdy auth helper was reaped elsewhere before its pidfd was taken");
+			} else {
+				LogAuthHelperFailure(operations, "pidfd_open", error_number);
+				spawn->child.Reset();
+				spawned = false;
+			}
+		}
+		DestroySpawnActions(operations, *spawn);
+		CloseOwnedFd(operations, spawn->socket.Child());
+		if (!spawned) {
+			CloseOwnedFd(operations, spawn->socket.Parent());
+			return false;
+		}
+		return true;
+	}
+
+}  // namespace howdy::pam::auth_helper_process::internal

@@ -5,26 +5,37 @@ local guides add detail without relaxing these invariants.
 
 ## Map
 
-- [`howdy/AGENTS.md`](howdy/AGENTS.md): native CLI, helpers, config, storage, vision, compare, and
+- [`bin/AGENTS.md`](bin/AGENTS.md): executable and PAM entrypoints
+- [`docs/AGENTS.md`](docs/AGENTS.md): generated man pages and the invariant registry
+- [`tests/AGENTS.md`](tests/AGENTS.md): test targets, fixtures, and integration checks
+- [`src/AGENTS.md`](src/AGENTS.md): native CLI, helpers, config, storage, vision, compare, and
   tests
-- [`pam/AGENTS.md`](pam/AGENTS.md): PAM module, prompt handling, process runtime, translations, and
+- [`src/pam/AGENTS.md`](src/pam/AGENTS.md): PAM module, prompt handling, process runtime, translations, and
   tests
 - [`ci/archlinux/AGENTS.md`](ci/archlinux/AGENTS.md): Arch Linux CI container, build workflow, and
   clang-tidy workflow
 - [`ci/nix/AGENTS.md`](ci/nix/AGENTS.md): Nix CI container, flake, `nix/` derivations, and Nix
   workflow
+- [`docs/INVARIANTS.md`](docs/INVARIANTS.md): registered invariants (`INV-`), upstream constraints
+  (`UPS-`), module tiers, and the feature map
 
 ## Build and CMake
 
-- Target CMake 3.31+ and C++23; build and test with `cmake --preset debug|release` and
-  `ctest --preset debug|release`.
+- Target CMake 3.31+ and C++23; configure, build, and test with
+  `cmake --preset debug|release|asan|fuzz`, `cmake --build --preset <same> --parallel "$(nproc)"`,
+  and `ctest --preset <same>`. Finish with a full `debug` configure, build, and test run and
+  follow the `verify-changes` skill for checks relevant to the change. A test that cannot run
+  instrumented (seccomp, rlimits, privileges) carries the `no-sanitizer` label, which the `asan`
+  test preset excludes, with the reason in a comment.
 - Resolve every pkg-config dependency through `howdy_pkg_check_modules()`
   (`cmake/howdy_pkg_config.cmake`) rather than `pkg_check_modules()` directly (header explains the
   CMake `Requires` bug).
-- A CTest logical suite may span multiple translation units; inspect `howdy/cmake/tests/*.cmake` or
-  `pam/cmake/tests/*.cmake` before assuming one file owns a suite.
+- A CTest logical suite may span multiple translation units; inspect
+  `src/<module>/tests/CMakeLists.txt` before assuming one file owns a suite.
 - Cover every install-time path rule in `cmake/install_config.cmake.in` with a case in
   `tests/cmake/install_config_test.cmake` (`native-howdy-install-config`).
+- `howdy_check_forbidden_closure()` (`cmake/howdy_link_closure.cmake`) fails configuration when a
+  forbidden target is in a link closure; extend its `FORBIDDEN` list instead of adding prose rules.
 
 ## Code and Layout
 
@@ -32,21 +43,30 @@ local guides add detail without relaxing these invariants.
   identifiers (`CamelCase` functions/methods/types, `kCamelCase` non-local/enum constants,
   `lower_case` variables/parameters/local constants with trailing `_` on private/protected members,
   `UPPER_CASE` macros); preserve tabs in C/C++ (`.clang-format`, `.editorconfig`).
-- Expose one module-level pair per production component (`src/<module>/<component>.cpp` +
-  `include/<module>/<component>.hpp`). Place subordinate implementation under
-  `src/<module>/<component>/`, private cross-TU contracts at
-  `src/<module>/<component>/internal.hpp`, and shared/test-facing contracts under
-  `include/<module>/<component>/` only when external or test consumers need them. Omit empty mirror
-  directories. `src/bin/` and `src/tools/` are entrypoint/tool exceptions.
-- Keep test-only shared headers under `tests/include/` (package-local or repo-root); keep test
-  include roots out of production targets.
+- Define each module with one `howdy_add_module()` target. Its `src/` is private and
+  `include/<module>/` is public. Declare direct includes through `PUBLIC_DEPS` for public
+  headers or `PRIVATE_DEPS` for implementation. See INV-MOD-001–004 in the registry.
+- Put each production component's implementation in `src/<module>/src/`. Keep subordinate
+  files and private cross-TU contracts in `src/<module>/src/<component>/`. See
+  [the entrypoint guide](bin/AGENTS.md) for executables and tools.
+- Keep shared test headers in `src/<module>/tests/include/<module>_test/` or `tests/include/`.
+  Use `howdy_add_module_testing` for explicit test-only seams that cross module boundaries.
 - Prefer explicit dependency tables and callback structs over registries, DI containers, or
   virtual-interface frameworks.
+- Fix `clang-tidy` findings in production. Use `base/best_effort.hpp` for tolerated exceptions
+  and named fields or `base/strong_types.hpp` types for same-typed adjacent parameters.
+  Keep production clang-tidy suppressions at OS and PAM ABI boundaries and review their inline
+  changes and `.clang-tidy` changes in the diff.
 - Comment non-obvious *why* inline next to the code (rejected alternatives, security/ordering
   constraints, upstream workarounds) instead of narrating *what* code does or duplicating code-local
-  rationale in `AGENTS.md`.
-- Update the nearest `AGENTS.md` (and any affected `.agents/skills/*/SKILL.md`) in the same change
-  whenever invariants, subsystem boundaries, or workflows change.
+  rationale in `AGENTS.md`. A comment naming a workaround, temporary state, or known limitation
+  carries the `INV-`/`UPS-` ID of its `docs/INVARIANTS.md` row; deferred-work markers never land.
+- When a review or correction exposes a rule, encode it as a check, a type, or a dependency rule
+  first; add prose (here, or a `judgement` row in `docs/INVARIANTS.md`) only when none can express
+  it.
+- Update the nearest `AGENTS.md`, any affected `.agents/skills/*/SKILL.md`, and the
+  `docs/INVARIANTS.md` rows in the same change whenever invariants, subsystem boundaries, or
+  workflows change.
 
 ## Edge Cases
 
@@ -75,6 +95,9 @@ local guides add detail without relaxing these invariants.
 
 ## Security
 
+- Use the [capability factories](docs/INVARIANTS.md#capabilities) for security paths, descriptors,
+  and identities. The module boundary test and clang-tidy enforce the OS boundary and the public
+  capability API rules.
 - Fail closed on unexpected errors, malformed inputs, or privilege/ownership violations. Preserve
   privilege boundaries, ownership/mode checks, descriptor lifetimes, lock ordering, staged-file
   semantics, and durability handling; treat post-rename commit-sync failure as potentially

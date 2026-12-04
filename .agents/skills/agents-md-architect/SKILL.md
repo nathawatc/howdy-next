@@ -61,10 +61,13 @@ concrete types and input matrices in package/subsystem files):
 2. **Place each rule at one tier:**
    - **Root `AGENTS.md`:** Repo map, build/test commands, global layout, universal edge-case/review
      gates, global security & commit rules.
-   - **Package `AGENTS.md` (`howdy/`, `pam/`):** Subsystem map, package-wide contracts, shared
+   - **Package `AGENTS.md` (`src/`, `src/pam/`):** Subsystem map, package-wide contracts, shared
      support types (`ScopedFd`, `file_security.hpp`), concrete negative test matrices.
    - **Subsystem `AGENTS.md` (`src/<mod>/`, `tests/`, `ci/`):** Component seams, target ownership,
      local failure invariants, and pointers to inline known limitations.
+   - **Entrypoint and artifact guides (`bin/`, `docs/`):** Composition and artifact ownership.
+   - After a correction, add a check, type, or dependency rule first and link the invariant.
+     Keep a prose rule when enforcing it requires judgement.
 3. **Edit for signal-to-noise:**
    - Remove verbatim or paraphrased repeats of ancestor rules; link siblings with `Related:` when
      crossing seams instead of copying lists.

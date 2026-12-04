@@ -3,3 +3,11 @@ CompileFlags:
 
 Index:
   Background: Skip
+
+---
+If:
+  PathMatch: tests/cmake/fixtures/module_boundaries/.*
+Diagnostics:
+  Suppress: "*"
+Index:
+  Background: Skip

@@ -32,6 +32,26 @@
 				"HOWDY_WARNINGS_AS_ERRORS": "ON",
 				"HOWDY_ENABLE_PRIVILEGED_TESTS": "ON"
 			}
+		},
+		{
+			"name": "asan",
+			"displayName": "AddressSanitizer + UBSan",
+			"binaryDir": "${sourceDir}/build/asan",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug",
+				"HOWDY_SANITIZE": "address;undefined",
+				"HOWDY_ENABLE_FUZZING": "OFF"
+			}
+		},
+		{
+			"name": "fuzz",
+			"displayName": "Clang libFuzzer",
+			"binaryDir": "${sourceDir}/build/fuzz",
+			"cacheVariables": {
+				"CMAKE_BUILD_TYPE": "Debug",
+				"CMAKE_CXX_COMPILER": "clang++",
+				"HOWDY_ENABLE_FUZZING": "ON"
+			}
 		}
 	],
 	"buildPresets": [
@@ -49,6 +69,14 @@
 			"targets": [
 				"howdy-installed-e2e-artifacts"
 			]
+		},
+		{
+			"name": "asan",
+			"configurePreset": "asan"
+		},
+		{
+			"name": "fuzz",
+			"configurePreset": "fuzz"
 		}
 	],
 	"testPresets": [
@@ -85,6 +113,35 @@
 			},
 			"execution": {
 				"jobs": 1
+			}
+		},
+		{
+			"name": "asan",
+			"configurePreset": "asan",
+			"filter": {
+				"exclude": {
+					"label": "no-sanitizer"
+				}
+			},
+			"environment": {
+				"ASAN_OPTIONS": "abort_on_error=1:detect_leaks=1",
+				"UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+			},
+			"output": {
+				"outputOnFailure": true
+			},
+			"execution": {
+				"jobs": 0
+			}
+		},
+		{
+			"name": "fuzz",
+			"configurePreset": "fuzz",
+			"output": {
+				"outputOnFailure": true
+			},
+			"execution": {
+				"jobs": 0
 			}
 		}
 	]

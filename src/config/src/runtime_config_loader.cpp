@@ -1,0 +1,182 @@
+#include "config/runtime_config_loader.hpp"
+
+#include "base/absolute_path.hpp"
+#include "base/face_metric.hpp"
+#include "config/config_utils.hpp"
+#include "config_file/secure_config_open.hpp"
+#include "config_file/verified_config_fd.hpp"
+#include "config_reader/internal.hpp"
+#include "config_schema/config_schema.hpp"
+#include "config_schema/runtime_config.hpp"
+#include "config_validation/internal.hpp"
+#include "runtime_config_loader/internal.hpp"
+#include "support/file_security.hpp"
+#include "support/file_security/validation_root.hpp"
+#include "support/scoped_fd.hpp"
+
+#include <filesystem>
+#include <format>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include <sys/types.h>
+
+namespace howdy::native {
+
+	namespace {
+
+		template <RuntimeConfigLoadStatus status>
+		auto FailureResult(const std::filesystem::path &path, std::string error_message,
+		                   int error_code = 0) -> RuntimeConfigLoadResult {
+			static_assert(status != RuntimeConfigLoadStatus::kOk);
+			return RuntimeConfigLoadResult{
+			    .ok            = false,
+			    .status        = status,
+			    .path          = path,
+			    .error_message = std::move(error_message),
+			    .error_code    = error_code,
+			};
+		}
+
+		auto SuccessResult(const std::filesystem::path &path, RuntimeConfig config)
+		    -> RuntimeConfigLoadResult {
+			return RuntimeConfigLoadResult{
+			    .ok     = true,
+			    .status = RuntimeConfigLoadStatus::kOk,
+			    .path   = path,
+			    .config = std::move(config),
+			};
+		}
+
+		auto ReadCoreConfig(const ConfigReader &reader) -> CoreConfig {
+			using enum config_schema::OptionId;
+			return {
+			    .detection_notice    = ReadRuntimeBool(reader, kCoreDetectionNotice),
+			    .no_confirmation     = ReadRuntimeBool(reader, kCoreNoConfirmation),
+			    .abort_if_ssh        = ReadRuntimeBool(reader, kCoreAbortIfSsh),
+			    .abort_if_lid_closed = ReadRuntimeBool(reader, kCoreAbortIfLidClosed),
+			    .disabled            = ReadRuntimeBool(reader, kCoreDisabled),
+			};
+		}
+
+		auto ReadVideoConfig(const ConfigReader &reader) -> VideoConfig {
+			using enum config_schema::OptionId;
+			return {
+			    .timeout              = ReadRuntimeInt(reader, kVideoTimeout),
+			    .device_path          = ReadRuntimeString(reader, kVideoDevicePath),
+			    .warn_no_device       = ReadRuntimeBool(reader, kVideoWarnNoDevice),
+			    .max_height           = ReadRuntimeFloat(reader, kVideoMaxHeight),
+			    .frame_width          = ReadRuntimeInt(reader, kVideoFrameWidth),
+			    .frame_height         = ReadRuntimeInt(reader, kVideoFrameHeight),
+			    .clahe_enabled        = ReadRuntimeBool(reader, kVideoClaheEnabled),
+			    .clahe_clip_limit     = ReadRuntimeFloat(reader, kVideoClaheClipLimit),
+			    .clahe_tile_grid_size = ReadRuntimeInt(reader, kVideoClaheTileGridSize),
+			    .dark_threshold       = ReadRuntimeFloat(reader, kVideoDarkThreshold),
+			    .force_mjpeg          = ReadRuntimeBool(reader, kVideoForceMjpeg),
+			    .exposure             = ReadRuntimeInt(reader, kVideoExposure),
+			    .device_fps           = ReadRuntimeInt(reader, kVideoDeviceFps),
+			    .rotate               = ReadRuntimeInt(reader, kVideoRotate),
+			};
+		}
+
+		auto ReadFaceConfig(const ConfigReader &reader, FaceMetric metric) -> FaceConfig {
+			using enum config_schema::OptionId;
+			FaceConfig config{
+			    .yunet_score_threshold = ReadRuntimeFloat(reader, kFaceYunetScoreThreshold),
+			    .yunet_nms_threshold   = ReadRuntimeFloat(reader, kFaceYunetNmsThreshold),
+			    .yunet_top_k           = ReadRuntimeInt(reader, kFaceYunetTopK),
+			    .sface_metric          = metric,
+			};
+			config.sface_threshold = ReadSfaceThreshold(reader, metric);
+			return config;
+		}
+
+		auto ReadDebugConfig(const ConfigReader &reader) -> DebugConfig {
+			return {
+			    .end_report = ReadRuntimeBool(reader, config_schema::OptionId::kDebugEndReport),
+			};
+		}
+
+		auto PopulateRuntimeConfig(const ConfigReader &reader) -> std::optional<RuntimeConfig> {
+			const auto metric = ReadSfaceMetric(reader);
+			if (!metric.has_value()) {
+				return std::nullopt;
+			}
+
+			RuntimeConfig config;
+			config.core  = ReadCoreConfig(reader);
+			config.video = ReadVideoConfig(reader);
+			config.face  = ReadFaceConfig(reader, *metric);
+			config.debug = ReadDebugConfig(reader);
+			return config;
+		}
+
+		// Reads, parses, validates and populates from a descriptor whose security checks have
+		// already passed; `config_path` only names the source in results and messages.
+		auto LoadCheckedRuntimeConfig(const ScopedFd &fd, const std::filesystem::path &display_path)
+		    -> RuntimeConfigLoadResult {
+			const auto content = ReadConfigFromFd(fd);
+			if (!content.has_value()) {
+				return FailureResult<RuntimeConfigLoadStatus::kParseError>(
+				    display_path,
+				    "Failed to parse config: " + display_path.string() + " (error -1)");
+			}
+
+			const ConfigReader reader(*content);
+			if (reader.Damage() != ConfigDamage::kNone) {
+				return FailureResult<RuntimeConfigLoadStatus::kParseError>(
+				    display_path,
+				    std::format("{} {}: {}; repair it with \"howdy config\"", kConfigFileLabel,
+					            ConfigDamageDescription(reader.Damage()), display_path.string()));
+			}
+			if (!reader.Ok()) {
+				return FailureResult<RuntimeConfigLoadStatus::kParseError>(
+				    display_path, "Failed to parse config: " + display_path.string() + " (error " +
+				                      std::to_string(reader.ParseError()) + ")");
+			}
+
+			if (const auto validation = ValidateRuntimeConfig(reader)) {
+				return FailureResult<RuntimeConfigLoadStatus::kInvalidRuntimeValue>(
+				    display_path,
+				    "Invalid runtime config in " + display_path.string() + ": " + *validation);
+			}
+
+			auto populated = PopulateRuntimeConfig(reader);
+			if (!populated.has_value()) {
+				return FailureResult<RuntimeConfigLoadStatus::kInvalidRuntimeValue>(
+				    display_path,
+				    "Invalid runtime config in " + display_path.string() + ": unknown face metric");
+			}
+			return SuccessResult(display_path, std::move(*populated));
+		}
+
+	}  // namespace
+
+	auto LoadRuntimeConfig(const AbsolutePath &config_path, const std::optional<uid_t> owner_uid,
+	                       const file_security_internal::ValidationRoot &validation_root)
+	    -> RuntimeConfigLoadResult {
+		const auto opened = OpenSecureConfigForRead(config_path, owner_uid, validation_root);
+		if (!opened) {
+			const auto &failure = opened.error().diagnostic;
+			return FailureResult<RuntimeConfigLoadStatus::kPathError>(
+			    config_path.Path(), failure.error_message, failure.error_code);
+		}
+		return LoadCheckedRuntimeConfig(opened->Descriptor(), config_path.Path());
+	}
+
+	auto LoadRuntimeConfigFromFd(const VerifiedConfigFd      &config,
+	                             const std::filesystem::path &display_path)
+	    -> RuntimeConfigLoadResult {
+		const auto &descriptor = config.Descriptor();
+		// An atomic replacement can remove the descriptor's last link between adoption and use.
+		const auto security = CheckSecureRootOwnedFd(descriptor.Get(), display_path,
+		                                             kConfigFileLabel, config.Owner());
+		if (!security.ok) {
+			return FailureResult<RuntimeConfigLoadStatus::kPathError>(
+			    display_path, security.error_message, security.error_code);
+		}
+		return LoadCheckedRuntimeConfig(descriptor, display_path);
+	}
+
+}  // namespace howdy::native

@@ -1,0 +1,16 @@
+InheritParentConfig: true
+CheckOptions:
+  bugprone-unsafe-functions.CustomFunctions: >-
+    ^::open$,support::OpenValidatedFile or config_file::OpenSecureConfigForRead,;
+    ^::openat2?$,support::OpenValidatedFile,;
+    ^::(l|f)?stat(at|x)?$,support capabilities and FileMetadata,;
+    ^::flock$,support::AcquireValidatedLock,;
+    ^::(fork|vfork|execv[pe]?|waitpid|_exit|posix_spawnp?)$,support::RunChildAsUser,;
+    ^::(set|get)(e|res)?[ug]id$,support::credentials,;
+    ^::(setgroups|initgroups|getgroups)$,support::DropPrivilegesPermanently or AssumeEffectiveIdentity,;
+    ^::(std::)?(secure_)?getenv$,support::environment::GetEnv or SecureGetEnv,;
+    ^::(setenv|unsetenv|putenv)$,support::environment::SetEnv,;
+    ^::(syslog|openlog|closelog)$,support::system_log,;
+    ^::(getsockopt|getsockname|socket|socketpair|sendmsg|recvmsg)$,protocol::ValidateHelperChannel or runtime descriptor message,;
+    ^::(fchmod|fchown|lseek|pread|pwrite|read|write|fsync|fdatasync|rename|renameat2?|unlink|unlinkat|mkdirat|ioctl|prctl|syscall|dlopen|dlsym)$,support,;
+    ^::std::filesystem::(canonical|weakly_canonical|status|symlink_status|exists|remove|rename|create_directories|permissions)$,support,

@@ -10,6 +10,9 @@ project(
 
 include(cmake/howdy_cross_compilation.cmake)
 include(cmake/howdy_fuzzing.cmake)
+include(cmake/howdy_link_closure.cmake)
+include(cmake/howdy_module.cmake)
+include(cmake/howdy_sanitizers.cmake)
 include(cmake/howdy_privileged_test_paths.cmake)
 include(cmake/howdy_test_timeouts.cmake)
 
@@ -117,7 +120,7 @@ set_property(CACHE HOWDY_ENABLE_FUZZING PROPERTY STRINGS AUTO ON OFF)
 howdy_parse_fuzzing_mode("${HOWDY_ENABLE_FUZZING}" "${BUILD_TESTING}" howdy_fuzzing_mode)
 set(HOWDY_BUILD_FUZZERS OFF)
 if(BUILD_TESTING AND NOT howdy_fuzzing_mode STREQUAL "OFF")
-  # libFuzzer ships with Clang; probe the exact sanitizer flags used by howdy_add_native_fuzzer.
+  # libFuzzer ships with Clang; probe the exact sanitizer flags used by howdy_add_module_fuzzer.
   cmake_push_check_state(RESET)
   set(CMAKE_REQUIRED_FLAGS "${HOWDY_FUZZER_SANITIZER_FLAGS}")
   set(CMAKE_REQUIRED_LINK_OPTIONS "${HOWDY_FUZZER_SANITIZER_FLAGS}")
@@ -153,6 +156,8 @@ if(BUILD_TESTING AND HOWDY_ENABLE_PRIVILEGED_TESTS)
   howdy_validate_privileged_test_prefix("${CMAKE_INSTALL_PREFIX}")
 endif()
 
+howdy_enable_sanitizers()
+
 set(howdy_cxx_compiler "$<COMPILE_LANG_AND_ID:CXX,GNU,Clang>")
 add_compile_options(
  # Build performance.
@@ -172,7 +177,7 @@ add_compile_options(
  "$<${howdy_cxx_compiler}:-Woverloaded-virtual>"
 
  # Partial aggregate initialization is intentional. Remaining members are
- # value-initialized by C++, while clang-tidy checks unsafe member state.
+ # value-initialized by C++, while clang-tidy checks unsafe member state (INV-BUILD-001).
  "$<${howdy_cxx_compiler}:-Wno-missing-field-initializers>"
 
  # Build hardening.
@@ -284,6 +289,8 @@ set(
  HOWDY_PACKAGED_CONFIG_PATH
  "${PROJECT_BINARY_DIR}/generated/config/config.ini"
 )
+set(HOWDY_PACKAGED_CONFIG_CANDIDATE_PATH "${HOWDY_PACKAGED_CONFIG_PATH}.candidate")
+set(HOWDY_PACKAGED_CONFIG_SCRIPT "${PROJECT_SOURCE_DIR}/cmake/packaged_config.cmake")
 set(HOWDY_HELPER_DIR "${CMAKE_INSTALL_FULL_LIBEXECDIR}/howdy")
 set(HOWDY_COMPARE_PROCESS_PATH "${HOWDY_HELPER_DIR}/howdy-compare")
 if(HOWDY_AUTH_HELPER_PATH STREQUAL "")
@@ -335,11 +342,11 @@ if(BUILD_TESTING AND HOWDY_ENABLE_PRIVILEGED_TESTS)
 endif()
 set(HOWDY_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${HOWDY_GENERATED_INCLUDE_DIR}")
-set(
- HOWDY_GENERATED_VERSION_HEADER
- "${HOWDY_GENERATED_INCLUDE_DIR}/version.hpp"
-)
-set(HOWDY_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/howdy/include")
+# Each generated header has its own include root, exposed only through its INTERFACE target.
+set(HOWDY_GENERATED_VERSION_DIR "${HOWDY_GENERATED_INCLUDE_DIR}/version")
+set(HOWDY_GENERATED_VERSION_HEADER "${HOWDY_GENERATED_VERSION_DIR}/howdy/version.hpp")
+set(HOWDY_GENERATED_INSTALL_PATHS_DIR "${HOWDY_GENERATED_INCLUDE_DIR}/install_paths")
+set(HOWDY_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/src/version/include")
 set(HOWDY_CMAKE_DIR "${PROJECT_SOURCE_DIR}/cmake")
 set(
  HOWDY_VERSION_TEMPLATE
@@ -398,60 +405,24 @@ foreach(path IN ITEMS HOWDY_CONFIG_PATH HOWDY_MODELS_DIR HOWDY_USER_MODELS_DIR
   string(REPLACE "\r" "\\r" ${path}_CPP "${${path}_CPP}")
 endforeach()
 configure_file(
- "${CMAKE_CURRENT_SOURCE_DIR}/howdy/include/config/paths.hpp.in"
- "${HOWDY_GENERATED_INCLUDE_DIR}/paths.hpp"
+ "${CMAKE_CURRENT_SOURCE_DIR}/src/install_paths/install_paths.hpp.in"
+ "${HOWDY_GENERATED_INSTALL_PATHS_DIR}/install_paths/install_paths.hpp"
  @ONLY
 )
+
 
 include(cmake/compile_commands.cmake)
 
 function(howdy_configure_common_target target)
   howdy_defer_compile_commands_mirror(${target})
-  add_dependencies(${target} howdy_version_metadata)
-  target_include_directories(
-  ${target}
-  PRIVATE
-   "${HOWDY_GENERATED_INCLUDE_DIR}"
- )
 endfunction()
 
-function(howdy_configure_native_target target)
+function(howdy_configure_test_target target)
   howdy_configure_common_target(${target})
-  target_include_directories(
-  ${target}
-  PRIVATE
-   "${PROJECT_SOURCE_DIR}/howdy/include"
- )
-endfunction()
-
-function(howdy_configure_pam_target target)
-  howdy_configure_common_target(${target})
-  target_include_directories(
-  ${target}
-  PRIVATE
-   "${PROJECT_SOURCE_DIR}/pam/include"
-   "${PROJECT_SOURCE_DIR}/howdy/include"
- )
-endfunction()
-
-function(howdy_configure_native_test_target target)
-  howdy_configure_native_target(${target})
-  target_include_directories(
-  ${target}
-  PRIVATE
-   "${PROJECT_SOURCE_DIR}/howdy/tests/include"
-   "${PROJECT_SOURCE_DIR}/tests/include"
- )
-endfunction()
-
-function(howdy_configure_pam_test_target target)
-  howdy_configure_pam_target(${target})
-  target_include_directories(
-  ${target}
-  PRIVATE
-   "${PROJECT_SOURCE_DIR}/pam/tests/include"
-   "${PROJECT_SOURCE_DIR}/tests/include"
- )
+  target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/tests/include")
+  if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+  endif()
 endfunction()
 
 function(howdy_assert_binary_result test_name target status stdout stderr)
@@ -465,7 +436,7 @@ function(howdy_assert_binary_result test_name target status stdout stderr)
    "-DEXPECTED_STDOUT=${stdout}"
    "-DEXPECTED_STDERR=${stderr}"
    "-DARGUMENTS=${ARGN}"
-   -P "${PROJECT_SOURCE_DIR}/howdy/cmake/tests/assert_binary_result.cmake"
+   -P "${PROJECT_SOURCE_DIR}/cmake/assert_binary_result.cmake"
  )
 endfunction()
 
@@ -479,23 +450,48 @@ function(howdy_assert_binary_result_nonroot test_name target status stdout stder
   endif()
 endfunction()
 
-add_library(
- howdy_command_catalog
- STATIC
- howdy/src/app/command_catalog.cpp
- howdy/src/app/command_catalog/validation.cpp
-)
-howdy_configure_native_target(howdy_command_catalog)
+# set_tests_properties for tests registered in any directory already processed: modules register
+# their own tests, while shared fixtures (such as the security work directory) apply across them.
+function(howdy_set_tests_properties)
+  cmake_parse_arguments(PARSE_ARGV 0 arg "" "" "PROPERTIES")
+  if(NOT arg_UNPARSED_ARGUMENTS OR NOT arg_PROPERTIES)
+    message(FATAL_ERROR "Usage: howdy_set_tests_properties(<test>... PROPERTIES <name> <value>...)")
+  endif()
+  set(pending "${PROJECT_SOURCE_DIR}")
+  set(remaining ${arg_UNPARSED_ARGUMENTS})
+  while(pending AND remaining)
+    list(POP_FRONT pending directory)
+    get_property(subdirectories DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
+    list(APPEND pending ${subdirectories})
+    get_property(directory_tests DIRECTORY "${directory}" PROPERTY TESTS)
+    foreach(test IN LISTS directory_tests)
+      if(test IN_LIST remaining)
+        set_tests_properties(${test} DIRECTORY "${directory}" PROPERTIES ${arg_PROPERTIES})
+        list(REMOVE_ITEM remaining ${test})
+      endif()
+    endforeach()
+  endwhile()
+  if(remaining)
+    message(FATAL_ERROR "howdy_set_tests_properties: no test named ${remaining}")
+  endif()
+endfunction()
 
-add_library(
- howdy_pam_option_catalog
- STATIC
- pam/src/module/pam_option_catalog.cpp
-)
-howdy_configure_pam_target(howdy_pam_option_catalog)
 
-add_subdirectory(howdy)
-add_subdirectory(pam)
+# The generated manual pages, also read by native-howdy-docs.
+set(HOWDY_MAN1_PATH "${PROJECT_BINARY_DIR}/docs/howdy.1")
+set(HOWDY_MAN5_PATH "${PROJECT_BINARY_DIR}/docs/howdy.ini.5")
+set(HOWDY_MAN8_PATH "${PROJECT_BINARY_DIR}/docs/pam_howdy.8")
+
+add_subdirectory(src)
+add_subdirectory(bin)
+add_subdirectory(tools)
+add_subdirectory(docs)
+add_subdirectory(completions)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()
+howdy_set_test_timeouts()
+howdy_finalize_modules()
 
 get_property(destinations GLOBAL PROPERTY HOWDY_INSTALL_DESTINATIONS)
 file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/install_destinations-$<CONFIG>.txt"

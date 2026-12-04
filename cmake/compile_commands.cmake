@@ -6,7 +6,7 @@ function(howdy_add_compile_commands_mirror target)
   endif()
 
   # Set on a target that only rebuilds other targets' sources in another configuration, which
-  # clang-tidy would otherwise report on as well.
+  # clang-tidy would otherwise report on as well (INV-TIDY-001).
   get_target_property(skip_mirror ${target} HOWDY_SKIP_COMPILE_COMMANDS)
   if(skip_mirror)
     return()

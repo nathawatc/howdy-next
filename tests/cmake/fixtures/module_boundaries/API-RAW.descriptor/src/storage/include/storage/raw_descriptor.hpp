@@ -1,0 +1,1 @@
+void Adopt(int descriptor);

@@ -1,0 +1,34 @@
+{
+  "modules": [
+    {
+      "name": "demo",
+      "kind": "os_boundary",
+      "deps": [
+        "bridge"
+      ],
+      "public_deps": []
+    },
+    {
+      "name": "bridge",
+      "kind": "domain",
+      "deps": [
+        "leaf"
+      ],
+      "public_deps": [
+        "leaf"
+      ]
+    },
+    {
+      "name": "leaf",
+      "kind": "pure",
+      "deps": [],
+      "public_deps": []
+    },
+    {
+      "name": "other",
+      "kind": "domain",
+      "deps": [],
+      "public_deps": []
+    }
+  ]
+}

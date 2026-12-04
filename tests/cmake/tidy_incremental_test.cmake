@@ -17,11 +17,11 @@ set(fake_bin "${fixture_root}/fake-bin")
 set(build_dir "${fixture_root}/build/debug")
 file(MAKE_DIRECTORY
  "${fixture_root}/cmake"
- "${fixture_root}/howdy/include"
- "${fixture_root}/howdy/src"
- "${fixture_root}/pam/src"
+ "${fixture_root}/src/m/include"
+ "${fixture_root}/src/m/src"
+ "${fixture_root}/bin/tool"
  "${fixture_root}/tests/include"
- "${fixture_root}/howdy/generated"
+ "${fixture_root}/src/m/generated"
  "${fixture_root}/other"
  "${fake_bin}"
  "${build_dir}"
@@ -43,58 +43,58 @@ function(run_git)
   endif()
 endfunction()
 
-file(WRITE "${fixture_root}/.gitignore" "howdy/generated/\n")
-file(WRITE "${fixture_root}/howdy/src/tracked.cpp"
+file(WRITE "${fixture_root}/.gitignore" "src/m/generated/\n")
+file(WRITE "${fixture_root}/src/m/src/tracked.cpp"
      "int tracked() { return 1; }\n")
-file(WRITE "${fixture_root}/howdy/src/consumer.cpp"
+file(WRITE "${fixture_root}/src/m/src/consumer.cpp"
      "int consumer() { return 1; }\n")
-file(WRITE "${fixture_root}/howdy/src/shared_tracked_consumer.cpp"
+file(WRITE "${fixture_root}/src/m/src/shared_tracked_consumer.cpp"
      "int shared_tracked_consumer() { return 1; }\n")
-file(WRITE "${fixture_root}/pam/src/shared_untracked_consumer.cpp"
+file(WRITE "${fixture_root}/bin/tool/shared_untracked_consumer.cpp"
      "int shared_untracked_consumer() { return 1; }\n")
 file(WRITE "${fixture_root}/tests/include/shared_tracked.hpp" "#pragma once\n")
-file(WRITE "${fixture_root}/howdy/src/ignored_consumer.cpp"
+file(WRITE "${fixture_root}/src/m/src/ignored_consumer.cpp"
      "int ignored_consumer() { return 1; }\n")
 run_git(init --quiet)
 run_git(config user.email howdy-tidy-test@example.invalid)
 run_git(config user.name Howdy-Tidy-Test)
 run_git(
- add .gitignore howdy/src/tracked.cpp howdy/src/consumer.cpp
- howdy/src/shared_tracked_consumer.cpp pam/src/shared_untracked_consumer.cpp
- tests/include/shared_tracked.hpp howdy/src/ignored_consumer.cpp
+ add .gitignore src/m/src/tracked.cpp src/m/src/consumer.cpp
+ src/m/src/shared_tracked_consumer.cpp bin/tool/shared_untracked_consumer.cpp
+ tests/include/shared_tracked.hpp src/m/src/ignored_consumer.cpp
 )
 run_git(-c commit.gpgsign=false commit --quiet -m baseline)
 
-file(WRITE "${fixture_root}/howdy/src/tracked.cpp"
+file(WRITE "${fixture_root}/src/m/src/tracked.cpp"
      "int tracked() { return 2; }\n")
 file(WRITE "${fixture_root}/tests/include/shared_tracked.hpp"
      "#pragma once\n// updated\n")
 file(WRITE "${fixture_root}/tests/include/shared new.hpp" "#pragma once\n")
-file(WRITE "${fixture_root}/pam/src/new file.cpp" "int added() { return 1; }\n")
-file(WRITE "${fixture_root}/howdy/include/new header.hpp" "#pragma once\n")
-file(WRITE "${fixture_root}/howdy/generated/ignored.hpp" "#pragma once\n")
-file(WRITE "${fixture_root}/pam/src/café.cpp"
+file(WRITE "${fixture_root}/bin/tool/new file.cpp" "int added() { return 1; }\n")
+file(WRITE "${fixture_root}/src/m/include/new header.hpp" "#pragma once\n")
+file(WRITE "${fixture_root}/src/m/generated/ignored.hpp" "#pragma once\n")
+file(WRITE "${fixture_root}/bin/tool/café.cpp"
      "int unicode_name() { return 1; }\n")
-file(WRITE "${fixture_root}/pam/src/semi;colon.cpp"
+file(WRITE "${fixture_root}/bin/tool/semi;colon.cpp"
      "int semicolon_name() { return 1; }\n")
 file(WRITE "${fixture_root}/other/unrelated.cpp"
      "int unrelated() { return 1; }\n")
 
-set(tracked_source "${fixture_root}/howdy/src/tracked.cpp")
-set(new_source "${fixture_root}/pam/src/new file.cpp")
-set(unicode_source "${fixture_root}/pam/src/café.cpp")
-set(semicolon_source "${fixture_root}/pam/src/semi;colon.cpp")
-set(consumer_source "${fixture_root}/howdy/src/consumer.cpp")
+set(tracked_source "${fixture_root}/src/m/src/tracked.cpp")
+set(new_source "${fixture_root}/bin/tool/new file.cpp")
+set(unicode_source "${fixture_root}/bin/tool/café.cpp")
+set(semicolon_source "${fixture_root}/bin/tool/semi;colon.cpp")
+set(consumer_source "${fixture_root}/src/m/src/consumer.cpp")
 set(shared_tracked_consumer_source
-    "${fixture_root}/howdy/src/shared_tracked_consumer.cpp")
+    "${fixture_root}/src/m/src/shared_tracked_consumer.cpp")
 set(shared_untracked_consumer_source
-    "${fixture_root}/pam/src/shared_untracked_consumer.cpp")
-set(ignored_consumer_source "${fixture_root}/howdy/src/ignored_consumer.cpp")
+    "${fixture_root}/bin/tool/shared_untracked_consumer.cpp")
+set(ignored_consumer_source "${fixture_root}/src/m/src/ignored_consumer.cpp")
 set(unrelated_source "${fixture_root}/other/unrelated.cpp")
-set(new_header "${fixture_root}/howdy/include/new header.hpp")
+set(new_header "${fixture_root}/src/m/include/new header.hpp")
 set(shared_tracked_header "${fixture_root}/tests/include/shared_tracked.hpp")
 set(shared_untracked_header "${fixture_root}/tests/include/shared new.hpp")
-set(ignored_header "${fixture_root}/howdy/generated/ignored.hpp")
+set(ignored_header "${fixture_root}/src/m/generated/ignored.hpp")
 string(REPLACE " " "\\ " new_source_make "${new_source}")
 string(REPLACE " " "\\ " new_header_make "${new_header}")
 string(REPLACE " " "\\ " shared_untracked_header_make
@@ -159,17 +159,43 @@ function(assert_tidy_excludes needle)
   endif()
 endfunction()
 
-assert_tidy_contains("howdy/src/tracked[.]cpp$")
-assert_tidy_contains("pam/src/new file[.]cpp$")
-assert_tidy_contains("pam/src/café[.]cpp$")
-assert_tidy_contains("pam/src/semi;colon[.]cpp$")
-assert_tidy_contains("howdy/src/consumer[.]cpp$")
-assert_tidy_contains("howdy/src/shared_tracked_consumer[.]cpp$")
-assert_tidy_contains("pam/src/shared_untracked_consumer[.]cpp$")
-assert_tidy_excludes("howdy/src/ignored_consumer[.]cpp$")
+assert_tidy_contains("src/m/src/tracked[.]cpp$")
+assert_tidy_contains("bin/tool/new file[.]cpp$")
+assert_tidy_contains("bin/tool/café[.]cpp$")
+assert_tidy_contains("bin/tool/semi;colon[.]cpp$")
+assert_tidy_contains("src/m/src/consumer[.]cpp$")
+assert_tidy_contains("src/m/src/shared_tracked_consumer[.]cpp$")
+assert_tidy_contains("bin/tool/shared_untracked_consumer[.]cpp$")
+assert_tidy_excludes("src/m/src/ignored_consumer[.]cpp$")
 assert_tidy_excludes("other/unrelated[.]cpp$")
 
-run_git(checkout -- howdy/src/tracked.cpp tests/include/shared_tracked.hpp)
+# A changed ordinary source with no dependency rule must fail closed instead of being silently
+# skipped by incremental tidy.
+set(missing_database_source "${fixture_root}/bin/tool/missing.cpp")
+file(WRITE "${missing_database_source}" "int missing_database_source() { return 1; }\n")
+execute_process(
+ COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${build_dir}" -DBASE=HEAD
+  -P "${fixture_root}/cmake/tidy_incremental.cmake"
+ WORKING_DIRECTORY "${fixture_root}"
+ RESULT_VARIABLE missing_source_result
+ OUTPUT_VARIABLE missing_source_output
+ ERROR_VARIABLE missing_source_error
+)
+if(missing_source_result EQUAL 0)
+  message(FATAL_ERROR
+          "A changed source absent from the compile database was not rejected:\n"
+          "${missing_source_output}\n${missing_source_error}")
+endif()
+string(FIND "${missing_source_output}\n${missing_source_error}"
+       "Changed source is absent from" missing_source_message)
+if(missing_source_message EQUAL -1)
+  message(FATAL_ERROR
+          "Missing compile-database source was rejected without an actionable message:\n"
+          "${missing_source_output}\n${missing_source_error}")
+endif()
+file(REMOVE "${missing_database_source}")
+
+run_git(checkout -- src/m/src/tracked.cpp tests/include/shared_tracked.hpp)
 file(REMOVE "${tidy_log}")
 execute_process(
  COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${build_dir}" -DBASE=HEAD
@@ -187,14 +213,14 @@ if(NOT untracked_only_result EQUAL 0)
  )
 endif()
 file(READ "${tidy_log}" tidy_args)
-assert_tidy_contains("pam/src/new file[.]cpp$")
-assert_tidy_contains("pam/src/café[.]cpp$")
-assert_tidy_contains("pam/src/semi;colon[.]cpp$")
-assert_tidy_contains("howdy/src/consumer[.]cpp$")
-assert_tidy_contains("pam/src/shared_untracked_consumer[.]cpp$")
-assert_tidy_excludes("howdy/src/tracked[.]cpp$")
-assert_tidy_excludes("howdy/src/shared_tracked_consumer[.]cpp$")
-assert_tidy_excludes("howdy/src/ignored_consumer[.]cpp$")
+assert_tidy_contains("bin/tool/new file[.]cpp$")
+assert_tidy_contains("bin/tool/café[.]cpp$")
+assert_tidy_contains("bin/tool/semi;colon[.]cpp$")
+assert_tidy_contains("src/m/src/consumer[.]cpp$")
+assert_tidy_contains("bin/tool/shared_untracked_consumer[.]cpp$")
+assert_tidy_excludes("src/m/src/tracked[.]cpp$")
+assert_tidy_excludes("src/m/src/shared_tracked_consumer[.]cpp$")
+assert_tidy_excludes("src/m/src/ignored_consumer[.]cpp$")
 assert_tidy_excludes("other/unrelated[.]cpp$")
 
 file(WRITE "${run_tidy}" "#!/bin/sh\nexit 17\n")
@@ -279,6 +305,42 @@ if(git_failure_message EQUAL -1)
   "git failure did not come from the unknown base ref:\n"
   "${git_failure_output}\n${git_failure_error}"
  )
+endif()
+
+# A fixture .clang-tidy change must not trigger a full compile-database run.
+run_git(add -- src bin tests other)
+run_git(-c commit.gpgsign=false commit --quiet -m "Record source fixtures")
+file(MAKE_DIRECTORY "${fixture_root}/tests/cmake/fixtures/demo/base")
+file(WRITE "${fixture_root}/tests/cmake/fixtures/demo/base/.clang-tidy" "Checks: '*'\n")
+file(WRITE "${run_tidy}" "#!/bin/sh\nprintf '%s\\n' \"$@\" > '${tidy_log}'\n")
+file(REMOVE "${tidy_log}")
+set(ENV{PATH} "${fake_bin}:${old_path}")
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${build_dir}" -DBASE=HEAD
+          -P "${fixture_root}/cmake/tidy_incremental.cmake"
+  WORKING_DIRECTORY "${fixture_root}"
+  COMMAND_ERROR_IS_FATAL ANY
+)
+set(ENV{PATH} "${old_path}")
+if(EXISTS "${tidy_log}")
+  message(FATAL_ERROR "Fixture .clang-tidy change must not invoke run-clang-tidy")
+endif()
+file(REMOVE_RECURSE "${fixture_root}/tests/cmake")
+
+# A root config-only change must run the whole database without scanning dependencies.
+file(WRITE "${fixture_root}/.clang-tidy" "Checks: '*'\n")
+file(REMOVE "${tidy_log}")
+set(ENV{PATH} "${fake_bin}:${old_path}")
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${build_dir}" -DBASE=HEAD
+          -P "${fixture_root}/cmake/tidy_incremental.cmake"
+  WORKING_DIRECTORY "${fixture_root}"
+  COMMAND_ERROR_IS_FATAL ANY
+)
+set(ENV{PATH} "${old_path}")
+file(READ "${tidy_log}" tidy_args)
+if(NOT tidy_args STREQUAL "-p\n${build_dir}\n-quiet\n-hide-progress\n")
+  message(FATAL_ERROR "Expected a full clang-tidy run, got '${tidy_args}'")
 endif()
 
 file(REMOVE_RECURSE "${HOWDY_TEST_ROOT}")

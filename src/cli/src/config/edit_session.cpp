@@ -1,0 +1,414 @@
+#include "config/edit_session.hpp"
+
+#include "base/absolute_path.hpp"
+#include "base/path_component.hpp"
+#include "config/config_utils.hpp"
+#include "config_file/secure_config_open.hpp"
+#include "config_schema/config_limits.hpp"
+#include "internal.hpp"
+#include "runtime_paths/runtime_paths.hpp"
+#include "support/atomic_files.hpp"
+#include "support/child_process.hpp"
+#include "support/credentials.hpp"
+#include "support/environment.hpp"
+#include "support/fd_io.hpp"
+#include "support/file_metadata.hpp"
+#include "support/file_security.hpp"
+#include "support/file_security/validation_root.hpp"
+#include "support/invoking_user.hpp"
+#include "support/secure_open.hpp"
+
+#include <cerrno>
+#include <expected>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include <sys/types.h>
+
+namespace howdy::native::config_internal {
+
+	namespace {
+
+		void RemoveIfExists(const AbsolutePath &path) {
+			[[maybe_unused]] const auto removed = UnlinkFile(path);
+		}
+
+		class TempFileGuard {
+		public:
+			explicit TempFileGuard(const AbsolutePath &path) noexcept
+			    : path_(path) {}
+
+			~TempFileGuard() {
+				if (armed_) {
+					RemoveIfExists(path_);
+				}
+			}
+
+			TempFileGuard(const TempFileGuard &)                     = delete;
+			auto operator=(const TempFileGuard &) -> TempFileGuard & = delete;
+			TempFileGuard(TempFileGuard &&)                          = delete;
+			auto operator=(TempFileGuard &&) -> TempFileGuard &      = delete;
+
+			void Dismiss() noexcept {
+				armed_ = false;
+			}
+
+		private:
+			std::reference_wrapper<const AbsolutePath> path_;
+			bool                                       armed_ = true;
+		};
+
+		auto ConfigEditDependenciesAvailable(const ConfigEditDependencies &dependencies) -> bool {
+			return dependencies.resolve_invoking_identity != nullptr &&
+			       dependencies.select_editor_preference != nullptr &&
+			       dependencies.run_editor != nullptr;
+		}
+
+		auto ResolveInvokingIdentityDependency([[maybe_unused]] void *context)
+		    -> howdy::native::InvokingIdentityResult {
+			return howdy::native::ResolveInvokingIdentity();
+		}
+
+		auto SelectEditorPreferenceDependency([[maybe_unused]] void *context) -> std::string {
+			return SelectEditorPreference();
+		}
+
+		auto RunEditorDependency([[maybe_unused]] void *context,
+		                         const std::string     &editor_preference,
+		                         const AbsolutePath    &temp_path,
+		                         const std::optional<howdy::native::InvokingUser> &invoking_user)
+		    -> EditorRunResult {
+			return RunEditor(editor_preference, temp_path, invoking_user);
+		}
+
+		auto MayHoldSavedEdits(const TempConfigCopy &temp_copy, uid_t temp_owner) -> bool {
+			std::string content;
+			switch (ReadTempConfigSnapshot(temp_copy.path, temp_owner, &content)) {
+				case TempConfigReadStatus::kOk:
+					return content != temp_copy.original_content;
+				case TempConfigReadStatus::kUnreadable:
+					return true;
+				case TempConfigReadStatus::kUntrusted:
+					break;
+			}
+			return false;
+		}
+
+		// Ends an edit whose editor did not succeed. The result cannot tell a user who gave up from
+		// an editor that was killed (nano exits 1 on SIGTERM) or whose exit status was lost, so
+		// whatever was saved is kept.
+		auto FinishFailedEdit(EditorRunResult result, const TempConfigCopy &temp_copy,
+		                      uid_t temp_owner) -> ConfigEditStatus {
+			// A lost result may mean an editor that is still running, so the copy stays as well.
+			// No editor ran when none was found or it failed to launch.
+			const bool editor_ran =
+			    result != EditorRunResult::kUnavailable && result != EditorRunResult::kLaunchFailed;
+			if (result == EditorRunResult::kResultLost ||
+			    (editor_ran && MayHoldSavedEdits(temp_copy, temp_owner))) {
+				return ConfigEditStatus::kEditorFailedEditKept;
+			}
+			RemoveIfExists(temp_copy.path);
+			switch (result) {
+				case EditorRunResult::kUnavailable:
+					return ConfigEditStatus::kEditorUnavailable;
+				case EditorRunResult::kExitedWithError:
+				case EditorRunResult::kKilledBySignal:
+				case EditorRunResult::kResultLost:
+					return ConfigEditStatus::kEditorFailed;
+				case EditorRunResult::kLaunchFailed:
+				case EditorRunResult::kSucceeded:
+					break;
+			}
+			return ConfigEditStatus::kEditorLaunchFailed;
+		}
+
+		// A parse failure has no detail to add to what its status says.
+		auto InvalidEditDetail(howdy::native::ConfigValidationResult validation) -> std::string {
+			if (validation.status == howdy::native::ConfigValidationStatus::kUnparsable) {
+				return {};
+			}
+			return std::move(validation.message);
+		}
+
+		// Empty for a valid config.
+		auto InvalidConfigError(const std::string &content) -> std::string {
+			auto validation = howdy::native::ValidateConfigContent(content);
+			if (validation.status == howdy::native::ConfigValidationStatus::kOk) {
+				return {};
+			}
+			const auto detail = InvalidEditDetail(std::move(validation));
+			return "Error: the config is invalid" + (detail.empty() ? detail : ": " + detail);
+		}
+
+		// The edit left the copy as it was; `base` carries its path and editor.
+		auto UnchangedEditResult(const std::expected<std::string, CurrentConfigError> &current,
+		                         const std::string &edited_content, ConfigEditResult base)
+		    -> ConfigEditResult {
+			if (!current.has_value()) {
+				base.status = current.error().insecure ? ConfigEditStatus::kSecurityCheckFailed
+				                                       : ConfigEditStatus::kConfigUnreadable;
+				base.error  = current.error().message;
+				return base;
+			}
+			auto invalid = InvalidConfigError(*current);
+			if (edited_content != *current) {
+				// Nothing to keep, but the config is no longer the one the user looked at.
+				base.status = ConfigEditStatus::kConfigChanged;
+				base.error  = "Config changed while editing; no edits were made" +
+				              (invalid.empty() ? invalid : "\n" + invalid);
+				base.temp_path.clear();
+				return base;
+			}
+			base.status = ConfigEditStatus::kNoChanges;
+			base.error  = std::move(invalid);
+			return base;
+		}
+
+		auto InstallFailureStatus(howdy::native::ConfigWriteStatus status) -> ConfigEditStatus {
+			return status == howdy::native::ConfigWriteStatus::kStale
+			           ? ConfigEditStatus::kConfigChanged
+					   : ConfigEditStatus::kInstallFailed;
+		}
+
+	}  // namespace
+
+	auto SelectEditorPreference() -> std::string {
+		if (const auto editor = environment::GetEnv("EDITOR");
+		    editor && IsSupportedEditorPreference(*editor)) {
+			return *editor;
+		}
+
+		return kFallbackEditors.front();
+	}
+
+	auto CreateTempConfigCopy(const AbsolutePath                               &source_path,
+	                          const std::optional<howdy::native::InvokingUser> &invoking_user,
+	                          const file_security_internal::ValidationRoot     &validation_root)
+	    -> std::optional<TempConfigCopy> {
+		const auto opened = howdy::native::OpenSecureConfigForRead(
+		    source_path, DefaultSecureOwnerUid(), validation_root);
+		if (!opened) {
+			return std::nullopt;
+		}
+		auto content = howdy::native::ReadConfigFromFd(opened->Descriptor());
+		if (!content.has_value()) {
+			return std::nullopt;
+		}
+
+		const auto prefix = PathComponent::Parse("howdy-config-");
+		if (!prefix) {
+			return std::nullopt;
+		}
+		const auto owner     = invoking_user ? std::optional(FileOwner{
+		                                           .user  = invoking_user->Uid(),
+		                                           .group = invoking_user->Gid(),
+		                                       })
+		                                     : std::nullopt;
+		auto       temporary = CreateTemporaryStagedFile(*prefix, owner);
+		if (!temporary || !WriteAllToFd(temporary->staged.Fd().Get(), *content) ||
+		    !SyncFd(temporary->staged.Fd().Get()) || !temporary->staged.Fd().Close()) {
+			return std::nullopt;
+		}
+		temporary->staged.Disarm();
+		return TempConfigCopy{
+		    .path             = std::move(temporary->path),
+		    .original_content = std::move(*content),
+		};
+	}
+
+	auto ReadTempConfigSnapshot(const AbsolutePath &temp_path, uid_t expected_owner,
+	                            std::string *content) -> TempConfigReadStatus {
+		if (content == nullptr) {
+			return TempConfigReadStatus::kUntrusted;
+		}
+		const auto input = OpenReadOnlyNoFollow(temp_path);
+		if (!input) {
+			// Only these say that the path does not name the user's own file; any other failure
+			// may hide valid edits.
+			const int  error = input.error();
+			const bool untrusted =
+			    error == ENOENT || error == ENOTDIR || error == ELOOP || error == ENXIO;
+			return untrusted ? TempConfigReadStatus::kUntrusted : TempConfigReadStatus::kUnreadable;
+		}
+		const auto metadata = InspectOpenFile(*input);
+		if (!metadata) {
+			return TempConfigReadStatus::kUnreadable;
+		}
+		// The invoking user controls the temp path; a hard link to a root-owned file fails here.
+		if (!metadata->IsRegular() || metadata->Owner() != expected_owner) {
+			return TempConfigReadStatus::kUntrusted;
+		}
+
+		auto snapshot = ReadConfigFromFd(*input);
+		if (!snapshot.has_value()) {
+			return TempConfigReadStatus::kUnreadable;
+		}
+		*content = std::move(*snapshot);
+		return TempConfigReadStatus::kOk;
+	}
+
+	auto ReadCurrentConfig(const AbsolutePath                           &path,
+	                       const file_security_internal::ValidationRoot &validation_root)
+	    -> std::expected<std::string, CurrentConfigError> {
+		auto opened =
+		    howdy::native::OpenSecureConfigForRead(path, DefaultSecureOwnerUid(), validation_root);
+		if (!opened) {
+			auto &error = opened.error().diagnostic;
+			return std::unexpected(CurrentConfigError{
+			    .insecure = error.error_code == 0 || error.error_code == ELOOP,
+			    .message  = std::move(error.error_message),
+			});
+		}
+		auto content = howdy::native::ReadConfigFromFd(opened->Descriptor());
+		if (!content.has_value()) {
+			return std::unexpected(CurrentConfigError{.message = "Failed to read config file"});
+		}
+		return std::move(*content);
+	}
+
+	ConfigEditSession::ConfigEditSession(ConfigEditDependencies dependencies)
+	    : dependencies_(std::move(dependencies)) {}
+
+	auto DefaultConfigEditDependencies(file_security_internal::ValidationRoot validation_root)
+	    -> ConfigEditDependencies {
+		return {
+		    .context                   = nullptr,
+		    .resolve_invoking_identity = ResolveInvokingIdentityDependency,
+		    .select_editor_preference  = SelectEditorPreferenceDependency,
+		    .run_editor                = RunEditorDependency,
+		    .validation_root           = std::move(validation_root),
+		};
+	}
+
+	auto ConfigEditSession::Run(const ConfigEditRequest &request) const -> ConfigEditResult {
+		if (!ConfigEditDependenciesAvailable(dependencies_)) {
+			return {.status = ConfigEditStatus::kDependenciesUnavailable};
+		}
+
+		const auto invoking_identity =
+		    dependencies_.resolve_invoking_identity(dependencies_.context);
+		if (invoking_identity.status == howdy::native::InvokingIdentityStatus::kInvalid) {
+			return {.status = ConfigEditStatus::kInvokingIdentityInvalid};
+		}
+		if (invoking_identity.status == howdy::native::InvokingIdentityStatus::kConflicting) {
+			return {.status = ConfigEditStatus::kInvokingIdentityConflicting};
+		}
+		if (invoking_identity.status != howdy::native::InvokingIdentityStatus::kNoWrapperIdentity &&
+		    invoking_identity.status != howdy::native::InvokingIdentityStatus::kResolved) {
+			return {.status = ConfigEditStatus::kInvokingIdentityInvalid};
+		}
+		if ((invoking_identity.status ==
+		         howdy::native::InvokingIdentityStatus::kNoWrapperIdentity &&
+		     invoking_identity.user.has_value()) ||
+		    (invoking_identity.status == howdy::native::InvokingIdentityStatus::kResolved &&
+		     !invoking_identity.user.has_value())) {
+			return {.status = ConfigEditStatus::kInvokingIdentityInvalid};
+		}
+
+		const auto &invoking_user = invoking_identity.user;
+		const auto  editor        = dependencies_.select_editor_preference(dependencies_.context);
+		if (editor.empty()) {
+			return {.status = ConfigEditStatus::kEditorUnavailable};
+		}
+
+		const auto source = howdy::native::ResolveConfigPath();
+		if (!source) {
+			return {
+			    .status = ConfigEditStatus::kSecurityCheckFailed,
+			    .error  = "Invalid config path: " + source.error().string(),
+			    .editor = editor,
+			};
+		}
+		const auto &config_path     = *source;
+		const auto  config_security = howdy::native::CheckSecureConfigPath(
+		    config_path, DefaultSecureOwnerUid(), dependencies_.validation_root);
+		if (!config_security.ok) {
+			return {
+			    .status = ConfigEditStatus::kSecurityCheckFailed,
+			    .error  = config_security.error_message,
+			    .editor = editor,
+			};
+		}
+
+		const auto temp_copy =
+		    CreateTempConfigCopy(config_path, invoking_user, dependencies_.validation_root);
+		if (!temp_copy) {
+			return {.status = ConfigEditStatus::kTempCreateFailed, .editor = editor};
+		}
+
+		TempFileGuard temp_guard(temp_copy->path);
+		const auto    result_base = [&](ConfigEditStatus status,
+		                                std::string      error = {}) -> ConfigEditResult {
+			return ConfigEditResult{
+			    .status    = status,
+			    .error     = std::move(error),
+			    .temp_path = temp_copy->path.Path(),
+			    .editor    = editor,
+			};
+		};
+
+		if (request.editor_ready != nullptr) {
+			request.editor_ready(request.context);
+		}
+
+		const auto run_result =
+		    dependencies_.run_editor(dependencies_.context, editor, temp_copy->path, invoking_user);
+		// The file may now hold the user's edits: remove it only on the explicit paths below, so an
+		// exception cannot discard them.
+		temp_guard.Dismiss();
+
+		const uid_t temp_owner =
+		    invoking_user.has_value() ? invoking_user->Uid() : credentials::EffectiveUid();
+		if (run_result != EditorRunResult::kSucceeded) {
+			return result_base(FinishFailedEdit(run_result, *temp_copy, temp_owner));
+		}
+
+		std::string edited_content;
+		switch (ReadTempConfigSnapshot(temp_copy->path, temp_owner, &edited_content)) {
+			case TempConfigReadStatus::kOk:
+				break;
+			case TempConfigReadStatus::kUnreadable:
+				return result_base(ConfigEditStatus::kEditedConfigUnreadable,
+				                   "Edited config could not be read or exceeds " +
+				                       std::to_string(kMaxConfigFileSize) + " bytes");
+			case TempConfigReadStatus::kUntrusted:
+				RemoveIfExists(temp_copy->path);
+				return result_base(ConfigEditStatus::kReadFailed);
+		}
+
+		// Before the validation: what was left as it is is no edit, valid or not.
+		const auto current = ReadCurrentConfig(config_path, dependencies_.validation_root);
+		if (edited_content == current || edited_content == temp_copy->original_content) {
+			RemoveIfExists(temp_copy->path);
+			return UnchangedEditResult(current, edited_content,
+			                           result_base(ConfigEditStatus::kNoChanges));
+		}
+
+		if (auto validation = howdy::native::ValidateConfigContent(edited_content);
+		    validation.status != howdy::native::ConfigValidationStatus::kOk) {
+			return result_base(ConfigEditStatus::kInvalidEditedConfig,
+			                   InvalidEditDetail(std::move(validation)));
+		}
+
+		if (auto installed = howdy::native::ReplaceConfigContentAtomically(
+		        config_path, edited_content,
+		        {
+		            .validate_runtime         = false,
+		            .expected_current_content = &temp_copy->original_content,
+		            .validation_root          = dependencies_.validation_root,
+		        });
+		    installed.status != howdy::native::ConfigWriteStatus::kOk) {
+			// Keep the valid edits: the install was refused or may not be durable.
+			return result_base(InstallFailureStatus(installed.status),
+			                   std::move(installed.message));
+		}
+
+		RemoveIfExists(temp_copy->path);
+		return result_base(ConfigEditStatus::kOk);
+	}
+
+}  // namespace howdy::native::config_internal
