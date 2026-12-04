@@ -43,7 +43,7 @@ namespace {
 
 	auto GetUsername(const CallerThreadToken &token, pam_handle_t *pamh, const char **username)
 	    -> int {
-		if (!token.Check()) {
+		if (!token.Check() || pamh == nullptr || username == nullptr) {
 			return PAM_SYSTEM_ERR;
 		}
 		const int result = pam_get_user(pamh, username, nullptr);
@@ -112,7 +112,7 @@ namespace howdy::pam::auth_flow {
 	}
 
 	auto AuthTokenPresent(const CallerThreadToken &token, pam_handle_t *pamh) -> bool {
-		if (!token.Check()) {
+		if (!token.Check() || pamh == nullptr) {
 			return false;
 		}
 		const void *auth_token = nullptr;
