@@ -1,0 +1,481 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: howdy-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CCACHE_DIR: /tmp/ccache
+  CCACHE_COMPRESS: "1"
+  HOWDY_CI_USER: nobody
+  HOWDY_CI_HOME: /tmp/ci-home
+  HOWDY_CI_ARTIFACTS: /tmp/ci-artifacts
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -Eeuo pipefail {0}
+
+jobs:
+  native:
+    name: Native / ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/nathawatc/howdy-next/ci-archlinux:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: gcc-release
+            name: GCC Release
+            cc: gcc
+            cxx: g++
+            preset: release
+          - id: gcc-debug
+            name: GCC Debug
+            cc: gcc
+            cxx: g++
+            preset: debug
+          - id: clang-release
+            name: Clang Release
+            cc: clang
+            cxx: clang++
+            preset: release
+          - id: clang-debug
+            name: Clang Debug
+            cc: clang
+            cxx: clang++
+            preset: debug
+          - id: clang-asan-ubsan
+            name: Clang ASan + UBSan
+            cc: clang
+            cxx: clang++
+            preset: asan
+    env:
+      CCACHE_MAXSIZE: 200M
+      MATRIX_ID: ${{ matrix.id }}
+      MATRIX_CC: ${{ matrix.cc }}
+      MATRIX_CXX: ${{ matrix.cxx }}
+      MATRIX_PRESET: ${{ matrix.preset }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fingerprint container toolchain
+        id: env
+        run: |
+          toolchain_hash=$(
+            pacman -Q cmake ccache clang gcc glibc opencv pam yyjson libinih curl openssl libevdev \
+              | sha256sum | cut -c1-16
+          )
+          echo "toolchain_hash=$toolchain_hash" >> "$GITHUB_OUTPUT"
+
+      # Pull requests restore main's cache without saving so they cannot evict it.
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-v1-arch-x86_64-${{ matrix.id }}-${{ steps.env.outputs.toolchain_hash }}-${{ github.sha }}
+          restore-keys: |
+            ccache-v1-arch-x86_64-${{ matrix.id }}-${{ steps.env.outputs.toolchain_hash }}-
+
+      - name: Prepare non-root build environment
+        id: prep
+        run: |
+          ci_uid=$(id -u "$HOWDY_CI_USER")
+          ci_gid=$(id -g "$HOWDY_CI_USER")
+          echo "HOWDY_CI_UID=$ci_uid" >> "$GITHUB_ENV"
+          echo "HOWDY_CI_GID=$ci_gid" >> "$GITHUB_ENV"
+          install -d -m 0755 -o "$ci_uid" -g "$ci_gid" \
+            "$GITHUB_WORKSPACE/build" \
+            "$CCACHE_DIR" \
+            "$HOWDY_CI_ARTIFACTS/$MATRIX_ID"
+          install -d -m 0700 -o "$ci_uid" -g "$ci_gid" "$HOWDY_CI_HOME"
+          chown -R "$ci_uid:$ci_gid" "$CCACHE_DIR"
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Show toolchain and versions
+        run: |
+          {
+            printf 'effective test identity: '
+            setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups id
+            printf '\n'
+            gcc --version
+            clang --version
+            cmake --version
+            ctest --version
+            ccache --version
+            pkg-config --version
+            pacman -Q cmake ccache clang gcc glibc opencv pam yyjson libinih curl openssl libevdev
+          } 2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/toolchain.txt"
+
+      - name: Configure ${{ matrix.name }}
+        run: |
+          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
+            env HOME="$HOWDY_CI_HOME" CC="$MATRIX_CC" CXX="$MATRIX_CXX" \
+            cmake --preset "$MATRIX_PRESET" -DHOWDY_WARNINGS_AS_ERRORS=ON \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/configure.log"
+
+      - name: Build ${{ matrix.name }}
+        run: |
+          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
+            env HOME="$HOWDY_CI_HOME" \
+            cmake --build --preset "$MATRIX_PRESET" --parallel "$(nproc)" \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/build.log"
+
+      - name: Test ${{ matrix.name }} as non-root
+        run: |
+          test "$(setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups id -u)" != 0
+          junit="$HOWDY_CI_ARTIFACTS/$MATRIX_ID/ctest.xml"
+          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
+            env HOME="$HOWDY_CI_HOME" \
+            ctest --preset "$MATRIX_PRESET" --no-tests=error \
+            --output-junit "$junit" \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/ctest.log"
+          python3 - "$junit" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          if root.tag != "testsuite":
+              sys.exit(f"Unexpected JUnit root element: {root.tag}")
+          tests = int(root.attrib["tests"])
+          skipped = int(root.attrib["skipped"])
+          disabled = int(root.attrib.get("disabled", "0"))
+          failures = int(root.attrib["failures"])
+          errors = int(root.attrib.get("errors", "0"))
+          if tests < 1 or skipped != 0 or disabled != 0 or failures != 0 or errors != 0:
+              sys.exit(
+                  f"Invalid CTest JUnit summary: tests={tests} skipped={skipped} "
+                  f"disabled={disabled} failures={failures} errors={errors}"
+              )
+          PY
+
+      - name: Show ccache statistics
+        if: always() && steps.prep.outcome == 'success'
+        run: |
+          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
+            env HOME="$HOWDY_CI_HOME" ccache --show-stats \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/ccache.txt"
+
+      - name: Collect CTest failure logs
+        if: failure()
+        run: |
+          test_dir="build/$MATRIX_PRESET/Testing/Temporary"
+          if [[ -d "$test_dir" ]]; then
+            cp -a "$test_dir" "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/ctest-logs"
+          fi
+
+      - name: Upload failure diagnostics
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-native-${{ matrix.id }}
+          path: ${{ env.HOWDY_CI_ARTIFACTS }}/${{ matrix.id }}
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 7
+
+      - name: Save ccache on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-v1-arch-x86_64-${{ matrix.id }}-${{ steps.env.outputs.toolchain_hash }}-${{ github.sha }}
+
+  fuzz:
+    name: Clang / libFuzzer
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: ghcr.io/nathawatc/howdy-next/ci-archlinux:latest
+    env:
+      CCACHE_MAXSIZE: 100M
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fingerprint container toolchain
+        id: env
+        run: |
+          toolchain_hash=$(
+            pacman -Q cmake ccache clang gcc glibc opencv pam yyjson libinih curl openssl libevdev \
+              | sha256sum | cut -c1-16
+          )
+          echo "toolchain_hash=$toolchain_hash" >> "$GITHUB_OUTPUT"
+
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-v1-arch-x86_64-clang-fuzz-${{ steps.env.outputs.toolchain_hash }}-${{ github.sha }}
+          restore-keys: |
+            ccache-v1-arch-x86_64-clang-fuzz-${{ steps.env.outputs.toolchain_hash }}-
+
+      - name: Prepare non-root build environment
+        id: prep
+        run: |
+          ci_uid=$(id -u "$HOWDY_CI_USER")
+          ci_gid=$(id -g "$HOWDY_CI_USER")
+          echo "HOWDY_CI_UID=$ci_uid" >> "$GITHUB_ENV"
+          echo "HOWDY_CI_GID=$ci_gid" >> "$GITHUB_ENV"
+          install -d -m 0755 -o "$ci_uid" -g "$ci_gid" \
+            "$GITHUB_WORKSPACE/build" \
+            "$CCACHE_DIR" \
+            "$HOWDY_CI_ARTIFACTS/fuzz"
+          install -d -m 0700 -o "$ci_uid" -g "$ci_gid" "$HOWDY_CI_HOME"
+          chown -R "$ci_uid:$ci_gid" "$CCACHE_DIR"
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Configure fuzz preset
+        run: |
+          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
+            env HOME="$HOWDY_CI_HOME" CC=clang CXX=clang++ \
+            cmake --preset fuzz -DHOWDY_WARNINGS_AS_ERRORS=ON \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/fuzz/configure.log"
+
+      - name: Build fuzzers and fixed-input replay targets
+        run: |
+          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
+            env HOME="$HOWDY_CI_HOME" cmake --build --preset fuzz --target \
+            howdy_runtime_descriptor_message_fuzzer \
+            howdy_config_key_file_fuzzer \
+            howdy_runtime_descriptor_message_fuzz_replay \
+            howdy_config_key_file_fuzz_replay \
+            --parallel "$(nproc)" \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/fuzz/build.log"
+
+      - name: Run fixed-input fuzz replay tests as non-root
+        run: |
+          test "$(setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups id -u)" != 0
+          junit="$HOWDY_CI_ARTIFACTS/fuzz/ctest.xml"
+          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
+            env HOME="$HOWDY_CI_HOME" \
+            ctest --preset fuzz --no-tests=error -R 'fuzz-replay$' \
+            --output-junit "$junit" \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/fuzz/ctest.log"
+          python3 - "$junit" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          if root.tag != "testsuite":
+              sys.exit(f"Unexpected JUnit root element: {root.tag}")
+          tests = int(root.attrib["tests"])
+          skipped = int(root.attrib["skipped"])
+          disabled = int(root.attrib.get("disabled", "0"))
+          failures = int(root.attrib["failures"])
+          errors = int(root.attrib.get("errors", "0"))
+          if tests < 1 or skipped != 0 or disabled != 0 or failures != 0 or errors != 0:
+              sys.exit(
+                  f"Invalid CTest JUnit summary: tests={tests} skipped={skipped} "
+                  f"disabled={disabled} failures={failures} errors={errors}"
+              )
+          PY
+
+      - name: Run bounded libFuzzer targets as non-root
+        run: |
+          run_fuzzer() {
+            local target=$1
+            local corpus="$GITHUB_WORKSPACE/build/fuzz/corpus/$target"
+            local artifact="$HOWDY_CI_ARTIFACTS/fuzz/$target"
+            setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
+              mkdir -p "$corpus" "$artifact"
+            setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
+              env HOME="$HOWDY_CI_HOME" \
+              ASAN_OPTIONS=detect_leaks=1 \
+              UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+              timeout --foreground --kill-after=5s 75s \
+              "$GITHUB_WORKSPACE/build/fuzz/fuzzers/$target" \
+              -max_total_time=60 -artifact_prefix="$artifact/" "$corpus" \
+              2>&1 | tee "$artifact/run.log"
+          }
+          run_fuzzer howdy_runtime_descriptor_message_fuzzer
+          run_fuzzer howdy_config_key_file_fuzzer
+
+      - name: Show ccache statistics
+        if: always() && steps.prep.outcome == 'success'
+        run: |
+          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
+            env HOME="$HOWDY_CI_HOME" ccache --show-stats \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/fuzz/ccache.txt"
+
+      - name: Upload fuzz failure diagnostics and reproducers
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-fuzz
+          path: ${{ env.HOWDY_CI_ARTIFACTS }}/fuzz
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 7
+
+      - name: Save ccache on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-v1-arch-x86_64-clang-fuzz-${{ steps.env.outputs.toolchain_hash }}-${{ github.sha }}
+
+  clang-tidy:
+    name: Static analysis / Incremental clang-tidy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/nathawatc/howdy-next/ci-archlinux:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Trust workspace
+        run: |
+          git config --system --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir -p "$HOWDY_CI_ARTIFACTS/tidy"
+
+      - name: Select comparison base
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          head_sha=$(git rev-parse HEAD)
+          base=""
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              # On pull_request, HEAD is the synthetic merge commit whose first parent is the
+              # exact base branch commit being merged onto.
+              if git rev-parse --verify --quiet HEAD^1 >/dev/null; then
+                base=$(git rev-parse HEAD^1)
+              else
+                base="$PR_BASE_SHA"
+              fi
+              ;;
+            push)
+              if [[ -z "$PUSH_BEFORE_SHA" || "$PUSH_BEFORE_SHA" =~ ^0+$ ]]; then
+                echo "Cannot resolve push comparison base: event before SHA is empty or all-zero" >&2
+                exit 1
+              fi
+              if ! git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+                echo "Cannot resolve push comparison base commit: $PUSH_BEFORE_SHA" >&2
+                exit 1
+              fi
+              base="$PUSH_BEFORE_SHA"
+              ;;
+            workflow_dispatch)
+              merge_base=$(git merge-base HEAD origin/main 2>/dev/null || true)
+              if [[ -n "$merge_base" && "$merge_base" != "$head_sha" ]]; then
+                base="$merge_base"
+              elif git rev-parse --verify --quiet HEAD~1 >/dev/null; then
+                base=$(git rev-parse HEAD~1)
+              fi
+              ;;
+            *)
+              echo "Unsupported event: $GITHUB_EVENT_NAME" >&2
+              exit 1
+              ;;
+          esac
+          if [[ -z "$base" ]]; then
+            echo "Cannot determine a valid comparison base for $GITHUB_EVENT_NAME" >&2
+            exit 1
+          fi
+          git cat-file -e "${base}^{commit}"
+          resolved_base=$(git rev-parse "$base")
+          if [[ "$resolved_base" == "$head_sha" ]]; then
+            echo "Comparison base equals HEAD ($head_sha); refusing empty diff" >&2
+            exit 1
+          fi
+          echo "HOWDY_TIDY_BASE=$resolved_base" >> "$GITHUB_ENV"
+          printf 'clang-tidy comparison base: %s\n' "$resolved_base"
+
+      - name: Configure debug database and generated headers
+        run: |
+          cmake --preset debug 2>&1 | tee "$HOWDY_CI_ARTIFACTS/tidy/configure.log"
+          cmake --build --preset debug --target howdy_version_metadata \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/tidy/generate-headers.log"
+
+      - name: Run incremental clang-tidy
+        run: |
+          cmake -DBUILD_DIR=build/debug -DBASE="$HOWDY_TIDY_BASE" \
+            -P cmake/tidy_incremental.cmake \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/tidy/clang-tidy.log"
+
+      - name: Upload clang-tidy failure diagnostics
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-clang-tidy
+          path: ${{ env.HOWDY_CI_ARTIFACTS }}/tidy
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 7
+
+  nix:
+    name: Nix / Package verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/nathawatc/howdy-next/ci-nix:2.36.0-1
+      env:
+        HOME: /root
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare diagnostics
+        run: mkdir -p "$HOWDY_CI_ARTIFACTS/nix"
+
+      - name: Show Nix runtime versions
+        run: |
+          {
+            nix --version
+            git --version
+            jq --version
+          } 2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix/versions.txt"
+
+      - name: Verify prebuilt dependencies
+        run: bash ci/nix/check-prebuilt.sh 2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix/check-prebuilt.log"
+
+      - name: Evaluate both Linux systems offline
+        run: |
+          nix flake check \
+            --offline \
+            --no-update-lock-file \
+            --no-build \
+            --all-systems \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix/flake-check.log"
+
+      - name: Build, test, and check x86_64 package installation offline
+        run: |
+          nix build \
+            --offline \
+            --no-update-lock-file \
+            --no-link \
+            --max-jobs auto \
+            --print-build-logs \
+            .#checks.x86_64-linux.package \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix/package.log"
+
+      - name: Upload Nix failure diagnostics
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-nix
+          path: ${{ env.HOWDY_CI_ARTIFACTS }}/nix
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 7

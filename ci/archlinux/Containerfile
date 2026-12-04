@@ -18,10 +18,12 @@ RUN sed -i 's|usr/share/i18n/\*||' /etc/pacman.conf \
 		'libinih>=59' \
 		make \
 		nodejs \
+		util-linux \
 		openssl \
 		'opencv>=5.0.0' \
 		pam \
 		pkgconf \
+		python \
 		qt6-base \
 		'yyjson>=0.12.0' \
 	&& sed -i 's/^#\(th_TH\.UTF-8 UTF-8\)/\1/' /etc/locale.gen \

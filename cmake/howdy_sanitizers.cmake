@@ -28,4 +28,20 @@ function(howdy_enable_sanitizers)
     )
   endif()
   add_link_options("-fsanitize=${sanitizers}")
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # Clang defaults to static sanitizer runtimes and omits them from shared/module libraries
+    # (pam_howdy.so), which conflicts with --no-undefined. Link the shared sanitizer runtime
+    # consistently across all targets and record its runtime directory in RPATH so built
+    # binaries resolve it without extra environment variables.
+    add_link_options("-shared-libsan")
+    execute_process(
+      COMMAND "${CMAKE_CXX_COMPILER}" --print-runtime-dir
+      OUTPUT_VARIABLE howdy_clang_rt_dir
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+      RESULT_VARIABLE howdy_clang_rt_result
+    )
+    if(howdy_clang_rt_result EQUAL 0 AND IS_DIRECTORY "${howdy_clang_rt_dir}")
+      add_link_options("LINKER:-rpath,${howdy_clang_rt_dir}")
+    endif()
+  endif()
 endfunction()

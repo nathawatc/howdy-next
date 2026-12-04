@@ -234,24 +234,22 @@ namespace howdy::native {
 		};
 
 		std::function<bool(const std::filesystem::path &)> sync;
-		if (has_callable(sync_parent)) {
-			sync = [&sync_parent](const std::filesystem::path &path) -> bool {
-				if constexpr (!std::is_null_pointer_v<std::decay_t<SyncParent>>) {
+		if constexpr (!std::is_null_pointer_v<std::decay_t<SyncParent>>) {
+			if (has_callable(sync_parent)) {
+				sync = [&sync_parent](const std::filesystem::path &path) -> bool {
 					return sync_parent(path);
-				}
-				return false;
-			};
+				};
+			}
 		}
 
 		std::function<AtomicRenameResult(const RenamePaths &, AtomicRenameMode)> rename;
-		if (has_callable(atomic_rename)) {
-			rename = [&atomic_rename](const RenamePaths &paths,
-			                          AtomicRenameMode   mode) -> AtomicRenameResult {
-				if constexpr (!std::is_null_pointer_v<std::decay_t<Rename>>) {
+		if constexpr (!std::is_null_pointer_v<std::decay_t<Rename>>) {
+			if (has_callable(atomic_rename)) {
+				rename = [&atomic_rename](const RenamePaths &paths,
+				                          AtomicRenameMode   mode) -> AtomicRenameResult {
 					return atomic_rename(paths, mode);
-				}
-				return AtomicRenameResult::kFailed;
-			};
+				};
+			}
 		}
 
 		return atomic_files_detail::CommitStagedFile(staged, destination, install_policy,

@@ -1,26 +1,21 @@
 #pragma once
 
-#include <security/pam_appl.h>
-
+// clang-format off
 // Unused here. Includers that name pid_t or ssize_t rely on <sys/types.h> declaring them first:
 // glibc declares each typedef in whichever header comes first, and misc-include-cleaner attributes
 // it there. Including <sys/types.h> in those tests is not enough, because their standard headers
-// come earlier and can declare pid_t via <sched.h>.
+// come earlier and can declare pid_t or ssize_t via <sched.h>/<stdio.h>.
 #include <sys/types.h>  // IWYU pragma: keep
+// clang-format on
+
+#include <cstdio>
+#include <cstdlib>
+
+#include <security/pam_appl.h>
 
 struct pam_handle {};
 
 namespace howdy::test {
-
-	inline auto OpaquePamHandleForTest() noexcept -> pam_handle_t * {
-		static pam_handle handle{};
-		return &handle;
-	}
-
-	inline auto PamResponseSentinelForTest() noexcept -> pam_response * {
-		static thread_local pam_response sentinel{};
-		return &sentinel;
-	}
 
 	inline auto PamStartForTest(const char *service, const char *username,
 	                            const struct pam_conv *conversation, pam_handle_t **handle) -> int {
@@ -32,6 +27,52 @@ namespace howdy::test {
 		// Without pam_start_confdir, service names resolve against the host's /etc/pam.d.
 		return pam_start(service, username, conversation, handle);
 #endif
+	}
+
+	// Returns a valid Linux-PAM handle so code paths that pass it to pam_syslog() never read past
+	// a synthetic stub struct.
+	inline auto OpaquePamHandleForTest() noexcept -> pam_handle_t * {
+		class SharedHandle {
+		public:
+			SharedHandle() noexcept {
+				static constexpr struct pam_conv kNullConv{.conv = nullptr, .appdata_ptr = nullptr};
+				const int status = PamStartForTest("howdy-test", "nobody", &kNullConv, &handle_);
+				if (status != PAM_SUCCESS || handle_ == nullptr) {
+					(void)std::fprintf(
+					    stderr,
+					    "FATAL: OpaquePamHandleForTest() failed to initialize PAM handle "
+					    "(status=%d)\n",
+					    status);
+					std::abort();
+				}
+			}
+
+			~SharedHandle() noexcept {
+				if (handle_ != nullptr) {
+					(void)pam_end(handle_, PAM_SUCCESS);
+				}
+			}
+
+			SharedHandle(const SharedHandle &)                     = delete;
+			auto operator=(const SharedHandle &) -> SharedHandle & = delete;
+			SharedHandle(SharedHandle &&)                          = delete;
+			auto operator=(SharedHandle &&) -> SharedHandle &      = delete;
+
+			[[nodiscard]] auto Get() const noexcept -> pam_handle_t * {
+				return handle_;
+			}
+
+		private:
+			pam_handle_t *handle_ = nullptr;
+		};
+
+		static const SharedHandle kShared;
+		return kShared.Get();
+	}
+
+	inline auto PamResponseSentinelForTest() noexcept -> pam_response * {
+		static thread_local pam_response sentinel{};
+		return &sentinel;
 	}
 
 }  // namespace howdy::test

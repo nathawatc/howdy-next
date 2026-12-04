@@ -1,4 +1,4 @@
-# CI Images
+# CI Infrastructure
 
 > **For maintainers only.**
 >
@@ -7,14 +7,6 @@
 > commands below from the repository root.
 
 ## Arch Linux
-
-### Build Using Cache
-
-```sh
-podman build \
-  -t ghcr.io/nathawatc/howdy-next/ci-archlinux:latest \
-  -f ci/archlinux/Containerfile .
-```
 
 ### Fresh Build
 
@@ -35,15 +27,7 @@ podman push \
 
 ## Nix
 
-The image tag follows `<nix-version>-<revision>` and must match `.github/workflows/nix.yml`.
-
-### Build Using Cache
-
-```sh
-podman build \
-  -t ghcr.io/nathawatc/howdy-next/ci-nix:<nix-version>-<revision> \
-  -f ci/nix/Containerfile .
-```
+The image tag follows `<nix-version>-<revision>` and must match `.github/workflows/ci.yml`.
 
 ### Fresh Build
 
