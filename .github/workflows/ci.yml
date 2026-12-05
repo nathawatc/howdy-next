@@ -427,7 +427,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
-      image: ghcr.io/nathawatc/howdy-next/ci-nix:2.36.0-1
+      image: ghcr.io/nathawatc/howdy-next/ci-nix:2.36.0-2
       env:
         HOME: /root
     steps:
