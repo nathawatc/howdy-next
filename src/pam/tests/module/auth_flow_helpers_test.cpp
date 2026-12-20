@@ -150,27 +150,43 @@ namespace {
 		};
 		bool ok = true;
 
-		ScopedPamHandle valid_handle;
-		ok &= Expect(valid_handle.Start(&conversation) == PAM_SUCCESS,
-		             "guard test starts valid PAM handle");
-		if (valid_handle.Get() == nullptr) {
-			return false;
-		}
-		ok &= Expect(howdy::pam::auth_flow::IdentifyWithDependencies(
-		                 howdy::pam::testing::TestThread(), nullptr, {}, true, dependencies) ==
-		                 PAM_SYSTEM_ERR,
+		const auto identify = [&](pam_handle_t *handle) -> int {
+			return howdy::pam::auth_flow::IdentifyWithDependencies(
+			    howdy::pam::testing::TestThread(), handle, {}, true, dependencies);
+		};
+		ok &= Expect(identify(nullptr) == PAM_SYSTEM_ERR,
 		             "null PAM handle maps username lookup failure to PAM_SYSTEM_ERR");
 
 		ScopedPamHandle empty_user_handle;
-		ok &= Expect(empty_user_handle.Start(&conversation, "") == PAM_SUCCESS,
-		             "guard test starts empty-user PAM handle");
-		if (empty_user_handle.Get() == nullptr) {
+		if (!Expect(empty_user_handle.Start(&conversation, "") == PAM_SUCCESS,
+		            "guard test starts empty-user PAM handle")) {
 			return false;
 		}
-		ok &= Expect(howdy::pam::auth_flow::IdentifyWithDependencies(
-		                 howdy::pam::testing::TestThread(), empty_user_handle.Get(), {}, true,
-		                 dependencies) == PAM_USER_UNKNOWN,
+		ok &= Expect(identify(empty_user_handle.Get()) == PAM_USER_UNKNOWN,
 		             "empty PAM username maps to PAM_USER_UNKNOWN");
+
+		for (const int retry_status : {PAM_CONV_ERR, PAM_SUCCESS}) {
+			ScopedPamHandle prompted;
+			if (!Expect(prompted.Start(&conversation, nullptr) == PAM_SUCCESS,
+			            "start PAM without a preset username")) {
+				return false;
+			}
+			fixture = {};
+			state   = {.result = PAM_CONV_AGAIN};
+			ok &= Expect(identify(prompted.Get()) == PAM_INCOMPLETE,
+			             "a deferred username prompt requests an authentication retry");
+			ok &= Expect(fixture.eligibility.model_calls == 0 && fixture.prompt.spawn_calls == 0,
+			             "no runtime files or compare process before the username is available");
+
+			state.result = retry_status;
+			if (retry_status == PAM_SUCCESS) {
+				state.response_mode = howdy::test::auth_flow::ResponseMode::kSecret;
+			}
+			ok &= Expect(identify(prompted.Get()) == retry_status,
+			             "a resumed username prompt preserves success or conversation failure");
+			ok &= Expect(fixture.prompt.spawn_calls == (retry_status == PAM_SUCCESS ? 1 : 0),
+			             "only a successful username retry starts comparison");
+		}
 		return ok;
 	}
 

@@ -47,6 +47,9 @@ namespace {
 			return PAM_SYSTEM_ERR;
 		}
 		const int result = pam_get_user(pamh, username, nullptr);
+		if (result == PAM_CONV_AGAIN) {
+			return PAM_INCOMPLETE;
+		}
 		if (result != PAM_SUCCESS || *username == nullptr || std::string_view(*username).empty()) {
 			PamLog(token, pamh, LOG_ERR, "Unable to determine the user.");
 			return result == PAM_SUCCESS ? PAM_USER_UNKNOWN : result;
