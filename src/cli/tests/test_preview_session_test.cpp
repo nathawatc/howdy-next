@@ -216,38 +216,35 @@ namespace {
 	}
 
 	auto RetainedProductionFrameSupportsTwoPreviewRuns() -> bool {
-		howdy::native::VideoConfig config{};
-		config.clahe_enabled                                = false;
-		config.dark_threshold                               = 100.0F;
-		auto const                            preview_frame = GrayFrame();
-		auto const                            original      = preview_frame.clone();
-		SessionContext                        first_context;
-		auto                                  first_engine = MakeEngine(first_context, config);
-		test_cli_internal::TestPreviewSession first_session(config, first_engine,
-		                                                    MakeDependencies(first_context));
-		SessionContext                        second_context;
-		auto                                  second_engine = MakeEngine(second_context, config);
-		test_cli_internal::TestPreviewSession second_session(config, second_engine,
-		                                                     MakeDependencies(second_context));
-
-		const auto first_result =
-		    test_cli_internal::RunPreviewSessionWithRetainedFrame(first_session, preview_frame);
-		const auto second_result =
-		    test_cli_internal::RunPreviewSessionWithRetainedFrame(second_session, preview_frame);
-
 		bool ok = true;
-		ok &= Expect(first_result.status == test_cli_internal::TestPreviewStatus::kOk,
-		             "first retained prefetched frame preview returns success");
-		ok &= Expect(second_result.status == test_cli_internal::TestPreviewStatus::kOk,
-		             "second retained prefetched frame preview returns success");
-		ok &= Expect(first_context.present_calls == 1 && second_context.present_calls == 1,
-		             "both sessions present caller-owned prefetched frame");
-		ok &= Expect(first_context.read_calls == 0 && second_context.read_calls == 0,
-		             "both sessions skip capture read for prefetched frame");
-		ok &= Expect(preview_frame.size() == original.size() &&
-		                 preview_frame.type() == original.type() &&
-		                 cv::countNonZero(preview_frame != original) == 0,
-		             "both sessions preserve caller-owned prefetched frame");
+		for (const bool clahe_enabled : {false, true}) {
+			auto config              = howdy::native::DefaultVideoConfig();
+			config.clahe_enabled     = clahe_enabled;
+			const auto preview_frame = GrayFrame();
+			const auto original      = preview_frame.clone();
+			for (int run = 1; run <= 2; ++run) {
+				SessionContext                        context;
+				auto                                  engine = MakeEngine(context, config);
+				test_cli_internal::TestPreviewSession session(config, engine,
+				                                              MakeDependencies(context));
+				const auto                            result =
+				    test_cli_internal::RunPreviewSessionWithRetainedFrame(session, preview_frame);
+				const auto label = std::string(clahe_enabled ? "CLAHE on" : "CLAHE off") +
+				                   ", preview run " + std::to_string(run);
+				ok &= Expect(result.status == test_cli_internal::TestPreviewStatus::kOk,
+				             label + ": preview succeeds");
+				ok &= Expect(context.present_calls == 1 && context.read_calls == 0,
+				             label + ": presents the prefetched frame without a camera read");
+				ok &= Expect(preview_frame.size() == original.size() &&
+				                 preview_frame.type() == original.type() &&
+				                 cv::countNonZero(preview_frame != original) == 0,
+				             label + ": preserves the caller-owned frame");
+				const auto &frames = context.presented_frames;
+				ok &= Expect(frames.size() == 1 && (cv::countNonZero(frames.front() != original) >
+				                                    0) == clahe_enabled,
+				             label + ": displayed pixels change only with CLAHE enabled");
+			}
+		}
 		return ok;
 	}
 

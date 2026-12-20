@@ -118,7 +118,8 @@ namespace howdy::native::test_cli_internal {
 	auto RunPreviewSessionWithRetainedFrame(TestPreviewSession &session,
 	                                        const cv::Mat      &prefetched_gray_frame)
 	    -> TestPreviewResult {
-		return session.Run(prefetched_gray_frame);
+		// A shallow cv::Mat copy would let in-place CLAHE change the retained pixels.
+		return session.Run(prefetched_gray_frame.clone());
 	}
 
 	auto MapPreviewFrameFailure(const howdy::native::PreviewFrameResult &result)
