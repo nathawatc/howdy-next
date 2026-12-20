@@ -42,6 +42,7 @@ Parent: [`../AGENTS.md`](../AGENTS.md).
   directory symlink leaves (including with trailing `/` or `/.`, since directory targets and
   `ValidationRoot` intentionally normalize `.` and trailing separators), and out-of-root/symlink
   ancestors for tree entry points.
+- Route configured camera paths and CLI overrides through `ResolveCaptureDevice` (INV-CAP-001).
 - Load OpenCV model buffers through `model_assets/validated_model_asset.hpp` (validated
   directory/FD, trust metadata, and exact manifest size) before inference; keep full-file SHA-256
   verification in `download-models` (INV-MODEL-001).

@@ -60,8 +60,9 @@ namespace howdy::native {
 		[[nodiscard]] static auto ParseUnder(std::string_view             device_path,
 		                                     const std::filesystem::path &root)
 		    -> std::optional<CaptureDevicePathSyntax> {
-			// The filesystem would see only the text before an embedded NUL.
-			if (device_path.contains('\0')) {
+			// NUL truncates paths; INI continuations join indented settings with a newline.
+			if (device_path.contains('\0') || device_path.contains('\r') ||
+			    device_path.contains('\n')) {
 				return std::nullopt;
 			}
 			const auto dev_dir =

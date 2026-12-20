@@ -370,6 +370,17 @@ auto main() -> int {
 		ok &= Expect(Validates("[video]\ndevice_path = " + std::string(device_path) + "\n"),
 		             std::string("device path is accepted: ") + device_path);
 	}
+	for (const auto *const value : {
+	         "/dev/video0\n  timeout = 12",
+	         "/dev/v4l/by-id/usb-camera\r\n\ttimeout: 12",
+	         "/dev/v4l/by-path/pci-camera\n\n; note\n  [debug]",
+	     }) {
+		ok &= Expect(Rejects("[video]\ndevice_path = " + std::string(value) + "\n", "device_path"),
+		             std::string("device path rejects an indented setting or section: ") + value);
+	}
+	ok &= Expect(
+	    Validates("[video]\r\ndevice_path = /dev/v4l/by-path/pci-0000:00:14.0\r\ntimeout = 12\r\n"),
+	    "a separate setting after a CRLF-terminated device path is valid");
 	ok &= Expect(Rejects("[video]\ndevice_path = /tmp/camera\n", "device_path"),
 	             "unrelated device path is rejected");
 	ok &= Expect(Rejects("[video]\ndevice_path = /dev/v4l/by-id/../../null\n", "device_path"),
