@@ -543,28 +543,78 @@ auto ExpectReadEagainWithAbortFailsClosed() -> bool {
 }
 
 auto ExpectRestoreEintrRetriesAndRestores() -> bool {
-	bool                    ok = true;
-	ScopedFd                master_fd;
-	ScopedFd                slave_fd;
-	std::array<ScopedFd, 2> abort_pipe;
+	struct RestoreCase {
+		const char *label;
+		int         interruptions;
+		int         foreground_lost_at = 0;
+		int         attempts;
+		bool        success;
+	};
 
-	ok &= Expect(OpenPtyPair(&master_fd, &slave_fd),
-	             "restore EINTR retry test opens pseudo terminal");
-	ok &= Expect(OpenPipe(&abort_pipe), "restore EINTR retry test creates abort pipe");
-	if (!ok) {
-		return false;
-	}
-
-	InputOperationContext operations{.restore_eintr_count = 1};
-	auto const            conversation = CreateInputConversation(
+	constexpr auto cases = std::to_array<RestoreCase>({
+	    {.label = "first attempt", .interruptions = 0, .attempts = 1, .success = true},
+	    {.label = "transient EINTR", .interruptions = 1, .attempts = 2, .success = true},
+	    {.label = "last attempt", .interruptions = 2, .attempts = 3, .success = true},
+	    {.label = "persistent EINTR", .interruptions = 3, .attempts = 3, .success = false},
 	    {
-	        .tty_fd         = std::move(slave_fd),
-	        .abort_read_fd  = std::move(abort_pipe.at(0)),
-	        .abort_write_fd = std::move(abort_pipe.at(1)),
+	        .label              = "foreground lost",
+	        .interruptions      = 1,
+	        .foreground_lost_at = 1,
+	        .attempts           = 1,
+	        .success            = false,
 	    },
-	    &operations);
-	return ExpectPromptInputReturnsPasswordAfterRetry(conversation.get(), master_fd.Get(),
-	                                                  "restore EINTR retry test");
+	    {
+	        .label              = "foreground lost on retry",
+	        .interruptions      = 2,
+	        .foreground_lost_at = 2,
+	        .attempts           = 2,
+	        .success            = false,
+	    },
+	});
+	bool           ok    = true;
+	for (const auto &test_case : cases) {
+		const std::string       label = std::string("terminal restore: ") + test_case.label;
+		ScopedFd                master_fd;
+		ScopedFd                slave_fd;
+		std::array<ScopedFd, 2> abort_pipe;
+		if (!Expect(OpenPtyPair(&master_fd, &slave_fd) && OpenPipe(&abort_pipe) &&
+		                WriteAll(master_fd.Get(), "secret\n"),
+		            label + ": prepare input")) {
+			return false;
+		}
+		InputOperationContext operations{
+		    .restore_eintr_count = test_case.interruptions,
+		    .foreground_lost_at  = test_case.foreground_lost_at,
+		};
+		auto const conversation = CreateInputConversation(
+		    {
+		        .tty_fd         = std::move(slave_fd),
+		        .abort_read_fd  = std::move(abort_pipe.at(0)),
+		        .abort_write_fd = std::move(abort_pipe.at(1)),
+		    },
+		    &operations);
+		const struct pam_message prompt{.msg_style = PAM_PROMPT_ECHO_OFF, .msg = "Password: "};
+		char                    *response = nullptr;
+		const int                result =
+		    NativePromptConversationTestAccess::PromptInput(*conversation, prompt, &response, true);
+		ok &= Expect(operations.restore_calls == test_case.attempts, label + ": attempt count");
+		ok &=
+		    Expect(result == (test_case.success ? PAM_SUCCESS : PAM_CONV_ERR), label + ": result");
+		ok &= Expect(conversation->TerminalRestoreFailed() == !test_case.success,
+		             label + ": failure flag");
+		if (test_case.success) {
+			struct termios restored{};
+			const int      fd = NativePromptConversationTestAccess::TtyFd(*conversation);
+			ok &= Expect(tcgetattr(fd, &restored) == 0 && (restored.c_lflag & ECHO) != 0,
+			             label + ": echo restored");
+			ok &= Expect(response != nullptr && std::string_view(response) == "secret",
+			             label + ": password returned");
+		} else {
+			ok &= Expect(response == nullptr, label + ": no password returned");
+		}
+		std::free(response);
+	}
+	return ok;
 }
 
 auto ExpectNativeMessageStyles() -> bool {

@@ -384,8 +384,11 @@ auto NativePromptConversation::ProductionOperations() -> Operations {
 	    .poll_prompt      = ProductionPoll,
 	    .read_prompt      = ProductionRead,
 	    .restore_terminal = ProductionRestoreTerminal,
-	    .post_message     = ProductionPostMessage,
-	    .set_pam_item     = ProductionSetPamItem,
+	    .in_foreground    = [](void *, int fd) -> bool {
+		    return DescriptorIsForegroundTty(fd);
+	    },
+	    .post_message = ProductionPostMessage,
+	    .set_pam_item = ProductionSetPamItem,
 	};
 }
 
@@ -606,10 +609,21 @@ auto NativePromptConversation::WriteMessageLine(const struct pam_message &messag
 
 auto NativePromptConversation::RestorePromptTerminal(const struct termios &original_termios) const
     -> bool {
-	return howdy::native::RetryOnEintr([&] -> int {
-		       return operations_.restore_terminal(operations_.context, tty_fd_.Get(),
-			                                       &original_termios);
-	       }) == 0;
+	// Foreground ownership can change between the check and tcsetattr, causing another SIGTTOU.
+	constexpr int max_attempts = 3;
+	const int     fd           = tty_fd_.Get();
+	for (int attempt = 0; attempt < max_attempts; ++attempt) {
+		if (attempt != 0 && !operations_.in_foreground(operations_.context, fd)) {
+			return false;
+		}
+		if (operations_.restore_terminal(operations_.context, fd, &original_termios) == 0) {
+			return true;
+		}
+		if (errno != EINTR) {
+			return false;
+		}
+	}
+	return false;
 }
 
 auto NativePromptConversation::PollPrompt(std::array<struct pollfd, 2> &fds) const -> int {

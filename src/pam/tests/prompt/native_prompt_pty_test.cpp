@@ -380,6 +380,7 @@ auto ExpectRestoreFailureFailsClosed() -> bool {
 	             "restore failure test returns conversation error after terminal restore error");
 	ok &= Expect(NativePromptConversationTestAccess::TerminalRestoreFailed(*conversation),
 	             "restore failure test records terminal restore failure");
+	ok &= Expect(operations.restore_calls == 1, "restore failure test never retries EIO");
 	ok &= Expect(response == nullptr, "restore failure test returns no response");
 	if (response != nullptr) {
 		std::free(response);

@@ -77,6 +77,7 @@ public:
 		int (*poll_prompt)(void *, struct pollfd *, nfds_t, int)     = nullptr;
 		ssize_t (*read_prompt)(void *, int, void *, std::size_t)     = nullptr;
 		int (*restore_terminal)(void *, int, const struct termios *) = nullptr;
+		bool (*in_foreground)(void *, int)                           = nullptr;
 		void (*post_message)(void *)                                 = nullptr;
 		int (*set_pam_item)(void *, const howdy::pam::CallerThreadToken &, pam_handle_t *, int,
 		                    const void *)                            = nullptr;
@@ -98,6 +99,8 @@ public:
 		    .restore_terminal = operations.restore_terminal != nullptr
 			                        ? operations.restore_terminal
 			                        : production.restore_terminal,
+		    .in_foreground    = operations.in_foreground != nullptr ? operations.in_foreground
+			                                                        : production.in_foreground,
 		    .post_message     = operations.post_message != nullptr ? operations.post_message
 			                                                       : production.post_message,
 		    .set_pam_item     = operations.set_pam_item != nullptr ? operations.set_pam_item
@@ -252,6 +255,8 @@ struct InputOperationContext {
 	int                       read_zero_count     = 0;
 	int                       read_eagain_count   = 0;
 	int                       restore_eintr_count = 0;
+	int                       restore_calls       = 0;
+	int                       foreground_lost_at  = 0;
 	bool                      abort_on_poll       = false;
 	bool                      abort_on_read       = false;
 	bool                      throw_on_poll       = false;
@@ -301,6 +306,7 @@ inline auto InjectedRead(void *context, int fd, void *buffer, std::size_t count)
 
 inline auto InjectedRestore(void *context, int fd, const struct termios *termios) -> int {
 	auto &operations = *static_cast<InputOperationContext *>(context);
+	++operations.restore_calls;
 	if (operations.restore_eintr_count > 0) {
 		--operations.restore_eintr_count;
 		errno = EINTR;
@@ -311,6 +317,13 @@ inline auto InjectedRestore(void *context, int fd, const struct termios *termios
 		return -1;
 	}
 	return tcsetattr(fd, TCSANOW, termios);
+}
+
+// OpenPtyPair uses O_NOCTTY, so model foreground changes at the interrupted restore.
+inline auto InjectedForegroundTty(void *context, int /*fd*/) -> bool {
+	const auto &operations = *static_cast<InputOperationContext *>(context);
+	return operations.foreground_lost_at == 0 ||
+	       operations.restore_calls < operations.foreground_lost_at;
 }
 
 inline void NativePromptInputInjectedPostMessage(void * /*context*/) {}
@@ -326,6 +339,7 @@ inline auto CreateInputConversation(NativePromptConversationTestAccess::Descript
 	                                      .poll_prompt      = InjectedPoll,
 	                                      .read_prompt      = InjectedRead,
 	                                      .restore_terminal = InjectedRestore,
+	                                      .in_foreground    = InjectedForegroundTty,
 	                                      .post_message     = NativePromptInputInjectedPostMessage,
 	                                  });
 	if (operations != nullptr) {
