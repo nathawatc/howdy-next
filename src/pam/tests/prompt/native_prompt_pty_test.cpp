@@ -46,8 +46,9 @@ namespace {
 	};
 
 	struct PtyPromptRun {
-		int         result    = PAM_SUCCESS;
-		bool        timed_out = false;
+		int         result         = PAM_SUCCESS;
+		bool        timed_out      = false;
+		bool        flags_restored = false;
 		std::string response;
 		std::string output;    // what the terminal displayed
 		std::string leftover;  // what the next reader gets after "next\n" is typed
@@ -68,6 +69,7 @@ namespace {
 		std::array<ScopedFd, 2> abort_pipe;
 		struct termios          terminal{};
 		if (!OpenPtyPair(&master_fd, &slave_fd) || !OpenPipe(&abort_pipe) ||
+		    fcntl(slave_fd.Get(), F_SETFL, O_NONBLOCK) != 0 ||
 		    tcgetattr(slave_fd.Get(), &terminal) != 0) {
 			return std::nullopt;
 		}
@@ -123,6 +125,9 @@ namespace {
 			conversation->RequestAbort();
 		}
 		run.result = result.get();
+		struct termios restored{};
+		run.flags_restored =
+		    tcgetattr(slave_raw_fd, &restored) == 0 && restored.c_lflag == terminal.c_lflag;
 		for (auto chunk = ReadChunk(master_fd.Get(), 100); !chunk.empty();
 		     chunk      = ReadChunk(master_fd.Get(), 100)) {
 			run.output += chunk;
@@ -152,6 +157,7 @@ namespace {
 		const PtyPromptRun &run = *maybe_run;
 		bool                ok  = true;
 		ok &= Expect(!run.timed_out, message + ": prompt finishes without an abort request");
+		ok &= Expect(run.flags_restored, message + ": terminal flags restored");
 		ok &= Expect(run.result == expected.result, message + ": result");
 		ok &= Expect(run.response == expected.response, message + ": response");
 		ok &= Expect(run.output == expected.output,
@@ -209,6 +215,17 @@ auto ExpectKernelLineEditing() -> bool {
 	ok &= ExpectPtyPrompt({.input = "pw\n", .extra_lflag = ECHONL},
 	                      {.response = "pw", .output = hidden_output},
 	                      "hidden prompt prints one newline even with ECHONL");
+	ok &= ExpectPtyPrompt({.input = "\023pw\n", .extra_iflag = IXON, .clear_iflag = IXANY},
+	                      {.response = "pw", .output = "P: "}, "submit while Ctrl-S stops output");
+	for (const auto &[input, key] : {
+	         std::pair{"\023\003", "Ctrl-C"},
+	         std::pair{"\023\004", "Ctrl-D"},
+	         std::pair{"\023\032", "Ctrl-Z"},
+	     }) {
+		ok &= ExpectPtyPrompt({.input = input, .extra_iflag = IXON, .clear_iflag = IXANY},
+		                      {.result = PAM_CONV_ERR, .output = "P: "},
+		                      std::string(key) + " cancels while Ctrl-S stops output");
+	}
 	ok &= ExpectPtyPrompt({.input = "vi\177s\n", .hide_input = false},
 	                      {.response = "vs", .output = "P: vi\b \bs\r\n"},
 	                      "echo-on prompt erases on screen and ends one line");

@@ -775,11 +775,10 @@ auto NativePromptConversation::PromptInput(const struct pam_message &message, ch
 			if (discard_input) {
 				(void)tcflush(owner->tty_fd_.Get(), TCIFLUSH);
 			}
-			// Before the restore, while ONLCR is forced. With echo on, the kernel already echoed
-			// the newline that ended the line.
-			// After a face-match abort, output stopped with ^S (IXON) must not hang cleanup.
+			// The kernel already echoed a completed echo-on line. Otherwise try once while
+			// ONLCR is forced: waiting for output after Ctrl-S would delay restoring echo.
 			if (!line_read_ || !echo_) {
-				(void)WriteAll(owner->tty_fd_.Get(), "\n", owner->abort_requested_);
+				[[maybe_unused]] const auto written = write(owner->tty_fd_.Get(), "\n", 1);
 			}
 			const bool restored = owner->RestorePromptTerminal(*original_);
 			if (!restored) {
