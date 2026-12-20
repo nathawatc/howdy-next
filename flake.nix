@@ -202,8 +202,9 @@
             systemd.tmpfiles.rules = [
               "d /etc/howdy 0750 root root -"
               "C /etc/howdy/config.ini 0640 root root - ${cfg.package}/share/howdy/config.ini"
-              "d /var/lib/howdy 0750 root root -"
-              "d /var/lib/howdy/models 0750 root root -"
+              # Non-root howdy-compare opens the shared ONNX files itself, not via the helper.
+              "d /var/lib/howdy 0755 root root -"
+              "d /var/lib/howdy/models 0755 root root -"
               "d /var/lib/howdy/user-models 0750 root root -"
               "d /var/log/howdy 0750 root root -"
             ];
@@ -235,6 +236,7 @@
             ];
           };
           howdyModule = moduleConfig.config.services.howdy-next;
+          tmpfiles = moduleConfig.config.systemd.tmpfiles.rules;
           wrapper = moduleConfig.config.security.wrappers.howdy-auth-helper;
           polkitHelper = moduleConfig.config.systemd.services."polkit-agent-helper@";
         in
@@ -259,9 +261,13 @@
             assert wrapper.owner == "root";
             assert wrapper.group == "root";
             assert wrapper.source == "${package}/libexec/howdy/howdy-auth-helper";
-            assert nixpkgs.lib.elem
+            assert nixpkgs.lib.all (rule: nixpkgs.lib.elem rule tmpfiles) [
+              "d /etc/howdy 0750 root root -"
               "C /etc/howdy/config.ini 0640 root root - ${package}/share/howdy/config.ini"
-              moduleConfig.config.systemd.tmpfiles.rules;
+              "d /var/lib/howdy 0755 root root -"
+              "d /var/lib/howdy/models 0755 root root -"
+              "d /var/lib/howdy/user-models 0750 root root -"
+            ];
             pkgs.runCommand "howdy-next-module-evaluation" { } "touch $out";
         });
     };
