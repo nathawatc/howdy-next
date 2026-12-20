@@ -26,8 +26,9 @@ RUN sed -i 's|usr/share/i18n/\*||' /etc/pacman.conf \
 		python \
 		qt6-base \
 		'yyjson>=0.12.0' \
-	&& sed -i 's/^#\(th_TH\.UTF-8 UTF-8\)/\1/' /etc/locale.gen \
+	&& sed -Ei '/^#(nl_NL|th_TH)\.UTF-8 UTF-8/s/^#//' /etc/locale.gen \
 	&& locale-gen \
+	&& LC_ALL=nl_NL.UTF-8 locale decimal_point | grep -Fxq ',' \
 	&& pacman -Scc --noconfirm
 
 LABEL org.opencontainers.image.source="https://github.com/nathawatc/howdy-next" \

@@ -14,8 +14,8 @@ Covers `ci/archlinux/` and `.github/workflows/ci.yml`.
 - Install dependencies with pacman (never build OpenCV from source in CI), clear pacman caches in
   the same layer, and keep OCI labels in `Containerfile` rather than wrapper commands.
 - Keep CMake, glibc, OpenCV, yyjson, libinih, libcurl, and clang floors aligned with the project and
-  `.clang-tidy`. Keep `qt6-base`, the pacman locale-source override, and generated `th_TH.UTF-8`;
-  PAM translation tests and `howdy test` depend on them.
+  `.clang-tidy`. Keep `qt6-base` for `howdy test` and the pacman locale-source override to generate
+  `th_TH.UTF-8` for PAM translations and `nl_NL.UTF-8` for decimal parsing and writes.
 - Keep `CCACHE_DIR`, `HOWDY_CI_HOME`, and diagnostics outside the workspace. Native (200 MB) and
   fuzz (100 MB) jobs use separate ccache namespaces keyed by architecture, matrix/target ID, and a
   runtime fingerprint of installed container package versions. Pull requests restore only;
