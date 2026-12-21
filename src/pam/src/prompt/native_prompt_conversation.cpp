@@ -384,8 +384,8 @@ auto NativePromptConversation::ProductionOperations() -> Operations {
 	    .poll_prompt      = ProductionPoll,
 	    .read_prompt      = ProductionRead,
 	    .restore_terminal = ProductionRestoreTerminal,
-	    .in_foreground    = [](void *, int fd) -> bool {
-		    return DescriptorIsForegroundTty(fd);
+	    .in_foreground    = [](void *, const howdy::native::ScopedFd &tty) -> bool {
+		    return DescriptorIsForegroundTty(tty.Get());
 	    },
 	    .post_message = ProductionPostMessage,
 	    .set_pam_item = ProductionSetPamItem,
@@ -611,12 +611,12 @@ auto NativePromptConversation::RestorePromptTerminal(const struct termios &origi
     -> bool {
 	// Foreground ownership can change between the check and tcsetattr, causing another SIGTTOU.
 	constexpr int max_attempts = 3;
-	const int     fd           = tty_fd_.Get();
 	for (int attempt = 0; attempt < max_attempts; ++attempt) {
-		if (attempt != 0 && !operations_.in_foreground(operations_.context, fd)) {
+		if (attempt != 0 && !operations_.in_foreground(operations_.context, tty_fd_)) {
 			return false;
 		}
-		if (operations_.restore_terminal(operations_.context, fd, &original_termios) == 0) {
+		if (operations_.restore_terminal(operations_.context, tty_fd_.Get(), &original_termios) ==
+		    0) {
 			return true;
 		}
 		if (errno != EINTR) {

@@ -77,7 +77,7 @@ public:
 		int (*poll_prompt)(void *, struct pollfd *, nfds_t, int)     = nullptr;
 		ssize_t (*read_prompt)(void *, int, void *, std::size_t)     = nullptr;
 		int (*restore_terminal)(void *, int, const struct termios *) = nullptr;
-		bool (*in_foreground)(void *, int)                           = nullptr;
+		bool (*in_foreground)(void *, const ScopedFd &)              = nullptr;
 		void (*post_message)(void *)                                 = nullptr;
 		int (*set_pam_item)(void *, const howdy::pam::CallerThreadToken &, pam_handle_t *, int,
 		                    const void *)                            = nullptr;
@@ -320,7 +320,7 @@ inline auto InjectedRestore(void *context, int fd, const struct termios *termios
 }
 
 // OpenPtyPair uses O_NOCTTY, so model foreground changes at the interrupted restore.
-inline auto InjectedForegroundTty(void *context, int /*fd*/) -> bool {
+inline auto InjectedForegroundTty(void *context, const howdy::test::ScopedFd & /*tty*/) -> bool {
 	const auto &operations = *static_cast<InputOperationContext *>(context);
 	return operations.foreground_lost_at == 0 ||
 	       operations.restore_calls < operations.foreground_lost_at;

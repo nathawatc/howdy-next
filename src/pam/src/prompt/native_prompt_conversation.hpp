@@ -68,7 +68,7 @@ private:
 		int (*poll_prompt)(void *context, struct pollfd *fds, nfds_t count, int timeout) = nullptr;
 		ssize_t (*read_prompt)(void *context, int fd, void *buffer, std::size_t count)   = nullptr;
 		int (*restore_terminal)(void *context, int fd, const struct termios *termios)    = nullptr;
-		bool (*in_foreground)(void *context, int fd)                                     = nullptr;
+		bool (*in_foreground)(void *context, const howdy::native::ScopedFd &tty)         = nullptr;
 		void (*post_message)(void *context)                                              = nullptr;
 		int (*set_pam_item)(void *context, const howdy::pam::CallerThreadToken &token,
 		                    pam_handle_t *pamh, int item_type, const void *item)         = nullptr;
