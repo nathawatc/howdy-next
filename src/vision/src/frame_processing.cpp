@@ -96,12 +96,13 @@ namespace howdy::native {
 	auto FrameResizeScale(cv::Size frame, FrameRotation rotation, float max_height) -> double {
 		const bool quarter_turn =
 		    rotation == cv::ROTATE_90_CLOCKWISE || rotation == cv::ROTATE_90_COUNTERCLOCKWISE;
-		const int scaling_axis = quarter_turn ? frame.width : frame.height;
-		if (scaling_axis <= 0 || max_height <= 0.0F) {
+		const int    scaling_axis = quarter_turn ? frame.width : frame.height;
+		const double height_limit = std::floor(static_cast<double>(max_height));
+		if (scaling_axis <= 0 || height_limit <= 0.0) {
 			return 1.0;
 		}
 
-		const double scale = static_cast<double>(max_height) / static_cast<double>(scaling_axis);
+		const double scale = height_limit / static_cast<double>(scaling_axis);
 		if (!std::isfinite(scale) || scale >= 1.0) {
 			return 1.0;
 		}

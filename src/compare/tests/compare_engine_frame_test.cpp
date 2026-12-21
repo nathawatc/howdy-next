@@ -3,6 +3,7 @@
 #include "test_support.hpp"
 #include "vision/frame_processing.hpp"
 
+#include <array>
 #include <string>
 
 #include <opencv2/core.hpp>
@@ -161,16 +162,43 @@ auto RunCompareEngineFrameTests() -> bool {
 		    Expect(result.working_frame.empty(), "resized too-dark frame returns no working frame");
 	}
 
-	{
-		const cv::Mat source(1080, 1920, CV_8UC1, cv::Scalar(128));
-		auto          engine = MakeFrameOnlyCompareEngine(MakeVideoConfig(25.0F, 320.0F, 1));
+	struct MixedRotationCase {
+		cv::Size input;
+		float    max_height;
+		cv::Size rotated;
+		cv::Size unrotated;
+	};
+
+	const auto cases = std::to_array<MixedRotationCase>({
+	    {
+	        .input      = {1920, 1080},
+	        .max_height = 320.0F,
+	        .rotated    = {180, 320},
+	        .unrotated  = {569, 320},
+	    },
+	    {
+	        .input      = {1920, 1080},
+	        .max_height = 320.25F,
+	        .rotated    = {180, 320},
+	        .unrotated  = {569, 320},
+	    },
+	    {
+	        .input      = {480, 640},
+	        .max_height = 320.75F,
+	        .rotated    = {427, 320},
+	        .unrotated  = {240, 320},
+	    },
+	});
+	for (const auto &test : cases) {
+		const cv::Mat source(test.input, CV_8UC1, cv::Scalar(128));
+		auto engine = MakeFrameOnlyCompareEngine(MakeVideoConfig(25.0F, test.max_height, 1));
 		for (const int frame_number : {1, 2, 3}) {
-			const auto     result = engine.ProcessGrayFrame(source, frame_number);
-			const cv::Size expected(frame_number == 3 ? 569 : 180, 320);
+			const auto result   = engine.ProcessGrayFrame(source, frame_number);
+			const auto expected = frame_number == 3 ? test.unrotated : test.rotated;
 			ok &= Expect(result.status == CompareFrameStatus::kReady &&
 			                 result.working_frame.size() == expected,
-			             "mixed rotation caps final height and preserves aspect ratio on frame " +
-			                 std::to_string(frame_number));
+			             "mixed rotation with max_height=" + std::to_string(test.max_height) +
+			                 " preserves aspect ratio on frame " + std::to_string(frame_number));
 		}
 	}
 
