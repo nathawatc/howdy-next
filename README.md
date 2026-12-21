@@ -2,132 +2,98 @@
 
 Modern C++ reimplementation of Howdy facial authentication on Linux
 
-> [!NOTE]
->
-> Howdy Next is feature-complete and actively maintained. Development now
-> focuses on bug fixes, security fixes, and platform/dependency compatibility.
-> Low commit activity does not mean the project is abandoned.
-
-## Packages
-
-### Arch Linux (AUR)
+[Arch Linux (AUR)](https://github.com/nathawatc/howdy-next/wiki#installation) ·
+[NixOS](https://github.com/nathawatc/howdy-next/wiki/NixOS) ·
+[Quickstart](https://github.com/nathawatc/howdy-next/wiki#quickstart) ·
+[Troubleshooting](https://github.com/nathawatc/howdy-next/wiki/Troubleshooting)
 
 > [!WARNING]
->
-> Do not mix source installs with AUR package files.
-> Use AUR packages to avoid mixed files under `/usr` and `/usr/local`.
-
-Packages:
-
-- `howdy-next`
-- `howdy-next-git`
-
-Example:
-
-```sh
-paru -S howdy-next
-```
-
-### NixOS
-
-Use the included flake directly:
-
-```sh
-nix build
-nix develop
-```
-
-See the [wiki](https://github.com/nathawatc/howdy-next/wiki/NixOS) for installation, setup, and PAM configuration.
+> A photo or a screen can fool a standard RGB webcam. Use an IR camera when
+> possible and keep password authentication available as a fallback.
 
 ## Build from Source
 
 Dependencies:
 
-```text
-linux>=5.3, glibc>=2.36, cmake>=3.31, pkgconf, gettext, libevdev, libinih>=59, opencv>=5.0.0, libcurl>=7.85.0, openssl, yyjson>=0.12.0, pam
+| Component | Requirements |
+| --- | --- |
+| System | Linux 5.3+, glibc 2.36+, PAM, libevdev |
+| Toolchain | GCC or Clang with C++23, CMake 3.31+, GNU Make or Ninja, pkgconf |
+| Vision | OpenCV 5.0.0+ with HighGUI |
+| Configuration | libinih 59+, yyjson 0.12.0+ |
+| Downloads | libcurl 7.85.0+, OpenSSL |
+| Translations | gettext |
+
+### Kernel, OpenCV and Gettext Requirements
+
+- The PAM comparison process needs `pidfd_open`, `eventfd`, and `ppoll`. CMake
+  does not check for these kernel interfaces.
+- The graphical preview uses OpenCV HighGUI. Your distribution's OpenCV package
+  may pull in Qt as its GUI backend. Howdy does not require Qt directly.
+- With `BUILD_TESTING=OFF`, the only gettext tool needed is `msgfmt`.
+  Translation tests also need `xgettext`, `msgcmp`, and `msgattrib`.
+  The `howdy-pot` target needs `xgettext`, and `howdy-update-po` also needs `msgmerge`.
+
+### Debug
+
+```sh
+cmake --preset debug
+cmake --build --preset debug \
+  --parallel "$(nproc)"
+ctest --preset debug
 ```
 
-The PAM compare requires `pidfd_open`, `eventfd`, and `ppoll`. Configure does not probe the kernel.
-
-Build tools: GCC/Clang, GNU Make/Ninja, CMake 3.31+.
-
-Howdy uses OpenCV HighGUI for graphical preview. An OpenCV package may bring a
-GUI backend such as Qt, depending on how the distribution builds OpenCV; Qt is
-not a direct Howdy dependency.
+With Nix, use `nix develop` for a development shell or `nix build` for the package.
 
 ### Release
 
-For a distro-style system install, configure an appropriate prefix for your
-system; `/usr` is an example:
+Choose your install prefix at configure time. This example uses `/usr`.
+**Do not mix source installs with AUR packages.**
 
 ```sh
-cmake --preset release -DCMAKE_INSTALL_PREFIX=/usr
-cmake --build --preset release --parallel "$(nproc)"
+cmake --preset release \
+  -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build --preset release \
+  --parallel "$(nproc)"
 ctest --preset release
 ```
 
-See the [CMake Flags wiki page](https://github.com/nathawatc/howdy-next/wiki/CMake-Flags) for all
-`HOWDY_*` CMake options and their default values.
-
-Install with the configured prefix:
+Install after the tests pass.
 
 ```sh
 sudo cmake --install build/release
 ```
 
-After updating, most PAM clients (`sudo`, `su`, the polkit agent helper, the GDM session worker)
-start a new process per authentication and load the new `pam_howdy.so` right away. An application
-that was already running and keeps its PAM handle, such as a lock screen, keeps the old module,
-which works only with the helpers installed alongside it; face authentication in it falls back to
-the password until you restart it or reboot. A reboot also clears the runtime copies under
-`/run/howdy` that older versions created.
+A fresh install creates an empty model directory. Follow the
+[Quickstart](https://github.com/nathawatc/howdy-next/wiki#quickstart) to download
+YuNet and SFace before enrolling your face.
 
-For packaging, use an absolute `DESTDIR`. Howdy validates staged install paths and rejects unsafe
-symlinks, hard links, special files, and non-copy `CMAKE_INSTALL_MODE` values. Existing `config.ini`
-files are preserved.
+#### Packaging and Install Paths
 
-Normal builds with `BUILD_TESTING=OFF` require only gettext's `msgfmt`. Translation
-tests additionally require `xgettext`, `msgcmp`, and `msgattrib`. The `howdy-pot`
-and `howdy-update-po` maintenance targets are available when `xgettext` and,
-for updates, `msgmerge` are installed.
+- To change the prefix, reconfigure with `-DCMAKE_INSTALL_PREFIX=<path>`.
+  Howdy does not support `cmake --install --prefix`.
+- Use an absolute `DESTDIR` for staged installs. Howdy rejects unsafe symlinks,
+  hard links, special files, and non-copy `CMAKE_INSTALL_MODE` values.
+  Installation preserves existing `config.ini` files.
+- See [CMake Flags](https://github.com/nathawatc/howdy-next/wiki/CMake-Flags)
+  for the `HOWDY_*` options and their defaults.
 
-`cmake --install --prefix` is not supported. To use a different install prefix, reconfigure with `-DCMAKE_INSTALL_PREFIX=<path>`.
+## Offline Reference
 
-See [Contributing](CONTRIBUTING.md) for development, Debug builds, testing, and
-contribution workflow.
+| Command | Contents |
+| --- | --- |
+| `man 1 howdy` | CLI commands and options |
+| `man 5 howdy.ini` | Configuration, defaults and valid ranges |
+| `man 8 pam_howdy` | PAM configuration and workaround modes |
+| `journalctl -b -t pam_howdy` | PAM diagnostics for the current boot |
 
-### Setup
+## Contributing
 
-1. Identify camera path, preferably under `/dev/v4l/by-id/` or
-   `/dev/v4l/by-path/`.
-2. Run `sudo howdy config` and set `[video] device_path` to that path.
-3. Run `sudo howdy add` to add face model.
-4. Run `sudo howdy test` to test.
-
-## CLI
-
-See `howdy(1)` for the complete command and option reference.
-See `pam_howdy(8)` for PAM configuration and workaround modes.
-
-## Troubleshooting
-
-Errors print to console. Check `journalctl -b -t pam_howdy` if auth fails quietly.
-
-See [wiki](https://github.com/nathawatc/howdy-next/wiki/Troubleshooting) for
-common issues.
-
-> [!WARNING]
-> Howdy's weak point is the camera. A plain RGB webcam can be fooled by a photo
-> or a face shown on a screen. Use an IR camera: photos and LCD displays do not reproduce IR light,
-> which blocks those spoofs.
+Howdy Next is feature-complete and actively maintained. We focus on bug fixes,
+security, and compatibility. See the [contribution guide](CONTRIBUTING.md).
 
 ## License
 
-Howdy Next is licensed under the GNU General Public License v3.0 or later
-(`GPL-3.0-or-later`).
-
-Revisions prior to the GPL relicensing commit were released under the MIT
-License.
-
-Third-party materials retain their respective licenses. See
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[GPL-3.0-or-later](LICENSE). Revisions before the GPL relicensing commit remain
+under the MIT License. See [third-party notices](THIRD_PARTY_NOTICES.md) for
+the licenses of bundled materials.

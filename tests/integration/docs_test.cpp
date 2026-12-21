@@ -187,12 +187,13 @@ auto main(int argc, char **argv) -> int {
 			Require(!fs::exists(path), "checked-in generated man page: " + path.string());
 		}
 		const auto readme = Read(source / "README.md");
-		Require(!std::regex_search(readme, std::regex(R"((^|\n)\|[ \t]*Command[ \t]*\|)")),
-		        "README still contains exhaustive command table");
-		Contains(readme, "See `howdy(1)` for the complete command and option reference.",
-		         source / "README.md");
-		Contains(readme, "See `pam_howdy(8)` for PAM configuration and workaround modes.",
-		         source / "README.md");
+		Require(
+		    !std::regex_search(
+		        readme, std::regex(R"((^|\n)\|[ \t]*Command[ \t]*\|[ \t]*Description[ \t]*\|)")),
+		    "README still contains exhaustive command table");
+		for (const auto *command : {"`man 1 howdy`", "`man 5 howdy.ini`", "`man 8 pam_howdy`"}) {
+			Contains(readme, command, source / "README.md");
+		}
 		const auto pam_readme = Read(source / "src/pam/README.md");
 		Require(!std::regex_search(pam_readme,
 		                           std::regex("workaround=(off|input|native|native-input)")),
