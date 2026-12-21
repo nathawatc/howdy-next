@@ -100,7 +100,7 @@ namespace howdy::native {
 		}
 
 		ApplyClaheIfEnabled(gray_frame, config_, clahe_);
-		gray_frame            = RotateFrame(gray_frame, config_, ++frame_number_);
+		gray_frame = RotateFrame(gray_frame, ResolveFrameRotation(config_, ++frame_number_));
 		const auto brightness = MeasureBrightness(gray_frame);
 		switch (ClassifyBrightness(brightness.hist_total, brightness.darkness,
 		                           config_.dark_threshold)) {

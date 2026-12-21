@@ -162,8 +162,21 @@ auto RunCompareEngineFrameTests() -> bool {
 	}
 
 	{
+		const cv::Mat source(1080, 1920, CV_8UC1, cv::Scalar(128));
+		auto          engine = MakeFrameOnlyCompareEngine(MakeVideoConfig(25.0F, 320.0F, 1));
+		for (const int frame_number : {1, 2, 3}) {
+			const auto     result = engine.ProcessGrayFrame(source, frame_number);
+			const cv::Size expected(frame_number == 3 ? 569 : 180, 320);
+			ok &= Expect(result.status == CompareFrameStatus::kReady &&
+			                 result.working_frame.size() == expected,
+			             "mixed rotation caps final height and preserves aspect ratio on frame " +
+			                 std::to_string(frame_number));
+		}
+	}
+
+	{
 		const auto source = MakePreprocessingFrame();
-		const auto config = MakeVideoConfig(100.0F, 6.0F, 1, true);
+		const auto config = MakeVideoConfig(100.0F, 8.0F, 1, true);
 		auto       engine = MakeFrameOnlyCompareEngine(config);
 		const auto result = engine.ProcessGrayFrame(source.clone(), 1);
 
@@ -172,7 +185,7 @@ auto RunCompareEngineFrameTests() -> bool {
 		auto clahe = howdy::native::MakeClahe(config);
 		howdy::native::ApplyClaheIfEnabled(expected, config, clahe);
 		const auto expected_brightness = howdy::native::MeasureBrightness(expected);
-		expected                       = howdy::native::RotateFrame(expected, config, 1);
+		cv::rotate(expected, expected, cv::ROTATE_90_COUNTERCLOCKWISE);
 		ok &= Expect(result.status == CompareFrameStatus::kReady,
 		             "resize-before-CLAHE frame is processable");
 		ok &= ExpectMatrixEqual(result.working_frame, expected,

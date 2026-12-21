@@ -5,10 +5,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 
 #include <opencv2/core.hpp>
 #include <opencv2/core/cvstd_wrapper.hpp>
 #include <opencv2/core/mat.hpp>
+#include <opencv2/core/types.hpp>
 #include <opencv2/imgproc.hpp>
 
 namespace howdy::native {
@@ -27,31 +29,29 @@ namespace howdy::native {
 		}
 	}
 
-	auto RotateFrame(const cv::Mat &frame, const VideoConfig &config, int frame_number) -> cv::Mat {
+	auto ResolveFrameRotation(const VideoConfig &config, int frame_number) -> FrameRotation {
 		if (config.rotate == 1) {
 			if (frame_number % 3 == 1) {
-				cv::Mat rotated;
-				cv::rotate(frame, rotated, cv::ROTATE_90_COUNTERCLOCKWISE);
-				return rotated;
+				return cv::ROTATE_90_COUNTERCLOCKWISE;
 			}
 			if (frame_number % 3 == 2) {
-				cv::Mat rotated;
-				cv::rotate(frame, rotated, cv::ROTATE_90_CLOCKWISE);
-				return rotated;
+				return cv::ROTATE_90_CLOCKWISE;
 			}
 		} else if (config.rotate == 2) {
-			cv::Mat rotated;
-			cv::rotate(frame, rotated,
-			           frame_number % 2 == 0 ? cv::ROTATE_90_COUNTERCLOCKWISE
-			                                 : cv::ROTATE_90_CLOCKWISE);
-			return rotated;
+			return frame_number % 2 == 0 ? cv::ROTATE_90_COUNTERCLOCKWISE : cv::ROTATE_90_CLOCKWISE;
 		} else if (config.rotate == 3) {
-			cv::Mat rotated;
-			cv::rotate(frame, rotated, cv::ROTATE_180);
-			return rotated;
+			return cv::ROTATE_180;
 		}
+		return std::nullopt;
+	}
 
-		return frame;
+	auto RotateFrame(const cv::Mat &frame, FrameRotation rotation) -> cv::Mat {
+		if (!rotation) {
+			return frame;
+		}
+		cv::Mat rotated;
+		cv::rotate(frame, rotated, *rotation);
+		return rotated;
 	}
 
 	auto MeasureBrightness(const cv::Mat &gray) -> BrightnessStats {
@@ -93,8 +93,10 @@ namespace howdy::native {
 		return BrightnessDecision::kProcessFrame;
 	}
 
-	auto FrameResizeScale(FrameGeometry frame, float max_height) -> double {
-		const int scaling_axis = frame.rotation == 2 ? frame.width : frame.height;
+	auto FrameResizeScale(cv::Size frame, FrameRotation rotation, float max_height) -> double {
+		const bool quarter_turn =
+		    rotation == cv::ROTATE_90_CLOCKWISE || rotation == cv::ROTATE_90_COUNTERCLOCKWISE;
+		const int scaling_axis = quarter_turn ? frame.width : frame.height;
 		if (scaling_axis <= 0 || max_height <= 0.0F) {
 			return 1.0;
 		}

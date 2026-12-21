@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <limits>
+#include <optional>
 
 #include <opencv2/core.hpp>
 #include <opencv2/core/cvstd_wrapper.hpp>
@@ -213,24 +214,26 @@ auto main() -> int {
 	                 howdy::native::BrightnessDecision::kBlackFrame,
 	             "black frame classification wins at maximum threshold");
 
-	ok &= ExpectNear(
-	    howdy::native::FrameResizeScale({.width = 640, .height = 480, .rotation = 0}, 320.0F),
-	    320.0 / 480.0, 0.000001, "landscape resize caps by frame height");
-	ok &= ExpectNear(
-	    howdy::native::FrameResizeScale({.width = 640, .height = 480, .rotation = 2}, 320.0F),
-	    320.0 / 640.0, 0.000001, "portrait resize caps by rotated frame height");
-	ok &= Expect(howdy::native::FrameResizeScale({.width = 340, .height = 340, .rotation = 0},
-	                                             1024.0F) == 1.0,
+	using howdy::native::FrameResizeScale;
+	for (const auto rotation : {cv::ROTATE_90_CLOCKWISE, cv::ROTATE_90_COUNTERCLOCKWISE}) {
+		ok &= ExpectNear(FrameResizeScale({640, 480}, rotation, 320.0F), 320.0 / 640.0, 0.000001,
+		                 "quarter turn caps by original width");
+		ok &= Expect(FrameResizeScale({240, 480}, rotation, 320.0F) == 1.0,
+		             "quarter turn does not shrink a frame that fits after rotation");
+	}
+	ok &= ExpectNear(FrameResizeScale({640, 480}, std::nullopt, 320.0F), 320.0 / 480.0, 0.000001,
+	                 "landscape resize caps by frame height");
+	ok &= ExpectNear(FrameResizeScale({640, 480}, cv::ROTATE_180, 320.0F), 320.0 / 480.0, 0.000001,
+	                 "upside-down resize caps by frame height");
+	ok &= Expect(FrameResizeScale({340, 340}, std::nullopt, 1024.0F) == 1.0,
 	             "resize cap does not upscale small Brio frames");
+	ok &= Expect(FrameResizeScale({640, 0}, std::nullopt, 320.0F) == 1.0,
+	             "invalid capture height does not force huge upscale");
+	ok &= Expect(FrameResizeScale({640, 480}, std::nullopt, -1.0F) == 1.0,
+	             "negative resize cap is ignored");
 	ok &= Expect(
-	    howdy::native::FrameResizeScale({.width = 640, .height = 0, .rotation = 0}, 320.0F) == 1.0,
-	    "invalid capture height does not force huge upscale");
-	ok &= Expect(
-	    howdy::native::FrameResizeScale({.width = 640, .height = 480, .rotation = 0}, -1.0F) == 1.0,
-	    "negative resize cap is ignored");
-	ok &= Expect(howdy::native::FrameResizeScale({.width = 640, .height = 480, .rotation = 0},
-	                                             std::numeric_limits<float>::infinity()) == 1.0,
-	             "non-finite resize cap is ignored");
+	    FrameResizeScale({640, 480}, std::nullopt, std::numeric_limits<float>::infinity()) == 1.0,
+	    "non-finite resize cap is ignored");
 
 	return ok ? 0 : 1;
 }

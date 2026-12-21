@@ -72,9 +72,9 @@ namespace howdy::native {
 			};
 		}
 
-		const double scaling_factor = FrameResizeScale(
-		    {.width = gray_frame.cols, .height = gray_frame.rows, .rotation = config_.rotate},
-		    config_.max_height);
+		const auto   rotation = ResolveFrameRotation(config_, frame_number);
+		const double scaling_factor =
+		    FrameResizeScale(gray_frame.size(), rotation, config_.max_height);
 		const cv::Mat source_frame  = std::move(gray_frame);
 		cv::Mat       working_frame = source_frame;
 		if (scaling_factor < 1.0) {
@@ -102,7 +102,7 @@ namespace howdy::native {
 				break;
 		}
 
-		working_frame = RotateFrame(working_frame, config_, frame_number);
+		working_frame = RotateFrame(working_frame, rotation);
 
 		const auto working_validation = ValidateFrame(working_frame, FrameChannelPolicy::kGray);
 		if (working_validation != FrameValidationStatus::kValid) {

@@ -76,7 +76,7 @@ namespace howdy::native {
 			}
 
 			ApplyClaheIfEnabled(gray, video_config, clahe);
-			gray = RotateFrame(gray, video_config, frame_count + 1);
+			gray = RotateFrame(gray, ResolveFrameRotation(video_config, frame_count + 1));
 
 			const auto brightness = MeasureBrightness(gray);
 			switch (
