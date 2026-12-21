@@ -316,6 +316,15 @@ namespace howdy::test::snapshot_writer {
 			return CleanupTempRoot(temp_root, ok);
 		}
 
+		auto
+		WriteWithCapturedError(const fs::path                                      &output,
+		                       const snapshot_internal::SnapshotWriterDependencies &dependencies,
+		                       const std::ostringstream                            &error) -> bool {
+			StreamRedirect const redirect(std::cerr, error.rdbuf());
+			return snapshot_internal::WriteSnapshotAtPath(TinyFrames(), TextLines(), output,
+			                                              dependencies);
+		}
+
 		auto BlockedParentRejectsBeforeEncoding() -> bool {
 			bool       ok        = true;
 			const auto temp_root = MakeTempRoot("blocked-parent", ok);
@@ -324,13 +333,9 @@ namespace howdy::test::snapshot_writer {
 			ok &= Expect(WriteFile(blocker, "blocking content"), "blocked parent creates blocker");
 			WriterCallbackContext    context;
 			std::ostringstream const error;
-			{
-				StreamRedirect const redirect(std::cerr, error.rdbuf());
-				ok &= Expect(
-				    !snapshot_internal::WriteSnapshotAtPath(TinyFrames(), TextLines(), output,
-					                                        FakeDependencies(context, temp_root)),
-				    "blocked parent returns false");
-			}
+			ok &=
+			    Expect(!WriteWithCapturedError(output, FakeDependencies(context, temp_root), error),
+				       "blocked parent returns false");
 			ok &= Expect(context.encode_calls == 0, "blocked parent skips encoder");
 			ok &=
 			    Expect(ReadFile(blocker) == "blocking content", "blocked parent preserves blocker");
@@ -367,13 +372,9 @@ namespace howdy::test::snapshot_writer {
 			             "insecure log root made group-writable");
 			WriterCallbackContext    context;
 			std::ostringstream const error;
-			{
-				StreamRedirect const redirect(std::cerr, error.rdbuf());
-				ok &= Expect(
-				    !snapshot_internal::WriteSnapshotAtPath(TinyFrames(), TextLines(), output,
-					                                        FakeDependencies(context, temp_root)),
-				    "insecure log root returns false");
-			}
+			ok &=
+			    Expect(!WriteWithCapturedError(output, FakeDependencies(context, temp_root), error),
+				       "insecure log root returns false");
 			ok &= Expect(context.encode_calls == 0, "insecure log root skips encoder");
 			ok &= Expect(!fs::exists(output), "insecure log root creates no output");
 			ok &= Expect(error.str().contains("Log directory must not be group-writable"),
@@ -410,13 +411,9 @@ namespace howdy::test::snapshot_writer {
 			             "snapshots dir made group-writable");
 			WriterCallbackContext    context;
 			std::ostringstream const error;
-			{
-				StreamRedirect const redirect(std::cerr, error.rdbuf());
-				ok &= Expect(
-				    !snapshot_internal::WriteSnapshotAtPath(TinyFrames(), TextLines(), output,
-					                                        FakeDependencies(context, temp_root)),
-				    "insecure snapshots dir returns false");
-			}
+			ok &=
+			    Expect(!WriteWithCapturedError(output, FakeDependencies(context, temp_root), error),
+				       "insecure snapshots dir returns false");
 			ok &= Expect(context.encode_calls == 0, "insecure snapshots dir skips encoder");
 			ok &= Expect(!fs::exists(output), "insecure snapshots dir creates no output");
 			ok &= Expect(CountStagedFiles(snapshots_dir) == 0,
@@ -444,13 +441,9 @@ namespace howdy::test::snapshot_writer {
 			ok &= Expect(!ec, "snapshots dir symlink created");
 			WriterCallbackContext    context;
 			std::ostringstream const error;
-			{
-				StreamRedirect const redirect(std::cerr, error.rdbuf());
-				ok &= Expect(
-				    !snapshot_internal::WriteSnapshotAtPath(TinyFrames(), TextLines(), output,
-					                                        FakeDependencies(context, temp_root)),
-				    "symlinked snapshots dir returns false");
-			}
+			ok &=
+			    Expect(!WriteWithCapturedError(output, FakeDependencies(context, temp_root), error),
+				       "symlinked snapshots dir returns false");
 			ok &= Expect(context.encode_calls == 0, "symlinked snapshots dir skips encoder");
 			ok &= Expect(fs::is_empty(target, ec) && !ec, "symlink target is untouched");
 			return CleanupTempRoot(temp_root, ok);

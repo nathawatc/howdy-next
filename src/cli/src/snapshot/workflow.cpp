@@ -6,12 +6,15 @@
 #include "support/fd_io.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"
+#include "vision/face_model.hpp"
 #include "vision/frame_validation.hpp"
 #include "vision/video_capture.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <span>
 #include <string>
 #include <vector>
@@ -20,6 +23,7 @@
 #include <opencv2/core/base.hpp>
 #include <opencv2/core/hal/interface.h>
 #include <opencv2/core/mat.hpp>
+#include <opencv2/core/types.hpp>
 #include <opencv2/imgproc.hpp>
 
 #include <sys/types.h>
@@ -31,29 +35,21 @@ namespace {
 	constexpr mode_t kSnapshotDirectoryMode = 0750;
 	constexpr mode_t kSnapshotFileMode      = 0600;
 
-	[[nodiscard]] auto HasValidSnapshotFrames(const std::vector<cv::Mat> &frames) -> bool {
-		if (frames.empty()) {
-			return false;
-		}
-
-		const auto expected_rows  = frames.front().rows;
-		const auto expected_type  = frames.front().type();
-		int        combined_width = 0;
-
+	[[nodiscard]] auto ValidatedSnapshotWidth(const std::vector<cv::Mat>       &frames,
+	                                          howdy::native::FrameChannelPolicy policy,
+	                                          int max_width = std::numeric_limits<int>::max())
+	    -> int {
+		int combined_width = 0;
 		for (const auto &frame : frames) {
-			if (howdy::native::ValidateFrame(frame, howdy::native::FrameChannelPolicy::kBgr) !=
-			    howdy::native::FrameValidationStatus::kValid) {
-				return false;
-			}
-			if (frame.rows != expected_rows || frame.type() != expected_type) {
-				return false;
-			}
-			if (frame.cols > howdy::native::kMaxFrameDimension - combined_width) {
-				return false;
+			if (howdy::native::ValidateFrame(frame, policy) !=
+			        howdy::native::FrameValidationStatus::kValid ||
+			    frame.rows != frames.front().rows || frame.type() != frames.front().type() ||
+			    frame.cols > max_width - combined_width) {
+				return 0;
 			}
 			combined_width += frame.cols;
 		}
-		return true;
+		return combined_width;
 	}
 
 	[[nodiscard]] auto SnapshotImageExtension(const std::filesystem::path &path) -> std::string {
@@ -86,6 +82,34 @@ namespace {
 
 }  // namespace
 
+auto howdy::native::snapshot_internal::PrepareSnapshotFrames(std::vector<cv::Mat> &frames) -> bool {
+	const int width = ValidatedSnapshotWidth(frames, FrameChannelPolicy::kCameraInput);
+	if (width == 0) {
+		return false;
+	}
+
+	try {
+		int remaining_width = kMaxFrameDimension;
+		for (auto &frame : frames) {
+			if (width > kMaxFrameDimension) {
+				// Round height to nearest, but floor each width to fit the concatenated image.
+				const int cols = std::max(1, frame.cols * kMaxFrameDimension / width);
+				const int rows =
+				    std::max(1, ((frame.rows * kMaxFrameDimension) + (width / 2)) / width);
+				if (cols > remaining_width) {
+					return false;
+				}
+				remaining_width -= cols;
+				cv::resize(frame, frame, cv::Size(cols, rows), 0.0, 0.0, cv::INTER_AREA);
+			}
+			frame = FaceModel::PrepareFrame(frame);
+		}
+	} catch (...) {
+		return false;
+	}
+	return true;
+}
+
 auto howdy::native::snapshot_internal::WriteSnapshotAtPath(
     const std::vector<cv::Mat> &frames, const std::vector<std::string> &text_lines,
     const std::filesystem::path &path, const SnapshotWriterDependencies &dependencies,
@@ -96,7 +120,7 @@ auto howdy::native::snapshot_internal::WriteSnapshotAtPath(
 	if (dependencies.encode_image == nullptr || dependencies.sync_parent == nullptr) {
 		return false;
 	}
-	if (!HasValidSnapshotFrames(frames)) {
+	if (ValidatedSnapshotWidth(frames, FrameChannelPolicy::kBgr, kMaxFrameDimension) == 0) {
 		return false;
 	}
 	const auto extension = SnapshotImageExtension(path);
@@ -205,7 +229,7 @@ auto howdy::native::snapshot_internal::SnapshotMainWithDependencies(
 	}
 	const auto &config = *config_result.config;
 
-	auto const capture_result = dependencies.capture_frames(dependencies.context, config);
+	auto capture_result = dependencies.capture_frames(dependencies.context, config);
 	switch (capture_result.status) {
 		case SnapshotCaptureStatus::kOk:
 			break;
@@ -222,6 +246,11 @@ auto howdy::native::snapshot_internal::SnapshotMainWithDependencies(
 
 	if (capture_result.frames.size() != kSnapshotFrameCount) {
 		std::cerr << "Internal error: snapshot capture returned unexpected frame count\n";
+		return kSnapshotExitAbort;
+	}
+
+	if (!PrepareSnapshotFrames(capture_result.frames)) {
+		std::cerr << "Failed to write snapshot\n";
 		return kSnapshotExitAbort;
 	}
 

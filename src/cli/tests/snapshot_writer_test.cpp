@@ -64,11 +64,14 @@ namespace {
 	}
 
 	auto FrameValidationRegressions() -> bool {
-		bool ok      = true;
-		auto frames  = TinyFrames();
+		bool ok     = true;
+		auto frames = TinyFrames();
+		ok &= ExpectInvalidBatchRejected("empty-batch", {});
 		frames.at(1) = cv::Mat{};
 		ok &= ExpectInvalidBatchRejected("empty-member", frames);
 		ok &= ExpectInvalidBatchRejected("wrong-channel", {cv::Mat(8, 8, CV_8UC1, cv::Scalar(10))});
+		ok &= ExpectInvalidBatchRejected("bgra",
+		                                 {cv::Mat(8, 8, CV_8UC4, cv::Scalar(10, 20, 30, 40))});
 		ok &= ExpectInvalidBatchRejected("wrong-pixel-depth",
 		                                 {cv::Mat(8, 8, CV_16UC3, cv::Scalar(10, 20, 30))});
 		ok &= ExpectInvalidBatchRejected("combined-width",
@@ -186,16 +189,18 @@ namespace {
 		std::string extension;
 	};
 
-	auto RealImageOutput(const ImageOutputCase &test_case) -> bool {
+	auto RealImageOutput(const ImageOutputCase      &test_case,
+	                     const std::vector<cv::Mat> &frames        = TinyFrames(),
+	                     cv::Size                    expected_size = {32, 68}) -> bool {
 		bool                  ok        = true;
 		const auto            temp_root = MakeTempRoot(test_case.name, ok);
 		const auto            output    = temp_root / "log" / "snapshots" / test_case.filename;
 		WriterCallbackContext context;
 		const bool            result = snapshot_internal::WriteSnapshotAtPath(
-		    TinyFrames(), TextLines(), output, RealDependencies(context, temp_root));
+		    frames, TextLines(), output, RealDependencies(context, temp_root));
 		ok &= Expect(result, test_case.name + " returns true");
-		ok &=
-		    Expect(!cv::imread(output.string()).empty(), test_case.name + " decodes successfully");
+		ok &= Expect(cv::imread(output.string()).size() == expected_size,
+		             test_case.name + " decodes with expected dimensions");
 		ok &= Expect(context.received_extension == test_case.extension,
 		             test_case.name + " receives exact extension");
 		ok &= ExpectMode(output, kSnapshotFileMode, test_case.name + " output mode is 0600");
@@ -218,6 +223,40 @@ namespace {
 		return CleanupTempRoot(temp_root, ok);
 	}
 
+	auto PreparedCameraBatchesWriteValidSnapshots() -> bool {
+		bool ok = true;
+		for (const int type : {CV_8UC1, CV_8UC4}) {
+			const std::string    name = type == CV_8UC1 ? "prepared-grayscale" : "prepared-bgra";
+			std::vector<cv::Mat> frames(snapshot_internal::kSnapshotFrameCount,
+			                            cv::Mat(12, 16, type, cv::Scalar(10, 20, 30, 0)));
+			ok &= Expect(snapshot_internal::PrepareSnapshotFrames(frames), name + " prepares");
+			ok &= RealImageOutput({.name = name, .filename = "test.jpg", .extension = ".jpg"},
+			                      frames, {64, 72});
+		}
+
+		std::vector<cv::Mat> frames(snapshot_internal::kSnapshotFrameCount,
+		                            cv::Mat(2160, 3840, CV_8UC3, cv::Scalar(10, 20, 30)));
+		ok &= Expect(snapshot_internal::PrepareSnapshotFrames(frames) && frames.size() == 4,
+		             "4K batch prepares");
+		ok &= RealImageOutput({.name = "prepared-4k", .filename = "test.jpg", .extension = ".jpg"},
+		                      frames, {8192, 1212});
+
+		frames.assign(2, cv::Mat(1, 4097, CV_8UC3, cv::Scalar(10, 20, 30)));
+		ok &= Expect(snapshot_internal::PrepareSnapshotFrames(frames) && frames.size() == 2 &&
+		                 frames.front().size() == cv::Size(4096, 1) &&
+		                 frames.back().size() == cv::Size(4096, 1),
+		             "oversized 1px-high batch downscales width without upscaling height");
+		frames.assign(2, cv::Mat(1, 1, CV_8UC3, cv::Scalar(10, 20, 30)));
+		frames.emplace_back(1, 8190, CV_8UC3, cv::Scalar(10, 20, 30));
+		frames.emplace_back(1, 8192, CV_8UC3, cv::Scalar(10, 20, 30));
+		ok &= Expect(!snapshot_internal::PrepareSnapshotFrames(frames),
+		             "minimum widths must not let 1 + 1 + 4095 + 4096 exceed the batch limit");
+		frames = {cv::Mat(howdy::native::kMaxFrameDimension + 1, 1, CV_8UC3)};
+		ok &= Expect(!snapshot_internal::PrepareSnapshotFrames(frames),
+		             "individually oversized frame is rejected");
+		return ok;
+	}
+
 }  // namespace
 
 auto main() -> int {
@@ -234,6 +273,7 @@ auto main() -> int {
 	ok &= RealImageOutput({.name = "png-output", .filename = "test.png", .extension = ".png"});
 	ok &= RealImageOutput({.name = "hidden-png-output", .filename = ".png", .extension = ".png"});
 	ok &= MixedWidthFramesAreSupported();
+	ok &= PreparedCameraBatchesWriteValidSnapshots();
 	ok &= howdy::test::snapshot_writer::RunSnapshotWriterSecurityTests();
 	return ok ? 0 : 1;
 }

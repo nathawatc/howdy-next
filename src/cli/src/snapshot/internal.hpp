@@ -60,6 +60,8 @@ namespace howdy::native::snapshot_internal {
 		file_security_internal::ValidationRoot validation_root;
 	};
 
+	[[nodiscard]] auto PrepareSnapshotFrames(std::vector<cv::Mat> &frames) -> bool;
+
 	auto WriteSnapshotAtPath(const std::vector<cv::Mat>       &frames,
 	                         const std::vector<std::string>   &text_lines,
 	                         const std::filesystem::path      &path,
