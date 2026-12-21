@@ -50,6 +50,7 @@ namespace howdy::native::download_models_internal {
 		                       const char *value) = nullptr;
 	};
 
+	[[nodiscard]] auto DownloadFile(const std::string &url, StagedDownloadFile &staged) -> bool;
 	[[nodiscard]] auto Sha256FileDescriptor(const ScopedFd &file) -> std::optional<std::string>;
 	[[nodiscard]] auto ConfigureTransferPolicy(CURL *curl, const CurlSetoptOperations &operations)
 	    -> bool;

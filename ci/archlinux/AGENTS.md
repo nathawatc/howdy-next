@@ -20,6 +20,8 @@ Covers `ci/archlinux/` and `.github/workflows/ci.yml`.
   fuzz (100 MB) jobs use separate ccache namespaces keyed by architecture, matrix/target ID, and a
   runtime fingerprint of installed container package versions. Pull requests restore only;
   successful `push` runs on `main` save when the exact key missed.
+- All native matrix entries must run pinned ONNX inference. Share one manifest-keyed model cache
+  across compilers and verify hits offline with the CLI downloader before CTest (INV-MODEL-001).
 - Normal native and fuzz builds/tests run as `nobody` via `setpriv` (with only `build/` and
   external scratch/cache directories owned by `nobody`, mode `0755`, never world-writable) and fail
   on zero discovered tests (`ctest --no-tests=error`) or unexpected skipped tests.

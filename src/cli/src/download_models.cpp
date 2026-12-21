@@ -240,6 +240,10 @@ namespace {
 		    howdy::native::StagedFileParentPolicy::kRequireExisting);
 	}
 
+}  // namespace
+
+namespace howdy::native::download_models_internal {
+
 	auto DownloadFile(const std::string &url, StagedDownloadFile &staged) -> bool {
 		const ScopedCurlEasy curl(curl_easy_init());
 		if (!curl) {
@@ -268,6 +272,10 @@ namespace {
 		return result == CURLE_OK && info_result == CURLE_OK && status_code >= 200 &&
 		       status_code < 400;
 	}
+
+}  // namespace howdy::native::download_models_internal
+
+namespace {
 
 	auto DownloadModel(
 	    const howdy::native::OpenCvModelDescriptor &model, const std::filesystem::path &destination,
@@ -466,7 +474,7 @@ auto howdy::native::download_models_internal::DownloadModelsMainWithDependencies
 auto DownloadModelsMain(const howdy::native::CommandInvocation &invocation) -> int {
 	return howdy::native::download_models_internal::DownloadModelsMainWithDependencies(
 	    invocation, howdy::native::download_models_internal::DownloadModelsDependencies{
-	                    .download_file        = DownloadFile,
+	                    .download_file = howdy::native::download_models_internal::DownloadFile,
 	                    .model_file_owner_uid = RootModelFileOwnerUid,
 	                });
 }

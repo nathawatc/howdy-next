@@ -55,6 +55,12 @@ PY
 EOF
 ```
 
+Local runs stay offline by default. To reproduce native CI’s pinned inference check, mount a
+verified model directory with `-v /absolute/path/to/models:/fixtures:ro` and pass
+`-e HOWDY_FACE_MODEL_FIXTURE_DIR=/fixtures` to `podman run`. Inside the non-root shell, before
+CTest, run `"build/$PRESET/src/cli/tests/howdy_download_models_test" --verify-fixtures /fixtures`.
+Check `native-face-model`’s JUnit output for `Pinned ONNX inference passed`.
+
 ## Fuzzing
 
 Builds both libFuzzer targets and both fixed-input replay test targets under the `fuzz` preset,

@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -381,7 +382,7 @@ namespace {
 		}
 		auto assets = native::LoadValidatedModelAssets(*path, {}, {path->Path()});
 		if (!assets) {
-			return Expect(false, "pinned model fixture validates");
+			return Expect(false, assets.error().error_message);
 		}
 		auto config                  = native::DefaultFaceConfig();
 		config.yunet_score_threshold = 0.0001F;
@@ -393,9 +394,13 @@ namespace {
 		cv::RNG rng(1201);
 		rng.fill(frame, cv::RNG::UNIFORM, 0, 256);
 		const auto detected = model.Detect(frame);
-		return Expect(native::FaceDetectionSucceeded(detected) && !detected.detections.empty(),
-		              "the validated detector buffer runs inference") &&
-		       Expect(model.WarmUpRecognizer(), "the validated recognizer buffer runs inference");
+		if (!Expect(native::FaceDetectionSucceeded(detected) && !detected.detections.empty(),
+		            "the validated detector buffer runs inference") ||
+		    !Expect(model.WarmUpRecognizer(), "the validated recognizer buffer runs inference")) {
+			return false;
+		}
+		std::cout << "Pinned ONNX inference passed\n";
+		return true;
 	}
 
 }  // namespace
