@@ -25,32 +25,12 @@ namespace howdy::native::compare_processing_internal {
 			return CompareExit::kAbort;
 		}
 
-		bool               model_ready = false;
-		std::exception_ptr model_error;
 		// The camera and ONNX files require opens before seccomp; keep their startup on
 		// this thread so no application worker starts before lockdown (INV-CMP-ORDER-001).
-		try {
-			model_ready = dependencies.initialize_model(dependencies.context);
-		} catch (...) {
-			model_error = std::current_exception();
-		}
-
-		CompareCaptureOpenResult capture_open;
-		std::exception_ptr       capture_error;
-		try {
-			capture_open = dependencies.open_capture(dependencies.context);
-		} catch (...) {
-			capture_error = std::current_exception();
-		}
-		if (model_error) {
-			std::rethrow_exception(model_error);
-		}
-		if (!model_ready) {
+		if (!dependencies.initialize_model(dependencies.context)) {
 			return CompareExit::kAbort;
 		}
-		if (capture_error) {
-			std::rethrow_exception(capture_error);
-		}
+		auto capture_open = dependencies.open_capture(dependencies.context);
 		if (capture_open.status != CompareCaptureOpenStatus::kOk) {
 			return capture_open;
 		}

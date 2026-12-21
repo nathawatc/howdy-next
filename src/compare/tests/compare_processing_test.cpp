@@ -536,21 +536,13 @@ namespace {
 	}
 
 	auto TestModelFailure() -> bool {
-		bool ok = true;
-		for (const bool camera_fails : {false, true}) {
-			FakeContext context;
-			context.model_ready = false;
-			context.open_status = camera_fails ? CompareCaptureOpenStatus::kOpenFailed
-			                                   : CompareCaptureOpenStatus::kOk;
-			const auto  result  = Run(context);
-			const auto *exit    = std::get_if<CompareExit>(&result);
-			ok &= Expect(exit != nullptr && *exit == CompareExit::kAbort,
-			             "model failure aborts and takes precedence over camera failure");
-			ok &=
-			    Expect(context.model_finished && context.events == std::vector<std::string>{"open"},
-				       "model failure skips privilege drop and processing");
-		}
-		return ok;
+		FakeContext context;
+		context.model_ready = false;
+		const auto  result  = Run(context);
+		const auto *exit    = std::get_if<CompareExit>(&result);
+		return Expect(exit != nullptr && *exit == CompareExit::kAbort, "model failure aborts") &&
+		       Expect(context.model_finished && context.events.empty(),
+		              "model failure skips camera open and all later stages");
 	}
 
 	auto TestStartupExceptions() -> bool {
@@ -566,10 +558,15 @@ namespace {
 				caught = std::string_view(error.what()) ==
 				         (model_throws ? "model failed" : "camera threw");
 			}
-			ok &= Expect(caught, "startup exceptions propagate with model failure precedence");
-			ok &=
-			    Expect(context.model_finished && context.events == std::vector<std::string>{"open"},
-				       "startup exception skips privilege drop and processing");
+			ok &= Expect(caught, "startup exception propagates unchanged");
+			if (model_throws) {
+				ok &= Expect(context.events.empty(),
+				             "model exception skips camera open and all later stages");
+			} else {
+				ok &= Expect(context.model_finished &&
+				                 context.events == std::vector<std::string>{"open"},
+				             "camera exception skips privilege drop and processing");
+			}
 		}
 		return ok;
 	}
