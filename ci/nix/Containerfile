@@ -1,16 +1,15 @@
-FROM docker.io/nixos/nix:2.36.0
+FROM docker.io/nixos/nix:2.36.1
 
-RUN printf '%s\n' \
+# Mount only the flake inputs: prewarm and collect in one layer without copying the checkout.
+RUN --mount=type=bind,source=flake.nix,target=/prewarm/flake.nix \
+	--mount=type=bind,source=flake.lock,target=/prewarm/flake.lock \
+	--mount=type=bind,source=CMakeLists.txt,target=/prewarm/CMakeLists.txt \
+	--mount=type=bind,source=nix,target=/prewarm/nix \
+	printf '%s\n' \
 		'experimental-features = nix-command flakes' \
 		'allow-import-from-derivation = false' \
-	>> /etc/nix/nix.conf
-
-WORKDIR /prewarm
-COPY flake.nix flake.lock CMakeLists.txt ./
-COPY nix/ ./nix/
-# Build and collect in one layer: neither temporary build inputs nor a second
-# copy of the base image's Nix store should inflate the published image.
-RUN mkdir -p /etc/howdy-nix-ci /nix/var/nix/gcroots \
+		>> /etc/nix/nix.conf \
+	&& mkdir -p /etc/howdy-nix-ci /nix/var/nix/gcroots \
 	&& nix build --no-update-lock-file \
 		--out-link /nix/var/nix/gcroots/ci-dependencies \
 		path:/prewarm#packages.x86_64-linux.ci-dependencies \
@@ -18,7 +17,6 @@ RUN mkdir -p /etc/howdy-nix-ci /nix/var/nix/gcroots \
 		--out-link /nix/var/nix/gcroots/ci-runtime \
 		path:/prewarm#packages.x86_64-linux.ci-runtime \
 	&& readlink /nix/var/nix/gcroots/ci-dependencies > /etc/howdy-nix-ci/dependencies \
-	&& rm -rf /prewarm \
 	&& nix-store --gc \
 	&& GLIBC_LIB=$(dirname $(find /nix/store -name "ld-linux-x86-64.so.2" | head -n1)) \
 	&& GCC_LIB=$(dirname $(find /nix/store -name "libstdc++.so.6" | head -n1)) \
@@ -31,7 +29,6 @@ RUN mkdir -p /etc/howdy-nix-ci /nix/var/nix/gcroots \
 	&& printf '[safe]\n\tdirectory = *\n' > /etc/gitconfig
 
 ENV PATH="/nix/var/nix/gcroots/ci-runtime/bin:${PATH}"
-WORKDIR /
 
 LABEL org.opencontainers.image.source="https://github.com/nathawatc/howdy-next" \
 		org.opencontainers.image.description="Howdy Next Nix CI build image"

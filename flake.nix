@@ -121,7 +121,8 @@
           package = howdyNextFor system;
           ciRuntime = pkgs.buildEnv {
             name = "howdy-ci-runtime";
-            paths = [ pkgs.nodejs pkgs.jq ];
+            # Actions need Node, not npm or Corepack.
+            paths = [ pkgs.nodejs-slim pkgs.jq ];
           };
           inputs = (package.nativeBuildInputs or [ ]) ++ (package.buildInputs or [ ]);
         in
