@@ -6,6 +6,18 @@
 > [`../.agents/skills/run-local-ci/SKILL.md`](../.agents/skills/run-local-ci/SKILL.md). Run all
 > commands below from the repository root.
 
+## Workflows
+
+[CI](../.github/workflows/ci.yml) defines the triggers and sidebar groups. Each group calls a
+reusable workflow:
+
+- [Arch Linux x86_64](../.github/workflows/ci-native.yml): native compiler and build-type matrix
+- [Nix](../.github/workflows/ci-nix.yml): offline package verification
+- [Code Quality](../.github/workflows/ci-quality.yml): incremental clang-tidy and libFuzzer
+
+The native and quality workflows share the Arch runner and image defined in the caller.
+[Toolchain package versions](toolchain_packages.sh) feed both ccache fingerprints.
+
 ## Arch Linux
 
 ### Fresh Build
@@ -27,7 +39,7 @@ podman push \
 
 ## Nix
 
-The image tag follows `<nix-version>-<revision>` and must match `.github/workflows/ci.yml`.
+The image tag follows `<nix-version>-<revision>` and must match `.github/workflows/ci-nix.yml`.
 
 ### Fresh Build
 

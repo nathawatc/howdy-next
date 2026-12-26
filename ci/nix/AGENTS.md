@@ -5,12 +5,13 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md). Maintainer image build/push:
 
 ## Scope
 
-Covers `ci/nix/`, `nix/`, `flake.nix`, `flake.lock`, and `.github/workflows/ci.yml`.
+Covers `ci/nix/`, `nix/`, `flake.nix`, `flake.lock`, and `.github/workflows/ci-nix.yml`, called
+by `.github/workflows/ci.yml`.
 
 ## Invariants
 
 - Base `Containerfile` on the pinned `nixos/nix` version and tag published images
-  `<nix-version>-<revision>` matching `.github/workflows/ci.yml`.
+  `<nix-version>-<revision>` matching `.github/workflows/ci-nix.yml`.
 - Prebuild `ci-dependencies` and `ci-runtime`, never Howdy itself; run image build and
   `nix-store --gc` in a single layer.
 - Keep `check-prebuilt.sh` as the single fail-fast guard for stale or incomplete CI images.

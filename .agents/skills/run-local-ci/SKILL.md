@@ -5,17 +5,18 @@ description: Run CI checks locally in Podman containers. Use when reproducing or
 
 # Run Local CI
 
-Run all commands from the repository root. Each command mounts the source tree read-only, uses an
-isolated `0755` `tmpfs` for `/workspace/build` (`notmpcopyup` prevents Podman from copying a host
-`build/` tree into the container), and drops privileges to `nobody` with `setpriv` just like
-`.github/workflows/ci.yml`.
+Run all commands from the repository root. The Arch image comes from `.github/workflows/ci.yml`,
+which calls `ci-native.yml` for the build matrix and `ci-quality.yml` for clang-tidy and libFuzzer.
+Arch commands mount the source read-only with an isolated `0755` `tmpfs` for `/workspace/build`
+(`notmpcopyup` avoids copying the host build tree). Native and fuzz tests run as `nobody` via
+`setpriv`.
 
 ## Arch Native Verification
 
 Select `PRESET=release|debug|asan` and `CC`/`CXX` (`gcc`/`g++` or `clang`/`clang++`).
 
 ```sh
-ARCH_IMAGE=ghcr.io/nathawatc/howdy-next/ci-archlinux:latest
+ARCH_IMAGE=$(awk '/image:.*ci-archlinux:/ { print $2; exit }' .github/workflows/ci.yml)
 PRESET=release CC=gcc CXX=g++
 podman run --rm -i \
   -v "$PWD:/workspace:ro" \
@@ -67,7 +68,7 @@ Builds both libFuzzer targets and both fixed-input replay test targets under the
 runs the replay tests via CTest, and then runs each fuzzer for `-max_total_time=60`.
 
 ```sh
-ARCH_IMAGE=ghcr.io/nathawatc/howdy-next/ci-archlinux:latest
+ARCH_IMAGE=$(awk '/image:.*ci-archlinux:/ { print $2; exit }' .github/workflows/ci.yml)
 podman run --rm -i \
   -v "$PWD:/workspace:ro" \
   --mount type=tmpfs,destination=/workspace/build,tmpfs-mode=0755,notmpcopyup \
@@ -130,7 +131,7 @@ Pass a base commit (for example `BASE="$(git merge-base HEAD origin/main)"` on a
 `BASE=HEAD~1` on `main`).
 
 ```sh
-ARCH_IMAGE=ghcr.io/nathawatc/howdy-next/ci-archlinux:latest
+ARCH_IMAGE=$(awk '/image:.*ci-archlinux:/ { print $2; exit }' .github/workflows/ci.yml)
 BASE="$(git rev-parse HEAD~1)"
 podman run --rm \
   -v "$PWD:/workspace:ro" \
@@ -150,7 +151,7 @@ The Nix image contains prebuilt `ci-dependencies` and `ci-runtime`. Keep the net
 run `ci/nix/check-prebuilt.sh` before offline flake and package checks.
 
 ```sh
-NIX_IMAGE=$(awk '/image:.*ci-nix:/ { print $2; exit }' .github/workflows/ci.yml)
+NIX_IMAGE=$(awk '/image:.*ci-nix:/ { print $2; exit }' .github/workflows/ci-nix.yml)
 podman run --rm --network=none -v "$PWD:/workspace:ro" -w /workspace "$NIX_IMAGE" bash -euo pipefail -c '
   bash ci/nix/check-prebuilt.sh
   nix flake check --offline --no-update-lock-file --no-build --all-systems

@@ -1,0 +1,73 @@
+name: Nix CI
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  HOWDY_CI_ARTIFACTS: /tmp/ci-artifacts
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -Eeuo pipefail {0}
+
+jobs:
+  nix:
+    name: Package verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/nathawatc/howdy-next/ci-nix:2.36.1-1
+      env:
+        HOME: /root
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare diagnostics
+        run: mkdir -p "$HOWDY_CI_ARTIFACTS/nix"
+
+      - name: Show Nix runtime versions
+        run: |
+          {
+            nix --version
+            git --version
+            jq --version
+          } 2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix/versions.txt"
+
+      - name: Verify prebuilt dependencies
+        run: bash ci/nix/check-prebuilt.sh 2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix/check-prebuilt.log"
+
+      - name: Evaluate both Linux systems offline
+        run: |
+          nix flake check \
+            --offline \
+            --no-update-lock-file \
+            --no-build \
+            --all-systems \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix/flake-check.log"
+
+      - name: Build, test, and check x86_64 package installation offline
+        run: |
+          nix build \
+            --offline \
+            --no-update-lock-file \
+            --no-link \
+            --max-jobs auto \
+            --print-build-logs \
+            .#checks.x86_64-linux.package \
+            2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix/package.log"
+
+      - name: Upload Nix failure diagnostics
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-nix
+          path: ${{ env.HOWDY_CI_ARTIFACTS }}/nix
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 7
