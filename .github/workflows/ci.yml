@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  native:
+  archlinux:
     name: Arch Linux x86_64
     uses: ./.github/workflows/ci-native.yml
     with:
@@ -24,7 +24,7 @@ jobs:
       architecture: &arch-cpu x86_64
       save-model-cache: true
 
-  archlinux-arm:
+  archlinuxarm:
     name: Arch Linux ARM
     uses: ./.github/workflows/ci-native.yml
     with:
@@ -36,6 +36,8 @@ jobs:
   nix:
     name: Nix
     uses: ./.github/workflows/ci-nix.yml
+    with:
+      image: ghcr.io/nathawatc/howdy-next/ci-nix:2.36.1-1
 
   quality:
     name: Code Quality

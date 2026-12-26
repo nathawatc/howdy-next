@@ -1,140 +1,20 @@
 ---
 name: run-local-ci
-description: Run CI checks locally in Podman containers. Use for native Arch Linux x86_64 or ARM builds, containerized clang-tidy, fuzzing, or offline Nix package checks.
+description: >-
+  Run local CI, individual native builds, incremental clang-tidy, fuzzing or offline Nix checks,
+  and maintain CI images.
 ---
 
 # Run Local CI
 
-Run all commands from the repository root. The Arch image comes from `.github/workflows/ci.yml`,
-which calls `ci-native.yml` for the build matrix and `ci-quality.yml` for clang-tidy and libFuzzer.
-Arch commands mount the source read-only with an isolated `0755` `tmpfs` for `/workspace/build`
-(`notmpcopyup` avoids copying the host build tree). Native and fuzz tests run as `nobody` via
-`setpriv`.
+Use [the CLI](../../../ci/tools/main.py) with Python 3.11+ and the dependencies in
+[requirements.txt](../../../requirements.txt). Container checks require local Podman.
+Read `ci/tools/main.py --help` and the selected command's help before running it.
 
-## Arch Native Verification
-
-Use a native x86_64 or AArch64 host, never emulation. [The local runner](../../../ci/archlinux/verify.sh)
-selects the host image from the caller and creates a fresh build tree for each invocation.
-
-Run `ci/archlinux/verify.sh debug gcc g++` for an offline build with a local image. For full verification,
-allow the pinned model downloads and require offline verification and actual inference in each job:
-
-```sh
-(
-  set -e
-  export PINNED_MODELS=1
-  ci/archlinux/verify.sh release gcc g++
-  ci/archlinux/verify.sh debug gcc g++
-  ci/archlinux/verify.sh release clang clang++
-  ci/archlinux/verify.sh debug clang clang++
-  ci/archlinux/verify.sh asan clang clang++
-)
-```
-
-The following two Code Quality checks use the x86_64 host and image only.
-
-## Fuzzing
-
-Builds both libFuzzer targets and both fixed-input replay test targets under the `fuzz` preset,
-runs the replay tests via CTest, and then runs each fuzzer for `-max_total_time=60`.
-
-```sh
-ARCH_IMAGE=$(awk '/image:.*ci-archlinux:/ { print $NF; exit }' .github/workflows/ci.yml)
-podman run --rm -i \
-  -v "$PWD:/workspace:ro" \
-  --mount type=tmpfs,destination=/workspace/build,tmpfs-mode=0755,notmpcopyup \
-  --mount type=tmpfs,destination=/tmp/ccache,tmpfs-mode=0755 \
-  --mount type=tmpfs,destination=/tmp/ci-home,tmpfs-mode=0700 \
-  --mount type=tmpfs,destination=/tmp/ci-artifacts,tmpfs-mode=0755 \
-  -w /workspace "$ARCH_IMAGE" bash -euo pipefail -s <<'EOF'
-ci_uid=$(id -u nobody)
-ci_gid=$(id -g nobody)
-chown "$ci_uid:$ci_gid" /workspace/build /tmp/ccache /tmp/ci-home /tmp/ci-artifacts
-git config --system --add safe.directory /workspace
-setpriv --reuid="$ci_uid" --regid="$ci_gid" --init-groups \
-  env HOME=/tmp/ci-home CCACHE_DIR=/tmp/ccache CCACHE_MAXSIZE=100M CCACHE_COMPRESS=1 \
-  CC=clang CXX=clang++ \
-  bash -euo pipefail -c '
-    cmake --preset fuzz -DHOWDY_WARNINGS_AS_ERRORS=ON
-    cmake --build --preset fuzz --target \
-      howdy_runtime_descriptor_message_fuzzer \
-      howdy_config_key_file_fuzzer \
-      howdy_runtime_descriptor_message_fuzz_replay \
-      howdy_config_key_file_fuzz_replay \
-      --parallel "$(nproc)"
-    ctest --preset fuzz --no-tests=error -R "fuzz-replay$" \
-      --output-junit /tmp/ci-artifacts/ctest.xml
-  '
-python3 - /tmp/ci-artifacts/ctest.xml <<'PY'
-import sys, xml.etree.ElementTree as ET
-root = ET.parse(sys.argv[1]).getroot()
-if root.tag != "testsuite":
-    sys.exit(f"Unexpected JUnit root element: {root.tag}")
-tests = int(root.attrib["tests"])
-skipped = int(root.attrib["skipped"])
-disabled = int(root.attrib.get("disabled", "0"))
-failures = int(root.attrib["failures"])
-errors = int(root.attrib.get("errors", "0"))
-if tests < 1 or skipped != 0 or disabled != 0 or failures != 0 or errors != 0:
-    sys.exit(
-        f"Invalid CTest JUnit summary: tests={tests} skipped={skipped} "
-        f"disabled={disabled} failures={failures} errors={errors}"
-    )
-PY
-setpriv --reuid="$ci_uid" --regid="$ci_gid" --init-groups \
-  env HOME=/tmp/ci-home \
-  bash -euo pipefail -c '
-    for target in howdy_runtime_descriptor_message_fuzzer howdy_config_key_file_fuzzer; do
-      mkdir -p "build/fuzz/corpus/$target" "/tmp/ci-artifacts/$target"
-      ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
-        timeout --foreground --kill-after=5s 75s \
-        "./build/fuzz/fuzzers/$target" \
-        -max_total_time=60 -artifact_prefix="/tmp/ci-artifacts/$target/" \
-        "build/fuzz/corpus/$target"
-    done
-  '
-EOF
-```
-
-## Incremental Clang-Tidy
-
-Pass a base commit (for example `BASE="$(git merge-base HEAD origin/main)"` on a branch or
-`BASE=HEAD~1` on `main`).
-
-```sh
-ARCH_IMAGE=$(awk '/image:.*ci-archlinux:/ { print $NF; exit }' .github/workflows/ci.yml)
-BASE="$(git rev-parse HEAD~1)"
-podman run --rm \
-  -v "$PWD:/workspace:ro" \
-  --mount type=tmpfs,destination=/workspace/build,tmpfs-mode=0755,notmpcopyup \
-  -e BASE="$BASE" \
-  -w /workspace "$ARCH_IMAGE" bash -euo pipefail -c '
-    git config --system --add safe.directory /workspace
-    cmake --preset debug
-    cmake --build --preset debug --target howdy_version_metadata
-    cmake -DBUILD_DIR=build/debug -DBASE="$BASE" -P cmake/tidy_incremental.cmake
-  '
-```
-
-## Nix Offline Verification
-
-The Nix image contains prebuilt `ci-dependencies` and `ci-runtime`. Keep the network disabled and
-run `ci/nix/check-prebuilt.sh` before offline flake and package checks.
-
-```sh
-NIX_IMAGE=$(awk '/image:.*ci-nix:/ { print $2; exit }' .github/workflows/ci-nix.yml)
-podman run --rm --network=none -v "$PWD:/workspace:ro" -w /workspace "$NIX_IMAGE" bash -euo pipefail -c '
-  bash ci/nix/check-prebuilt.sh
-  nix flake check --offline --no-update-lock-file --no-build --all-systems
-  nix build --offline --no-update-lock-file --no-link --max-jobs auto --print-build-logs \
-    .#checks.x86_64-linux.package
-'
-```
-
-## Done Criteria
-
-- The selected container command exits 0.
-- Normal tests run as non-root (`nobody`), discover tests (`--no-tests=error`), and skip none.
-- Both fuzz targets and both fixed-input replay tests run when fuzzing is selected.
-- If `check-prebuilt.sh` fails or Arch dependencies changed, report that the maintainer image needs
-  rebuilding; image build and push commands remain maintainer-only in `ci/README.md`.
+- Choose a single [matrix ID](../../../.github/workflows/ci-native.yml) for focused iteration.
+  Full native verification needs network access for pinned models. Report the host architecture
+  and checks actually run; a local run covers only that host's jobs.
+- Use existing local images for contributor checks. Report missing images, stale Nix inputs or
+  changed dependencies to the maintainer rather than pulling or provisioning during a check.
+- For image maintenance, apply [the release gates](../../../ci/AGENTS.md#images) and the target's
+  trust requirements. Obtain explicit authorization before publishing.

@@ -1,7 +1,6 @@
-# Pin the inspected linux/arm64 manifest of docker.io/lfdevs/archlinuxarm:base-devel.
-FROM docker.io/lfdevs/archlinuxarm@sha256:09d44afd3d912d371f301a3f8b6b4e975b8e0a762aaf98e6227ff6ac2d1a1b96
+FROM docker.io/lfdevs/archlinuxarm:base-devel
 
-RUN --mount=type=bind,source=ci/archlinux/provision.sh,target=/tmp/provision.sh \
+RUN --mount=type=bind,source=ci/internal/provision.sh,target=/tmp/provision.sh \
 	test "$(uname -m)" = aarch64 \
 	&& bash /tmp/provision.sh
 

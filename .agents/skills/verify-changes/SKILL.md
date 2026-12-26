@@ -24,14 +24,9 @@ description: Build, test, and run incremental clang-tidy locally. Use when compi
    ctest --preset debug
    ```
 
-3. **Incremental clang-tidy** — run for changed C/C++ files or lint configuration. The shared
-   script runs full clang-tidy when a `.clang-tidy` file changes, locally and in GitHub CI.
-   Use `build/debug` because release fortification triggers false positives:
-
-   ```sh
-   cmake --build --preset debug --target howdy_version_metadata
-   cmake -DBUILD_DIR=build/debug -DBASE="$(git merge-base HEAD main)" -P cmake/tidy_incremental.cmake
-   ```
+3. **Incremental clang-tidy** — for changed C/C++ files or lint configuration, follow
+   [local CI](../run-local-ci/SKILL.md) for `ci/tools/main.py tidy`. A `.clang-tidy` change
+   triggers a full scan.
 
 4. **Additional checks** — use release or ASan when the change calls for them. Follow
    `run-fuzzers` for changes to the protocol decoder or INI editor and `run-privileged-e2e`

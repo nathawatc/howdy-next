@@ -1,6 +1,6 @@
 FROM docker.io/library/archlinux:latest
 
-RUN --mount=type=bind,source=ci/archlinux/provision.sh,target=/tmp/provision.sh \
+RUN --mount=type=bind,source=ci/internal/provision.sh,target=/tmp/provision.sh \
 	bash /tmp/provision.sh
 
 LABEL org.opencontainers.image.source="https://github.com/nathawatc/howdy-next" \

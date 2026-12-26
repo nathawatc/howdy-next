@@ -7,6 +7,10 @@
 # Generated translation template
 /src/pam/po/howdy.pot
 
+# Python virtual environments
+.venv/
+venv/
+
 # Local cache and temporary files
 /.cache/
 *.tmp

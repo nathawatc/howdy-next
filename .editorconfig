@@ -20,6 +20,9 @@ indent_size = 2
 indent_style = space
 indent_size = 2
 
+[*.py]
+indent_style = space
+
 # Markdown rules: Matches .rumdl.toml ([MD013] line-length=100); 2-space list indentation
 [*.md]
 indent_style = space

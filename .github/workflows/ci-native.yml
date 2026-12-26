@@ -24,9 +24,6 @@ permissions:
 
 env:
   CCACHE_DIR: /tmp/ccache
-  CCACHE_COMPRESS: "1"
-  HOWDY_CI_USER: nobody
-  HOWDY_CI_HOME: /tmp/ci-home
   HOWDY_CI_ARTIFACTS: /tmp/ci-artifacts
 
 defaults:
@@ -70,8 +67,8 @@ jobs:
             cxx: clang++
             preset: asan
     env:
-      CCACHE_MAXSIZE: 200M
       HOWDY_FACE_MODEL_FIXTURE_DIR: /tmp/howdy-face-models
+      ARCHITECTURE: ${{ inputs.architecture }}
       DISTRIBUTION: ${{ inputs.distribution }}
       BUILD_ID: ${{ inputs.distribution }}-${{ inputs.architecture }}-${{ matrix.id }}
       MATRIX_ID: ${{ matrix.id }}
@@ -85,12 +82,7 @@ jobs:
 
       - name: Fingerprint container toolchain
         id: env
-        run: |
-          toolchain_hash=$(
-            bash ci/toolchain_packages.sh "$DISTRIBUTION" \
-              | sha256sum | cut -c1-16
-          )
-          echo "toolchain_hash=$toolchain_hash" >> "$GITHUB_OUTPUT"
+        run: bash ci/internal/toolchain_packages.sh "$DISTRIBUTION" --fingerprint >> "$GITHUB_OUTPUT"
 
       # Pull requests restore main's cache without saving so they cannot evict it.
       - name: Restore ccache
@@ -109,94 +101,10 @@ jobs:
           path: ${{ env.HOWDY_FACE_MODEL_FIXTURE_DIR }}
           key: face-models-v1-${{ hashFiles('src/model_assets/include/model_assets/opencv_model_manifest.hpp') }}
 
-      - name: Prepare non-root build environment
-        id: prep
-        run: |
-          ci_uid=$(id -u "$HOWDY_CI_USER")
-          ci_gid=$(id -g "$HOWDY_CI_USER")
-          echo "HOWDY_CI_UID=$ci_uid" >> "$GITHUB_ENV"
-          echo "HOWDY_CI_GID=$ci_gid" >> "$GITHUB_ENV"
-          install -d -m 0755 -o "$ci_uid" -g "$ci_gid" \
-            "$GITHUB_WORKSPACE/build" \
-            "$CCACHE_DIR" \
-            "$HOWDY_FACE_MODEL_FIXTURE_DIR" \
-            "$HOWDY_CI_ARTIFACTS/$MATRIX_ID"
-          install -d -m 0700 -o "$ci_uid" -g "$ci_gid" "$HOWDY_CI_HOME"
-          chown -R "$ci_uid:$ci_gid" "$CCACHE_DIR" "$HOWDY_FACE_MODEL_FIXTURE_DIR"
-          git config --system --add safe.directory "$GITHUB_WORKSPACE"
-
-      - name: Show toolchain and versions
-        run: |
-          {
-            printf 'effective test identity: '
-            setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups id
-            printf '\n'
-            gcc --version
-            clang --version
-            cmake --version
-            ctest --version
-            ccache --version
-            pkg-config --version
-            bash ci/toolchain_packages.sh "$DISTRIBUTION"
-          } 2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/toolchain.txt"
-
-      - name: Configure ${{ matrix.name }}
-        run: |
-          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
-            env HOME="$HOWDY_CI_HOME" CC="$MATRIX_CC" CXX="$MATRIX_CXX" \
-            cmake --preset "$MATRIX_PRESET" -DHOWDY_WARNINGS_AS_ERRORS=ON \
-            2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/configure.log"
-
-      - name: Build ${{ matrix.name }}
-        run: |
-          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
-            env HOME="$HOWDY_CI_HOME" \
-            cmake --build --preset "$MATRIX_PRESET" --parallel "$(nproc)" \
-            2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/build.log"
-
-      - name: Prepare and verify pinned face models as non-root
-        run: |
-          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
-            env HOME="$HOWDY_CI_HOME" \
-            "build/$MATRIX_PRESET/src/cli/tests/howdy_download_models_test" \
-            ${{ steps.models.outputs.cache-hit == 'true' && '--verify-fixtures' || '--download-fixtures' }} \
-            "$HOWDY_FACE_MODEL_FIXTURE_DIR"
-
-      - name: Test ${{ matrix.name }} as non-root
-        run: |
-          test "$(setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups id -u)" != 0
-          junit="$HOWDY_CI_ARTIFACTS/$MATRIX_ID/ctest.xml"
-          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
-            env HOME="$HOWDY_CI_HOME" \
-            ctest --preset "$MATRIX_PRESET" --no-tests=error \
-            --output-junit "$junit" \
-            2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/ctest.log"
-          python3 - "$junit" <<'PY'
-          import sys, xml.etree.ElementTree as ET
-          root = ET.parse(sys.argv[1]).getroot()
-          if root.tag != "testsuite":
-              sys.exit(f"Unexpected JUnit root element: {root.tag}")
-          output = root.findtext("testcase[@name='native-face-model']/system-out", "")
-          if "Pinned ONNX inference passed" not in output.splitlines():
-              sys.exit("native-face-model did not run pinned ONNX inference")
-          tests = int(root.attrib["tests"])
-          skipped = int(root.attrib["skipped"])
-          disabled = int(root.attrib.get("disabled", "0"))
-          failures = int(root.attrib["failures"])
-          errors = int(root.attrib.get("errors", "0"))
-          if tests < 1 or skipped != 0 or disabled != 0 or failures != 0 or errors != 0:
-              sys.exit(
-                  f"Invalid CTest JUnit summary: tests={tests} skipped={skipped} "
-                  f"disabled={disabled} failures={failures} errors={errors}"
-              )
-          PY
-
-      - name: Show ccache statistics
-        if: always() && steps.prep.outcome == 'success'
-        run: |
-          setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
-            env HOME="$HOWDY_CI_HOME" ccache --show-stats \
-            2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/ccache.txt"
+      - name: Build, prepare pinned models and test as non-root
+        env:
+          MODEL_MODE: ${{ steps.models.outputs.cache-hit == 'true' && 'verify' || 'download' }}
+        run: bash ci/internal/build.sh "$MATRIX_ID" "$MATRIX_PRESET" "$MATRIX_CC" "$MATRIX_CXX" "$MODEL_MODE"
 
       - name: Collect CTest failure logs
         if: failure()

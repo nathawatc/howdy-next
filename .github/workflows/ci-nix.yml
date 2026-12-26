@@ -2,6 +2,10 @@ name: Nix CI
 
 on:
   workflow_call:
+    inputs:
+      image:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
-      image: ghcr.io/nathawatc/howdy-next/ci-nix:2.36.1-1
+      image: ${{ inputs.image }}
       env:
         HOME: /root
     steps:
@@ -27,39 +31,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Prepare diagnostics
-        run: mkdir -p "$HOWDY_CI_ARTIFACTS/nix"
-
-      - name: Show Nix runtime versions
-        run: |
-          {
-            nix --version
-            git --version
-            jq --version
-          } 2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix/versions.txt"
-
-      - name: Verify prebuilt dependencies
-        run: bash ci/nix/check-prebuilt.sh 2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix/check-prebuilt.log"
-
-      - name: Evaluate both Linux systems offline
-        run: |
-          nix flake check \
-            --offline \
-            --no-update-lock-file \
-            --no-build \
-            --all-systems \
-            2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix/flake-check.log"
-
-      - name: Build, test, and check x86_64 package installation offline
-        run: |
-          nix build \
-            --offline \
-            --no-update-lock-file \
-            --no-link \
-            --max-jobs auto \
-            --print-build-logs \
-            .#checks.x86_64-linux.package \
-            2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix/package.log"
+      - name: Verify prebuilt dependencies, flake and x86_64 package offline
+        run: bash ci/internal/nix.sh
 
       - name: Upload Nix failure diagnostics
         if: failure()

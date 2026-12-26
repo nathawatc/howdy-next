@@ -33,7 +33,9 @@ pacman -Syu --needed --noconfirm \
 	gettext \
 	git \
 	libevdev \
+	libgcc \
 	'libinih>=59' \
+	libstdc++ \
 	make \
 	nodejs \
 	util-linux \

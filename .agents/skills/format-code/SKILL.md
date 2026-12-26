@@ -1,6 +1,8 @@
 ---
 name: format-code
-description: Format and lint touched files. Use after editing C/C++, CMake, Markdown, or shell scripts, or when checking formatting and style.
+description: >-
+  Format and lint touched files. Use after editing C/C++, CMake, Markdown, Python, or shell scripts,
+  or when checking formatting, style, or Python types.
 ---
 
 # Format and Lint Code
@@ -48,9 +50,18 @@ first with `git status --short`.
    shfmt -w .
    ```
 
+5. **Python (`*.py`)** — format and lint touched files with Ruff, then type-check with BasedPyright:
+
+   ```sh
+   ruff format <files...>
+   ruff check <files...>
+   basedpyright
+   ```
+
 ## Done Criteria
 
-- Every touched C/C++, CMake, Markdown, and shell file is formatted cleanly.
+- Every touched C/C++, CMake, Markdown, Python, and shell file is formatted cleanly.
+- `ruff check` and `basedpyright` report zero errors and warnings.
 - CMake column check reports zero lines over 100 columns.
 - `rumdl check` and `shellcheck` exit 0 with zero diagnostics.
 - `git diff` contains only intended formatting and code changes.
