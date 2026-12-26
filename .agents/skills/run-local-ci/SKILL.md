@@ -1,6 +1,6 @@
 ---
 name: run-local-ci
-description: Run CI checks locally in Podman containers. Use when reproducing or validating Arch Linux CI builds, containerized clang-tidy, fuzzing, or offline Nix package checks.
+description: Run CI checks locally in Podman containers. Use for native Arch Linux x86_64 or ARM builds, containerized clang-tidy, fuzzing, or offline Nix package checks.
 ---
 
 # Run Local CI
@@ -13,54 +13,25 @@ Arch commands mount the source read-only with an isolated `0755` `tmpfs` for `/w
 
 ## Arch Native Verification
 
-Select `PRESET=release|debug|asan` and `CC`/`CXX` (`gcc`/`g++` or `clang`/`clang++`).
+Use a native x86_64 or AArch64 host, never emulation. [The local runner](../../../ci/archlinux/verify.sh)
+selects the host image from the caller and creates a fresh build tree for each invocation.
+
+Run `ci/archlinux/verify.sh debug gcc g++` for an offline build with a local image. For full verification,
+allow the pinned model downloads and require offline verification and actual inference in each job:
 
 ```sh
-ARCH_IMAGE=$(awk '/image:.*ci-archlinux:/ { print $2; exit }' .github/workflows/ci.yml)
-PRESET=release CC=gcc CXX=g++
-podman run --rm -i \
-  -v "$PWD:/workspace:ro" \
-  --mount type=tmpfs,destination=/workspace/build,tmpfs-mode=0755,notmpcopyup \
-  --mount type=tmpfs,destination=/tmp/ccache,tmpfs-mode=0755 \
-  --mount type=tmpfs,destination=/tmp/ci-home,tmpfs-mode=0700 \
-  --mount type=tmpfs,destination=/tmp/ci-artifacts,tmpfs-mode=0755 \
-  -e PRESET="$PRESET" -e CC="$CC" -e CXX="$CXX" \
-  -w /workspace "$ARCH_IMAGE" bash -euo pipefail -s <<'EOF'
-ci_uid=$(id -u nobody)
-ci_gid=$(id -g nobody)
-chown "$ci_uid:$ci_gid" /workspace/build /tmp/ccache /tmp/ci-home /tmp/ci-artifacts
-git config --system --add safe.directory /workspace
-setpriv --reuid="$ci_uid" --regid="$ci_gid" --init-groups \
-  env HOME=/tmp/ci-home CCACHE_DIR=/tmp/ccache CCACHE_MAXSIZE=200M CCACHE_COMPRESS=1 \
-  bash -euo pipefail -c '
-    cmake --preset "$PRESET" -DHOWDY_WARNINGS_AS_ERRORS=ON
-    cmake --build --preset "$PRESET" --parallel "$(nproc)"
-    ctest --preset "$PRESET" --no-tests=error --output-junit /tmp/ci-artifacts/ctest.xml
-  '
-python3 - /tmp/ci-artifacts/ctest.xml <<'PY'
-import sys, xml.etree.ElementTree as ET
-root = ET.parse(sys.argv[1]).getroot()
-if root.tag != "testsuite":
-    sys.exit(f"Unexpected JUnit root element: {root.tag}")
-tests = int(root.attrib["tests"])
-skipped = int(root.attrib["skipped"])
-disabled = int(root.attrib.get("disabled", "0"))
-failures = int(root.attrib["failures"])
-errors = int(root.attrib.get("errors", "0"))
-if tests < 1 or skipped != 0 or disabled != 0 or failures != 0 or errors != 0:
-    sys.exit(
-        f"Invalid CTest JUnit summary: tests={tests} skipped={skipped} "
-        f"disabled={disabled} failures={failures} errors={errors}"
-    )
-PY
-EOF
+(
+  set -e
+  export PINNED_MODELS=1
+  ci/archlinux/verify.sh release gcc g++
+  ci/archlinux/verify.sh debug gcc g++
+  ci/archlinux/verify.sh release clang clang++
+  ci/archlinux/verify.sh debug clang clang++
+  ci/archlinux/verify.sh asan clang clang++
+)
 ```
 
-Local runs stay offline by default. To reproduce native CI’s pinned inference check, mount a
-verified model directory with `-v /absolute/path/to/models:/fixtures:ro` and pass
-`-e HOWDY_FACE_MODEL_FIXTURE_DIR=/fixtures` to `podman run`. Inside the non-root shell, before
-CTest, run `"build/$PRESET/src/cli/tests/howdy_download_models_test" --verify-fixtures /fixtures`.
-Check `native-face-model`’s JUnit output for `Pinned ONNX inference passed`.
+The following two Code Quality checks use the x86_64 host and image only.
 
 ## Fuzzing
 
@@ -68,7 +39,7 @@ Builds both libFuzzer targets and both fixed-input replay test targets under the
 runs the replay tests via CTest, and then runs each fuzzer for `-max_total_time=60`.
 
 ```sh
-ARCH_IMAGE=$(awk '/image:.*ci-archlinux:/ { print $2; exit }' .github/workflows/ci.yml)
+ARCH_IMAGE=$(awk '/image:.*ci-archlinux:/ { print $NF; exit }' .github/workflows/ci.yml)
 podman run --rm -i \
   -v "$PWD:/workspace:ro" \
   --mount type=tmpfs,destination=/workspace/build,tmpfs-mode=0755,notmpcopyup \
@@ -131,7 +102,7 @@ Pass a base commit (for example `BASE="$(git merge-base HEAD origin/main)"` on a
 `BASE=HEAD~1` on `main`).
 
 ```sh
-ARCH_IMAGE=$(awk '/image:.*ci-archlinux:/ { print $2; exit }' .github/workflows/ci.yml)
+ARCH_IMAGE=$(awk '/image:.*ci-archlinux:/ { print $NF; exit }' .github/workflows/ci.yml)
 BASE="$(git rev-parse HEAD~1)"
 podman run --rm \
   -v "$PWD:/workspace:ro" \

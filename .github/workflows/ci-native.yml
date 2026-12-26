@@ -15,6 +15,9 @@ on:
       architecture:
         required: true
         type: string
+      save-model-cache:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -215,7 +218,10 @@ jobs:
           retention-days: 7
 
       - name: Save pinned face models on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && strategy.job-index == 0 && steps.models.outputs.cache-hit != 'true'
+        if: >-
+          inputs.save-model-cache && strategy.job-index == 0 &&
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          steps.models.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.HOWDY_FACE_MODEL_FIXTURE_DIR }}

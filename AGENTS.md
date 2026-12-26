@@ -12,8 +12,8 @@ local guides add detail without relaxing these invariants.
   tests
 - [`src/pam/AGENTS.md`](src/pam/AGENTS.md): PAM module, prompt handling, process runtime, translations, and
   tests
-- [`ci/archlinux/AGENTS.md`](ci/archlinux/AGENTS.md): Arch Linux CI image, `ci.yml` caller,
-  `ci-native.yml` and `ci-quality.yml` workflows
+- [`ci/archlinux/AGENTS.md`](ci/archlinux/AGENTS.md): Arch Linux x86_64 and ARM CI images,
+  `ci.yml` caller, `ci-native.yml` and `ci-quality.yml` workflows
 - [`ci/nix/AGENTS.md`](ci/nix/AGENTS.md): Nix CI image, flake, `nix/` derivations, and `ci-nix.yml`
 - [`docs/INVARIANTS.md`](docs/INVARIANTS.md): registered invariants (`INV-`), upstream constraints
   (`UPS-`), module tiers, and the feature map

@@ -1,35 +1,7 @@
 FROM docker.io/library/archlinux:latest
 
-# qt6-base provides the Qt 6 backend that Arch's OpenCV HighGUI uses, and `howdy test` shows its
-# preview through HighGUI. Keep it even though no CMake target names Qt.
-# Only glibc needs reinstalling: the base image skips the locale sources used by locale-gen.
-RUN pacman -Syu --needed --noconfirm \
-		'cmake>=3.31' \
-		ccache \
-		'clang>=23' \
-		'curl>=7.85.0' \
-		gcc \
-		gettext \
-		git \
-		libevdev \
-		'libinih>=59' \
-		make \
-		nodejs \
-		util-linux \
-		openssl \
-		'opencv>=5.0.0' \
-		pam \
-		pkgconf \
-		python \
-		qt6-base \
-		'yyjson>=0.12.0' \
-	&& sed -i 's|usr/share/i18n/\*|& !usr/share/i18n/locales/nl_NL !usr/share/i18n/locales/th_TH|' /etc/pacman.conf \
-	&& pacman -S --noconfirm 'glibc>=2.36' \
-	&& sed -Ei '/^#(nl_NL|th_TH)\.UTF-8 UTF-8/s/^#//' /etc/locale.gen \
-	&& locale-gen \
-	&& LC_ALL=nl_NL.UTF-8 locale decimal_point | grep -Fxq ',' \
-	&& locale -a | grep -Fxq th_TH.utf8 \
-	&& rm -rf /var/cache/pacman/pkg/*
+RUN --mount=type=bind,source=ci/archlinux/provision.sh,target=/tmp/provision.sh \
+	bash /tmp/provision.sh
 
 LABEL org.opencontainers.image.source="https://github.com/nathawatc/howdy-next" \
 	  org.opencontainers.image.description="Howdy Next Arch Linux CI build image"

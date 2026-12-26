@@ -17,11 +17,21 @@ jobs:
   native:
     name: Arch Linux x86_64
     uses: ./.github/workflows/ci-native.yml
-    with: &arch-x86_64
-      runner: ubuntu-latest
-      image: ghcr.io/nathawatc/howdy-next/ci-archlinux:latest
+    with:
+      runner: &arch-runner ubuntu-latest
+      image: &arch-image ghcr.io/nathawatc/howdy-next/ci-archlinux:latest
+      distribution: &arch-distro arch
+      architecture: &arch-cpu x86_64
+      save-model-cache: true
+
+  archlinux-arm:
+    name: Arch Linux ARM
+    uses: ./.github/workflows/ci-native.yml
+    with:
+      runner: ubuntu-26.04-arm
+      image: ghcr.io/nathawatc/howdy-next/ci-archlinuxarm:latest
       distribution: arch
-      architecture: x86_64
+      architecture: aarch64
 
   nix:
     name: Nix
@@ -30,4 +40,8 @@ jobs:
   quality:
     name: Code Quality
     uses: ./.github/workflows/ci-quality.yml
-    with: *arch-x86_64
+    with:
+      runner: *arch-runner
+      image: *arch-image
+      distribution: *arch-distro
+      architecture: *arch-cpu
