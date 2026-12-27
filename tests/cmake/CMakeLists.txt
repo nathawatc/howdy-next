@@ -25,10 +25,12 @@ if(NOT CMAKE_CROSSCOMPILING)
  )
   add_executable(howdy_test_outcome_probe test_outcome_probe.cpp)
   howdy_configure_test_target(howdy_test_outcome_probe)
+  add_dependencies(howdy_test_outcome_probe howdy_docs_integration_test)
   add_test(NAME native-test-outcomes COMMAND "${CMAKE_COMMAND}"
     "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
     "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/test-outcomes"
     "-DPROBE=$<TARGET_FILE:howdy_test_outcome_probe>"
+    "-DDOCS_TEST=$<TARGET_FILE:howdy_docs_integration_test>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/test_outcomes_test.cmake")
   if(NOT HOWDY_GIT_EXECUTABLE STREQUAL "")
     add_test(

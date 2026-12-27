@@ -160,25 +160,7 @@ jobs:
             ctest --preset "$MATRIX_PRESET" --no-tests=error \
             --output-junit "$junit" \
             2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/ctest.log"
-          python3 - "$junit" <<'PY'
-          import sys, xml.etree.ElementTree as ET
-          root = ET.parse(sys.argv[1]).getroot()
-          if root.tag != "testsuite":
-              sys.exit(f"Unexpected JUnit root element: {root.tag}")
-          output = root.findtext("testcase[@name='native-face-model']/system-out", "")
-          if "Pinned ONNX inference passed" not in output.splitlines():
-              sys.exit("native-face-model did not run pinned ONNX inference")
-          tests = int(root.attrib["tests"])
-          skipped = int(root.attrib["skipped"])
-          disabled = int(root.attrib.get("disabled", "0"))
-          failures = int(root.attrib["failures"])
-          errors = int(root.attrib.get("errors", "0"))
-          if tests < 1 or skipped != 0 or disabled != 0 or failures != 0 or errors != 0:
-              sys.exit(
-                  f"Invalid CTest JUnit summary: tests={tests} skipped={skipped} "
-                  f"disabled={disabled} failures={failures} errors={errors}"
-              )
-          PY
+          python3 ci/check_ctest.py --pinned "$junit"
 
       - name: Show ccache statistics
         if: always() && steps.prep.outcome == 'success'
@@ -293,22 +275,7 @@ jobs:
             ctest --preset fuzz --no-tests=error -R 'fuzz-replay$' \
             --output-junit "$junit" \
             2>&1 | tee "$HOWDY_CI_ARTIFACTS/fuzz/ctest.log"
-          python3 - "$junit" <<'PY'
-          import sys, xml.etree.ElementTree as ET
-          root = ET.parse(sys.argv[1]).getroot()
-          if root.tag != "testsuite":
-              sys.exit(f"Unexpected JUnit root element: {root.tag}")
-          tests = int(root.attrib["tests"])
-          skipped = int(root.attrib["skipped"])
-          disabled = int(root.attrib.get("disabled", "0"))
-          failures = int(root.attrib["failures"])
-          errors = int(root.attrib.get("errors", "0"))
-          if tests < 1 or skipped != 0 or disabled != 0 or failures != 0 or errors != 0:
-              sys.exit(
-                  f"Invalid CTest JUnit summary: tests={tests} skipped={skipped} "
-                  f"disabled={disabled} failures={failures} errors={errors}"
-              )
-          PY
+          python3 ci/check_ctest.py "$junit"
 
       - name: Run bounded libFuzzer targets as non-root
         run: |
@@ -454,7 +421,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
-      image: ghcr.io/nathawatc/howdy-next/ci-nix:2.36.1-1
+      image: ghcr.io/nathawatc/howdy-next/ci-nix:2.36.1-2
       env:
         HOME: /root
     steps:

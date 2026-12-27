@@ -29,6 +29,8 @@ howdy_add_native_test(
  face_model_test.cpp
  face_model_environment_test.cpp
 )
+add_test(NAME native-face-model-pinned COMMAND howdy_face_model_test --pinned)
+set_tests_properties(native-face-model-pinned PROPERTIES SKIP_RETURN_CODE 77)
 target_link_libraries(
   howdy_face_model_test PRIVATE
     howdy_vision howdy_runtime_paths howdy_config_schema howdy_model_assets howdy_support

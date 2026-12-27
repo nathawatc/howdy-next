@@ -14,6 +14,7 @@ RUN pacman -Syu --needed --noconfirm \
 		libevdev \
 		'libinih>=59' \
 		make \
+		mandoc \
 		nodejs \
 		util-linux \
 		openssl \

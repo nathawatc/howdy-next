@@ -3,7 +3,6 @@
 
 #include <exception>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -54,12 +53,13 @@ auto main(int argc, char **argv) -> int {
 		}
 
 		const auto blocked_parent = root / "blocked";
-		std::ofstream(blocked_parent) << "not a directory\n";
+		Require(howdy::test::WriteFile(blocked_parent, "not a directory\n"),
+		        "create blocked parent");
 		auto blocked_command = command;
 		blocked_command.insert(blocked_command.end(),
 		                       {"--output-dir", (blocked_parent / "output").string()});
 		const auto blocked = howdy::test::integration::RunProcess(blocked_command);
-		Require(blocked.status != 0, "filesystem failure unexpectedly succeeded");
+		Require(blocked.status == 1, "expected filesystem failure: " + blocked.output);
 		return 0;
 	} catch (const std::exception &error) {
 		std::cerr << error.what() << '\n';

@@ -5,6 +5,7 @@ RUN --mount=type=bind,source=flake.nix,target=/prewarm/flake.nix \
 	--mount=type=bind,source=flake.lock,target=/prewarm/flake.lock \
 	--mount=type=bind,source=CMakeLists.txt,target=/prewarm/CMakeLists.txt \
 	--mount=type=bind,source=nix,target=/prewarm/nix \
+	--mount=type=bind,source=src/model_assets/include/model_assets,target=/prewarm/src/model_assets/include/model_assets \
 	printf '%s\n' \
 		'experimental-features = nix-command flakes' \
 		'allow-import-from-derivation = false' \

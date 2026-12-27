@@ -236,7 +236,7 @@ namespace {
 			const auto before = snapshot();
 			const auto start  = std::chrono::steady_clock::now();
 			const auto result = Fixture::Install(stage, fixture.build);
-			Require(result.status != 0 && result.output.contains("Unsafe install destination"),
+			Require(result.status == 1 && result.output.contains("Unsafe install destination"),
 			        "unsafe destination accepted: " + result.output);
 			Require(snapshot() == before, "preflight rejection changed the staging tree");
 			Require(std::chrono::steady_clock::now() - start < std::chrono::seconds(5),
@@ -284,7 +284,7 @@ namespace {
 		const auto result = howdy::test::integration::RunProcess(
 		    {"cmake", "--install", fixture.build.string()},
 		    {{"DESTDIR", stage.string()}, {"CMAKE_INSTALL_MODE", "SYMLINK_OR_COPY"}});
-		Require(result.status != 0 && result.output.contains("CMAKE_INSTALL_MODE=COPY"),
+		Require(result.status == 1 && result.output.contains("CMAKE_INSTALL_MODE=COPY"),
 		        "unsafe install mode accepted: " + result.output);
 		Require(fs::is_empty(stage), "install mode rejection wrote files");
 	};
@@ -293,8 +293,7 @@ namespace {
 	                     const std::string &different_prefix) -> void {
 		fs::remove_all(stage);
 		const auto result = Fixture::Install(stage, directory, different_prefix);
-		Require(result.status != 0,
-		        "install unexpectedly accepted prefix override: " + directory.string());
+		Require(result.status == 1, "unexpected status for prefix override: " + directory.string());
 		for (const auto *message : {
 		         "Reconfigure with -DCMAKE_INSTALL_PREFIX=<path>",
 		         "cmake --install --prefix",
