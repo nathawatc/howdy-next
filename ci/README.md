@@ -2,9 +2,8 @@
 
 > **For maintainers only.**
 >
-> Contributors should use the local CI runner commands in
-> [`../.agents/skills/run-local-ci/SKILL.md`](../.agents/skills/run-local-ci/SKILL.md). Run all
-> commands below from the repository root.
+> For local verification, follow [`verify-changes`](../.agents/skills/verify-changes/SKILL.md).
+> Run the maintainer commands below from the repository root.
 
 ## Arch Linux
 

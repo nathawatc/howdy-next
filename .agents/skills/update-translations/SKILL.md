@@ -14,12 +14,12 @@ translatable PAM messages change (`Translate(...)` calls).
    `src/pam/po/POTFILES`. If you added a locale, list it in `src/pam/po/LINGUAS` and create
    `src/pam/po/<locale>.po`.
 
-2. **Extract template and merge `.po` catalogs** (configure `release` first if `build/release` does
-   not exist):
+2. **Merge `.po` catalogs** — `howdy-update-po` already extracts the template. Use `howdy-pot`
+   alone for extraction without merging.
 
    ```sh
-   cmake --preset release
-   cmake --build --preset release --target howdy-pot --parallel "$(nproc)"
+   cmake --preset release -DHOWDY_WARNINGS_AS_ERRORS=ON
+
    cmake --build --preset release --target howdy-update-po --parallel "$(nproc)"
    ```
 
@@ -30,11 +30,15 @@ translatable PAM messages change (`Translate(...)` calls).
 
    ```sh
    cmake --build --preset release --target codegen --parallel "$(nproc)"
-   ctest --preset release -R pam-translation-catalogs
+   ctest --preset release --no-tests=error -R '^pam-translation-catalogs$'
    ```
+
+   Follow [verify-changes](../verify-changes/SKILL.md) for the `pam-status-mapping` locale
+   prerequisite and full Debug run.
 
 ## Done Criteria
 
 - `codegen` builds every `.mo` catalog without `msgfmt --check` errors.
-- `ctest --preset release -R pam-translation-catalogs` passes with 0 failures.
-- `git status` shows only intended `POTFILES`, `LINGUAS`, and `*.po` changes (no `howdy.pot`).
+- `pam-translation-catalogs` passes with 0 failures.
+- Compared with the starting tree, catalog updates change only the intended `POTFILES`, `LINGUAS`,
+  and `*.po` entries. Leave source edits and unrelated work intact; never stage `howdy.pot`.

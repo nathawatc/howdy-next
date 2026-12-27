@@ -1,13 +1,7 @@
----
-name: run-privileged-e2e
-description: Build and run the privileged installed PAM/setuid E2E test suite via run0.
-disable-model-invocation: true
----
+# Privileged PAM/Setuid End-to-End Tests
 
-# Run Privileged End-to-End Tests
-
-Build artifacts as a normal user against the dedicated `/opt/howdy-installed-pam-e2e-local` prefix,
-then execute only the privileged CTest suite under `run0`.
+Use the dedicated `/opt/howdy-installed-pam-e2e-local` prefix. Elevate only the privileged CTest
+suite with `run0`.
 
 ## Steps
 
@@ -22,12 +16,11 @@ then execute only the privileged CTest suite under `run0`.
    suite also accepts a valid non-root `SUDO_USER` from privilege wrappers):
 
    ```sh
-   run0 --setenv=HOWDY_E2E_USER="$USER" ctest --preset e2e
+   run0 --setenv=HOWDY_E2E_USER="$USER" ctest --preset e2e --no-tests=error
    ```
 
-   The test temporarily installs below `/opt/howdy-installed-pam-e2e-local` and removes the
-   installation and runtime staging on exit. On systems lacking `pam_start_confdir`, the tests exit
-   77 (`SKIP`).
+   The suite temporarily installs under the dedicated prefix and removes the installation and
+   runtime staging on exit. On systems lacking `pam_start_confdir`, the tests exit 77 (`SKIP`).
 
 ## Done Criteria
 

@@ -1,59 +1,34 @@
-# Review-Fix Execution & Convergence Re-Review Protocol
+# Review-Fix Protocol
 
-Reference companion to [`SKILL.md`](../SKILL.md). Load when resolving `Blocking` findings or
-executing Round 2+ convergence re-review.
+## Implementer — Only When Fixes Are Requested
 
-## Anti-Piecemeal Fix Protocol (Before Editing Any Code)
+1. Start from the reviewed state. If the checkout or local edits differ, stop and clarify the
+   intended edit scope. Never apply a PR fix to an unrelated checkout.
+2. For each blocking `INV-<k>` cluster, apply the four [root gates](../../../../AGENTS.md#edge-cases)
+   before and during repair. Record the failed contract, owning boundary, all affected callers,
+   and the failure matrix. Include relevant cases such as:
+   - Empty, relative, root, trailing `/.`, embedded NUL, symlink, non-regular or out-of-root paths;
+     numeric and size limits.
+   - Repeated calls, invalid handles, partial failure, rollback, cleanup, and post-rename
+     `kDurabilityUncertain`.
+   - Concurrent replacement or unlink and `EEXIST`, `ENOENT`, `ECHILD`, or `ESRCH` races.
+3. Map each failure class to regression coverage across the affected entry points. For a boundary
+   the code cannot control, cite the owning limitation and how the remaining contract is enforced.
+4. Follow [format-code](../../format-code/SKILL.md) and [verify-changes](../../verify-changes/SKILL.md)
+   for applicable checks. Report failures and missing coverage with the fix diff.
 
-Never apply a localized 3-line guard at one reported line. For each Blocking `INV-<k>` cluster,
-complete all four gates in one coherent pass so each round closes an entire class of bugs cleanly:
+## Independent Re-Review
 
-1. **Name the broken invariant:** Restate the single system invariant or boundary contract that
-   failed (from `INV-<k>`), not the individual symptom lines.
-2. **Enumerate the full failure matrix & audit siblings:**
-   - Map all failure dimensions for that boundary before editing:
-     - Inputs: `""`, `"."`, `".."`, `"/"`, `"//"`, trailing `/` or `/.`, embedded `\0`, symlink or
-       non-regular root/ancestor/leaf, out-of-root targets, numeric/size bounds.
-     - Lifecycle/state: repeated calls, closed/invalid handles, partial failure, rollback/cleanup,
-       post-rename sync uncertainty (`kDurabilityUncertain`).
-     - Concurrency/TOCTOU: concurrent unlink/replace, `EEXIST`/`ENOENT`/`ECHILD`/`ESRCH` races.
-   - List every sibling entry point and caller sharing that boundary and verify all of them
-     together.
-3. **Repair the owning boundary once (Parse-Once):**
-   - Consolidate validation, path splitting (`parent_path()`), and normalization
-     (`lexically_normal()`) into one boundary parser/constructor yielding a validated type or owned
-     handle (`ScopedFd`).
-   - Pass only that validated type across internal helpers; delete duplicated checks and delete any
-     *"safe now that X ran earlier"* comments by encoding the guarantee in the type.
-   - If closing the edge case would force userspace to re-derive kernel semantics or only shift the
-     gap onto callers, stop: document the known limitation and owning invariant inline at the
-     owning boundary instead of adding a workaround.
-4. **Lock the entire failure class with table-driven negative tests:**
-   - Add or extend a table-driven test exercising the whole malformed input or failure class across
-     every affected sibling entry point—never a one-off test for only the single reported case.
-   - Implementer runs builds, tests, and `clang-tidy` after editing (the reviewer remains read-only).
+Return to the read-only [review workflow](../SKILL.md) for each round. Identify the new revision
+or working-tree changes explicitly. Inspect the fix, tests, callers, and sibling entry points;
+check each prior cluster against its contract and look for regressions or newly exposed defects.
+Keep the same finding IDs for unresolved issues.
 
-## Round 2+ Convergence Re-Review Protocol
+For review only, report and stop. In an authorized fix cycle:
 
-Continue review-fix rounds until **0 genuine correctness/invariant findings remain**, without an
-artificial iteration cap:
-
-1. **Review scope (fix + affected blast radius):**
-   - Inspect the latest fix diff, updated tests, **and all callers and sibling entry points affected
-     by the fix** so masked bugs or shifted assumptions exposed by the latest change are caught.
-2. **Checks on every re-review round:**
-   - **Resolution check:** Was every prior `INV-<k>` resolved cleanly at its owning boundary (not
-     patched with scattered guards or ordering-assumption comments) with class-wide table-driven
-     negative tests?
-   - **Regression & exposure check:** Did the fix break a caller contract, leak a resource, weaken a
-     fail-closed path, or expose a previously masked bug in a caller or sibling entry point?
-   - **Same strict exclusion filter:** Keep zero-behavior-change wording/cosmetic/naming churn and
-     Settled Contracts excluded on every round.
-3. **Progress-based termination:**
-   - **0 remaining Blocking findings** → output `APPROVED TO COMMIT` and stop.
-   - **Net progress made** (prior invariant resolved, or a newly exposed genuine bug/masked defect
-     discovered in affected callers/siblings) → cluster under `INV-<k>`, output `CHANGES REQUIRED`,
-     and continue.
-   - **Stall or flip-flop across 2 consecutive rounds on the same invariant** without net progress →
-     stop immediately and output `ESCALATE` with the stuck `INV-<k>`, conflicting constraints, and
-     concrete options for the user.
+- Stop on `INCOMPLETE` or `APPROVED TO COMMIT`. Do not claim completion if required implementer
+  verification failed or could not run.
+- On `CHANGES REQUIRED`, continue while fixes resolve invariants or expose new verified defects.
+  There is no fixed round limit.
+- If the same invariant stalls or flip-flops for two consecutive rounds without net progress,
+  report `ESCALATE` with its ID, conflicting constraints, and concrete options for the user.

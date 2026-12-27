@@ -28,19 +28,14 @@ Use CMake 3.31+ with GCC/Clang and GNU Make/Ninja (see
 incremental rebuilds; Howdy uses it automatically when available (pass `-DHOWDY_USE_CCACHE=OFF` at
 configure time to disable it).
 
-- **Build, CTest (`release`/`debug`), and incremental `clang-tidy`**: follow
-  [`verify-changes`](.agents/skills/verify-changes/SKILL.md).
+- **Local verification**: follow [`verify-changes`](.agents/skills/verify-changes/SKILL.md) for
+  native builds and tests, `clang-tidy`, fuzzing, model inference, privileged PAM/setuid tests,
+  and offline Nix package checks.
 - **Formatting and linting (C/C++, CMake, Markdown, shell)**: follow
   [`format-code`](.agents/skills/format-code/SKILL.md) (see also
   [Code and Layout](AGENTS.md#code-and-layout)).
-- **Local containerized CI (Arch Linux and Nix)**: follow
-  [`run-local-ci`](.agents/skills/run-local-ci/SKILL.md).
 - **PAM translations (`howdy-pot`, `howdy-update-po`, `codegen`)**: follow
   [`update-translations`](.agents/skills/update-translations/SKILL.md).
-- **Privileged installed PAM/setuid E2E (`run0`)**: follow
-  [`run-privileged-e2e`](.agents/skills/run-privileged-e2e/SKILL.md).
-- **Protocol and INI editor libFuzzer targets (Clang)**: follow
-  [`run-fuzzers`](.agents/skills/run-fuzzers/SKILL.md).
 
 ### Cross-Compilation
 

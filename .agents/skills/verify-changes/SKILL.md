@@ -1,42 +1,45 @@
 ---
 name: verify-changes
-description: Build, test, and run incremental clang-tidy locally. Use when compiling C++/CMake changes, running CTest suites, or running clang-tidy.
+description: Verify changes locally. Use for C++/CMake builds, CTest, clang-tidy, sanitizers, fuzzing, pinned ONNX inference, privileged PAM/setuid E2E, or offline Nix package checks.
 ---
 
 # Verify Changes Locally
 
-## Steps
+Run from the repository root as a normal user. Stop on command failure.
 
-1. **Focused iteration** — configure a preset, build the affected target, and run matching
-   CTest suites (check `src/<module>/tests/CMakeLists.txt` when a suite spans multiple TUs):
+## Debug Baseline
 
-   ```sh
-   cmake --preset debug
-   cmake --build --preset debug --target <target> --parallel "$(nproc)"
-   ctest --preset debug -R <regex>
-   ```
+Keep the host compiler for `build/debug`. For focused iteration, use `cmake --preset debug`.
+Select the target and test regex from `src/<module>/tests/CMakeLists.txt` and add
+`--target "$target"` to the build below and `-R "$regex"` to CTest.
 
-2. **Full debug verification** — configure, build, and run all debug CTests:
+Always finish with a full Debug run with warnings as errors:
 
-   ```sh
-   cmake --preset debug
-   cmake --build --preset debug --parallel "$(nproc)"
-   ctest --preset debug
-   ```
+```sh
+cmake --preset debug -DHOWDY_WARNINGS_AS_ERRORS=ON
+cmake --build --preset debug --parallel "$(nproc)"
+ctest --preset debug --no-tests=error
+```
 
-3. **Incremental clang-tidy** — run for changed C/C++ files or lint configuration. The shared
-   script runs full clang-tidy when a `.clang-tidy` file changes, locally and in GitHub CI.
-   Use `build/debug` because release fortification triggers false positives:
+For numeric config reads or writes, check `LC_ALL=nl_NL.UTF-8 locale decimal_point` prints `,`.
+For PAM translations or status mapping, check `locale -a` includes `th_TH.utf8`.
 
-   ```sh
-   cmake --build --preset debug --target howdy_version_metadata
-   cmake -DBUILD_DIR=build/debug -DBASE="$(git merge-base HEAD main)" -P cmake/tidy_incremental.cmake
-   ```
+## Conditional Checks
 
-4. **Additional checks** — use release or ASan when the change calls for them. Follow
-   `run-fuzzers` for changes to the protocol decoder or INI editor and `run-privileged-e2e`
-   for changes at the installed PAM/setuid boundary.
+Read only the references that match the change or requested check:
+
+- C/C++ sources, headers, or `.clang-tidy`: run [incremental clang-tidy](references/clang-tidy.md).
+- Portability, shared headers, optimization, hardening, memory, lifetime, or undefined behavior:
+  select [optional compiler and sanitizer builds](references/compiler-matrix.md) as needed.
+- Protocol decoder, INI reader/editor, or shared fuzzing changes: [fuzzing](references/fuzzing.md).
+- Vision, OpenCV, model assets, or downloader:
+  [pinned ONNX inference](references/model-inference.md).
+- Installed PAM/setuid boundary: [privileged E2E](references/privileged-e2e.md). Run the privileged
+  suite only with explicit user authorization.
+- `flake.nix`, `flake.lock`, `nix/`, or Nix CI changes:
+  [offline Nix verification](references/nix.md).
 
 ## Done Criteria
 
-- The full `debug` build and CTest suite and any relevant additional checks pass.
+- The full Debug build, CTest suite, and applicable checks pass. Report missing locale coverage
+  and any checks that could not run.

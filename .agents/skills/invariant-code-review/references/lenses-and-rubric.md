@@ -1,16 +1,15 @@
 # Review Lenses, Validation Rubric, and Output Format
 
-Reference companion to [`SKILL.md`](../SKILL.md). Load during review to brief parallel `research`
-subagents (or execute sequentially in single-pass mode) and filter/cluster findings.
+Use the same [scope and reviewer boundary](../SKILL.md) for all three lenses.
 
 ## Subagent Briefing Rules
 
-Include these constraints in every `research` subagent prompt:
+Include these constraints in each delegated review:
 
 - Strictly read-only inspection (files, diffs, `git log`/`git blame`); never run builds, tests,
   formatters, or `clang-tidy`. Call tools only when needed for a specific check.
-- Receive: exact diff command/range, concise intent summary, and the list of scoped `AGENTS.md`
-  files.
+- Pass the exact diff scope, pinned revisions or working-tree paths, intent, and scoped guides.
+  Report any inaccessible evidence or unfinished checks.
 - Return candidate findings grouped by root invariant with exact `path:line` citations, concrete
   failure trigger, and boundary-level fix—never cosmetic or wording suggestions.
 
@@ -20,10 +19,7 @@ Include these constraints in every `research` subagent prompt:
 
 Prompt focus:
 
-1. Read root `AGENTS.md` and every scoped nested `AGENTS.md` for the modified files.
-2. Check every changed file strictly against rules scoped to its directory ancestry (and explicitly
-   linked `Related:` seams).
-3. Specifically audit for:
+1. Check each changed file against its scoped guides. Look for:
    - Violated **parse-once boundary** rules (raw `std::filesystem::path`, unowned raw `int` fds, or
      unvalidated strings passed across internal helpers; repeated `lexically_normal()` or
      `parent_path()` calls; implicit precondition comments like *"safe now that X ran"*).
@@ -31,7 +27,7 @@ Prompt focus:
    - Missing table-driven negative tests covering the full malformed input/failure class when
      security or boundary logic changed.
    - Violations of target ownership, dependency isolation, or fail-closed contracts.
-4. Quote the exact `AGENTS.md` file and rule text for every compliance finding.
+2. Quote the exact `AGENTS.md` file and rule text for every compliance finding.
 
 ### Lens 2: Bug, Defensive & Security Audit
 
@@ -56,25 +52,26 @@ Prompt focus:
 
 Prompt focus:
 
-1. Run targeted `git log -n 10 --oneline -- <modified files>` and `git blame` on modified regions
-   to uncover prior invariants, security fixes, and documented limitations.
+1. Use `git log -n 10 --oneline <revision> -- <path>` and `git blame <revision> -- <path>` on
+   affected regions to identify prior invariants, security fixes, and documented limitations.
+   For local edits use `HEAD` for history and working-tree blame; new files have no prior history.
 2. Inspect sibling callers and tests of modified helpers to verify:
    - No caller's assumptions were silently broken or shifted onto another layer.
    - No prior bug fix, fail-closed branch, or regression test was weakened or bypassed.
    - No masked bug in a caller or sibling entry point was exposed by the change.
-   - Any inline *"known limitation"* / *"won't fix"* comment at the owning boundary is identified
-     so Lens 1 and Lens 2 treat it as a Settled Contract.
+   - Documented limitations still apply to the reviewed boundary (see exclusions below).
 
 ## Validation & Confidence Scoring Rubric
 
-Validate every candidate finding against the live source files before reporting. Every validated
-genuine defect (score >= 80) is **Blocking**—there is no severity drop-off for real bugs:
+Independently validate every candidate against the reviewed revision and its callers. Missing
+access is a coverage gap, not evidence against a finding. Every verified defect (score >= 80)
+is **Blocking**, regardless of severity:
 
 | Score | Meaning | Action |
 | --- | --- | --- |
 | 0–25 | False positive, misread code, pre-existing untouched issue, cosmetic/wording churn, or Settled Contract. | Drop. |
-| 50–75 | Speculative concern with no proven trigger, or stylistic/cosmetic preference with zero behavior/invariant impact. | Drop. |
-| 80–90 | Verified correctness bug, subtle edge case, missing defensive check, error/rollback gap, or scoped `AGENTS.md` invariant violation with concrete trigger. | **Blocking** (cluster under root invariant). |
+| 26–79 | Speculative concern with no proven trigger, or stylistic/cosmetic preference with zero behavior/invariant impact. | Drop. |
+| 80–99 | Verified correctness bug, subtle edge case, missing defensive check, error/rollback gap, or scoped `AGENTS.md` invariant violation with concrete trigger. | **Blocking** (cluster under root invariant). |
 | 100 | Certain bug/UB/security bypass or direct contract break proven from code and rules. | **Blocking** (cluster under root invariant). |
 
 ### Mandatory Exclusions (Anti-Cosmetic Churn & Settled Contracts)
@@ -86,10 +83,10 @@ Drop immediately (score 0) when a candidate is any of the following:
   context.
 - **Zero-behavior-change naming/style churn:** Renaming variables/helpers or stylistic refactors
   that do not fix an invariant, ownership boundary, or concrete readability hazard.
-- **Settled Contracts (documented boundary limitations):** Explicitly documented inline next to the
-  owning boundary or in `AGENTS.md` (e.g., kernel semantics like ptrace/signals/credentials/job
-  control, `DisableCompareTracing` best-effort `/proc/self/task` check, `abort_if_ssh` won't-fix)
-  unless the diff alters that owning boundary.
+- **Settled contracts:** Exclude only documented limitations of unchanged owning boundaries.
+  For `INV-CMP-ORDER-001`, distinguish the kernel limits documented in `DisableCompareTracing`
+  from the [mandatory fail-closed task checks](../../../../src/compare_sandbox/AGENTS.md).
+  An unreadable `/proc/self/task` is not an exception. See also `INV-SSH-WONTFIX`.
 - **Pre-existing untouched defect:** Exists solely in unmodified code outside the diff's causal
   blast radius.
 - **Formatter/linter-only noise:** Caught automatically by `clang-format`, `rumdl`, or `clang-tidy`,
@@ -99,10 +96,14 @@ Drop immediately (score 0) when a candidate is any of the following:
 
 ## Clustered Review Report Format
 
+Merge symptoms of the same broken invariant into one finding covering all affected sites and
+siblings. Use the [verdict criteria](../SKILL.md#verdict) even when the finding count is zero.
+
 ```markdown
 ## Review Summary (Round <N> — <Full Review | Convergence Re-Review>)
 
-- **Verdict:** `APPROVED TO COMMIT` | `CHANGES REQUIRED` | `ESCALATE`
+- **Verdict:** <verdict>
+- **Coverage:** <reviewed revision or working tree, completed lenses, missing evidence>
 - **Blocking Invariants:** <count>
 
 ### Blocking Invariants (Must Fix Before Commit)

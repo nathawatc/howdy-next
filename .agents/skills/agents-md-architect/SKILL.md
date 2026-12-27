@@ -1,92 +1,37 @@
 ---
 name: agents-md-architect
-description: Author, audit, or refactor root and nested AGENTS.md files. Use when creating a new AGENTS.md, pruning duplicate or stale rules across the AGENTS.md hierarchy, or hardening engineering invariants against piecemeal review patching.
+description: Author, audit, or refactor AGENTS.md guides. Use for hierarchy changes, stale or duplicate guidance, and engineering invariant checks.
 ---
 
 # AGENTS.md Architect
 
-Design and refactor `AGENTS.md` trees for security-critical systems codebases: minimal always-loaded
-context, zero parent-child duplication, and enforceable pre-edit gates instead of vague advice.
+## Choose Scope
 
-Consult [`references/patterns.md`](references/patterns.md) when rewriting weak rules, stripping
-anti-patterns, or scaffolding a new root, package, or subsystem `AGENTS.md`.
+- **Full audit or root policy change:** List guides from the repository root with
+  `git ls-files --cached --others --exclude-standard -- ':(glob)**/AGENTS.md'`.
+  Read each existing guide, including those in hidden directories.
+- **Focused edit:** Read the target guide, its ancestors, affected descendants, and guides that
+  link to or share the changed boundary. For a new guide, start with its parent.
 
-## Design Principles
+Follow `Parent:` to root, checking `Child:` and `Related:` links. A package that bypasses a
+physical ancestor must explain its scope. For audit-only requests, report findings without edits.
 
-- **Spend context load deliberately:** Every line in root `AGENTS.md` loads on every turn. Keep root
-  lean, universal, and high-signal (build/test commands, layout, repo-wide invariants). Push
-  subsystem-specific paths, types, and failure matrices to nested `AGENTS.md` files, and push
-  multi-step recipes, examples, and templates into skills or `references/`.
-- **Single source of truth (SSOT):** Each invariant lives at the highest level where it is universal
-  and nowhere else. Child files open with `Parent: [...]`, inherit all ancestor rules without
-  restating them, and add only local boundaries, symbols, and deltas. Leave one-lookup facts
-  (directory trees, CLI flags, config files) to the environment instead of caching stale copies.
-- **Co-locate by concept:** Group a subsystem's boundaries, invariants, and caveats under tight
-  headings so reading one rule brings its neighbors with it.
-- **Enforceable gates over aspirations:** Phrase rules as checkable, exhaustive gates using strong
-  leading words (*pre-edit failure matrix*, *parse-once boundary*, *invariant fix*, *regression
-  lock*, *owning boundary*). State the positive target behavior first; pair any hard ban directly
-  with what to do instead.
-- **Prune sediment and no-ops:** Delete prose the model already obeys by default, stale file or
-  symbol references, and historical commentary that belongs inline next to the code.
+## Place Each Rule Once
 
-## Mandatory Systems Invariants
-
-Ensure the repository's `AGENTS.md` hierarchy enforces all four gates (universal rules in root;
-concrete types and input matrices in package/subsystem files):
-
-1. **Pre-edit failure matrix:** Before writing or fixing code, enumerate boundary inputs, state
-   transitions, syscall/TOCTOU races, and rollback/error paths, and audit every sibling entry point
-   sharing that boundary in one pass.
-2. **Parse once at the boundary:** Parse, validate, and normalize raw primitives
-   (`std::filesystem::path`, raw `int` fds, unvalidated strings) in one boundary parser/constructor
-   into a validated type or owned handle (`ScopedFd`). Pass that representation across internal
-   helpers, call normalization/splitting (`lexically_normal()`, `parent_path()`) in that single
-   boundary function only, and reject comments claiming an earlier check made a helper safe.
-3. **Invariant fix and regression lock:** On every bug or review finding, name the violated system
-   invariant before editing, repair the shared boundary helper and all sibling callers uniformly
-   (never stack localized symptom guards), and lock the whole malformed input or failure class with
-   table-driven negative tests across all affected entry points.
-4. **Boundary ownership:** Fix an edge case in code only when it closes the gap at its owning
-   boundary. When closing it would force userspace to re-derive kernel semantics (ptrace,
-   credentials, signals, job control) or only shift assumptions onto callers, document the known
-   limitation and owning invariant inline at the owning boundary—and treat documented limitations as
-   settled contracts during review unless the owning boundary changes.
-
-## Workflow
-
-1. **Inventory the full hierarchy:** Find and read every `AGENTS.md` in the repo
-   (`find . -name "AGENTS.md" -not -path '*/.*' -not -path './build*' | sort`). Map `Parent:` /
-   `Child:` / `Related:` links, duplicate rules, vague wording, and stale references.
-2. **Place each rule at one tier:**
-   - **Root `AGENTS.md`:** Repo map, build/test commands, global layout, universal edge-case/review
-     gates, global security & commit rules.
-   - **Package `AGENTS.md` (`src/`, `src/pam/`):** Subsystem map, package-wide contracts, shared
-     support types (`ScopedFd`, `file_security.hpp`), concrete negative test matrices.
-   - **Subsystem `AGENTS.md` (`src/<mod>/`, `tests/`, `ci/`):** Component seams, target ownership,
-     local failure invariants, and pointers to inline known limitations.
-   - **Entrypoint and artifact guides (`bin/`, `docs/`):** Composition and artifact ownership.
-   - After a correction, add a check, type, or dependency rule first and link the invariant.
-     Keep a prose rule when enforcing it requires judgement.
-3. **Edit for signal-to-noise:**
-   - Remove verbatim or paraphrased repeats of ancestor rules; link siblings with `Related:` when
-     crossing seams instead of copying lists.
-   - Replace vague heuristics (e.g., *"while designing"*, *"when the fix is local"*) with checkable
-     pre-edit and diff-verifiable gates from [`references/patterns.md`](references/patterns.md).
-   - Keep line length within the repo's Markdown limit (100 columns under `.rumdl.toml`).
-4. **Verify every reference and lint:**
-   - Check every relative Markdown link resolves on disk.
-   - Check every cited file path, CMake target, build/test command, and C++ symbol exists in the
-     repository (excluding intentionally absent files explicitly marked as omitted).
-   - Run `rumdl check` on every created or modified Markdown file.
+1. Keep repository-wide constraints and links to workflows in [root AGENTS.md](../../../AGENTS.md).
+   Check that all four [edge-case gates](../../../AGENTS.md#edge-cases) remain enforceable:
+   pre-edit failure matrix, parse once, invariant fix and regression lock, and boundary ownership.
+2. Put shared types and concrete failure matrices in package guides. Keep subsystem, entrypoint,
+   and artifact guides specific to their boundaries, targets, and local exceptions. Link peers
+   instead of copying their rules.
+3. Prefer a check, type, or dependency rule over prose. For judgement calls, state the trigger,
+   required action, and observable result. Keep command sequences in skills and implementation
+   rationale beside the code. Use [patterns](references/patterns.md) for new guides or weak rules.
 
 ## Done Criteria
 
-- Every `AGENTS.md` in the repository has been audited against the hierarchy and its parent/child
-  links resolve cleanly.
-- Zero rules are duplicated between ancestor and descendant `AGENTS.md` files.
-- All four Mandatory Systems Invariants are encoded as enforceable gates without vague escape
-  hatches.
-- Every referenced file path, build/test command, CMake target, and C++ symbol is verified against
-  the repository.
-- `rumdl check` exits 0 with zero diagnostics on all touched Markdown files.
+- All in-scope guides inherit without repeating or weakening parent rules. Each nested guide
+  identifies its parent; links resolve and the chain reaches root without cycles.
+- Verify cited paths, symbols, targets, commands, and invariant IDs against their owners. Mark
+  intentionally absent files explicitly.
+- Run `rumdl check` on every created or modified guide; require zero diagnostics.

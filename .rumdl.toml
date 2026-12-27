@@ -2,6 +2,7 @@
 editorconfig = true
 extend-enable = ["MD060", "MD063"]
 flavor = "gfm"
+cache-dir = ".cache/rumdl"
 
 [MD013]
 code-blocks = false  # Exclude code blocks from line length check

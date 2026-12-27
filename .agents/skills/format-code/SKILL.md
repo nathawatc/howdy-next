@@ -5,19 +5,35 @@ description: Format and lint touched files. Use after editing C/C++, CMake, Mark
 
 # Format and Lint Code
 
-Run only the branches matching the file types changed in your working tree. Check touched files
-first with `git status --short`.
+From the repository root, check `git status --short` and run only the branches for changed file
+types. For C/C++, CMake, or shell sweeps, define this Bash helper in the same shell. It selects
+tracked and non-ignored untracked files, excluding deleted paths and symlinks:
+
+```bash
+set -o pipefail
+repo_files() {
+  local path parent
+  git ls-files -z --cached --others --exclude-standard -- "$@" |
+    while IFS= read -r -d '' path; do
+      # A tracked directory may have been replaced by a symlink.
+      parent=$path
+      while [[ $parent == */* ]]; do
+        parent=${parent%/*}
+        if [[ -L $parent ]]; then continue 2; fi
+      done
+      if [[ -f $path && ! -L $path ]]; then printf './%s\0' "$path"; fi
+    done
+}
+```
 
 ## Steps
 
 1. **C/C++ (`*.cpp`, `*.hpp`)** — format in place using `.clang-format`:
 
-   ```sh
-   # Touched files (preferred):
-   clang-format -i <files...>
+   For focused edits, pass the touched paths to `clang-format -i --`. For a full sweep:
 
-   # Full repository sweep:
-   git ls-files '*.cpp' '*.hpp' | xargs clang-format -i
+   ```bash
+   repo_files '*.cpp' '*.hpp' | xargs -0 -r clang-format -i --
    ```
 
    Verify formatting by inspecting `git diff` (or comparing `clang-format` stdout against the file).
@@ -25,14 +41,13 @@ first with `git status --short`.
    no-op replacements under `SeparateDefinitionBlocks: Always` with `UseTab: ForIndentation` (see
    `.clang-format`).
 
-2. **CMake (`*CMakeLists.txt`, `*.cmake`)** — format with `neocmakelsp` and enforce the 100-column
-   limit (`C0301`, which `format` does not check):
+2. **CMake (`*CMakeLists.txt`, `*.cmake`)** — format the full repository, then run all lint
+   rules with `.neocmake.toml`:
 
-   ```sh
-   git ls-files -z '*CMakeLists.txt' '*.cmake' | xargs -0 sh -c 'neocmakelsp format -i "$@" && awk '\''length > 100 { print FILENAME ":" FNR ": " length; bad = 1 } END { exit bad }'\'' "$@"' sh
+   ```bash
+   repo_files '*CMakeLists.txt' '*.cmake' |
+     xargs -0 -r sh -c 'neocmakelsp format -i -- "$@" && neocmakelsp lint -- "$@"' sh
    ```
-
-   For a focused edit, pass only the touched CMake files to the same `sh -c` snippet.
 
 3. **Markdown (`*.md`)** — format and lint against `.rumdl.toml` and `.editorconfig`:
 
@@ -41,16 +56,16 @@ first with `git status --short`.
    rumdl check .
    ```
 
-4. **Shell (`*.sh`)** — lint with `shellcheck` and format with `shfmt` (reads `.editorconfig`):
+4. **Shell** — let `shfmt` identify scripts, including extensionless files such as
+   `completions/howdy`. Format and lint the same paths:
 
-   ```sh
-   git ls-files '*.sh' | xargs shellcheck
-   shfmt -w .
+   ```bash
+   repo_files | xargs -0 -r shfmt -f=0 -- |
+     xargs -0 -r sh -c 'shfmt -w -- "$@" && shellcheck -- "$@"' sh
    ```
 
 ## Done Criteria
 
 - Every touched C/C++, CMake, Markdown, and shell file is formatted cleanly.
-- CMake column check reports zero lines over 100 columns.
-- `rumdl check` and `shellcheck` exit 0 with zero diagnostics.
-- `git diff` contains only intended formatting and code changes.
+- Applicable linters exit 0 with zero diagnostics.
+- Inspect `git diff` and new files for unintended changes.

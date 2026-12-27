@@ -1,6 +1,7 @@
 # PAM Package Guidelines
 
-Parent: [`../../AGENTS.md`](../../AGENTS.md).
+Parent: [`../../AGENTS.md`](../../AGENTS.md). PAM is a separate package under `src/`, not a
+subsystem of the [native package](../AGENTS.md). Consult that guide for shared native boundaries.
 
 ## Subsystems
 

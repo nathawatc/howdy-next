@@ -20,12 +20,10 @@ local guides add detail without relaxing these invariants.
 
 ## Build and CMake
 
-- Target CMake 3.31+ and C++23; configure, build, and test with
-  `cmake --preset debug|release|asan|fuzz`, `cmake --build --preset <same> --parallel "$(nproc)"`,
-  and `ctest --preset <same>`. Finish with a full `debug` configure, build, and test run and
-  follow the `verify-changes` skill for checks relevant to the change. A test that cannot run
-  instrumented (seccomp, rlimits, privileges) carries the `no-sanitizer` label, which the `asan`
-  test preset excludes, with the reason in a comment.
+- Target CMake 3.31+ and C++23. Follow [`verify-changes`](.agents/skills/verify-changes/SKILL.md)
+  for the required full Debug run and checks relevant to the change.
+- A test that cannot run instrumented (seccomp, rlimits, privileges) carries the `no-sanitizer`
+  label, which the `asan` test preset excludes, with the reason in a comment.
 - Resolve every pkg-config dependency through `howdy_pkg_check_modules()`
   (`cmake/howdy_pkg_config.cmake`) rather than `pkg_check_modules()` directly (header explains the
   CMake `Requires` bug).
