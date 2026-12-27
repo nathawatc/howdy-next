@@ -10,5 +10,8 @@ namespace howdy::test::config_cli {
 	auto RunConfigCliCallbackExceptionTest() -> bool;
 	auto RunConfigCliIntegrationTests() -> bool;
 	auto RunConfigCliWorkflowTests() -> bool;
+	auto RunEditorSignalTest() -> bool;
+	auto RunUnreadableEditTest() -> bool;
+	auto RunEditorOwnerChangeTest() -> bool;
 
 }  // namespace howdy::test::config_cli

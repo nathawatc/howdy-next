@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -415,8 +416,7 @@ namespace howdy::test::config_cli {
 
 				const auto dependencies = DefaultConfigEditDependencies({temp_root});
 				for (const auto &test_case : cases) {
-					fs::remove(marker, ec);
-					ec.clear();
+					fs::remove(marker);
 					ScopedEnvironmentVariable const path_guard("PATH", test_case.path_env);
 					const auto                      result = dependencies.run_editor(
 					    dependencies.context, test_case.editor,
@@ -487,8 +487,8 @@ namespace howdy::test::config_cli {
 		auto ExpectIgnoredSigchldHarmless(const std::filesystem::path &editor_path,
 		                                  RunConfig                    run_config) -> bool {
 			auto *const previous = signal(SIGCHLD, SIG_IGN);
-			bool        ok       = Expect(previous != SIG_ERR, "ignore SIGCHLD");
-			ok &= ExpectEditInstalled(editor_path, "exit 0", run_config);
+			Require(previous != SIG_ERR, "ignore SIGCHLD");
+			const bool ok = ExpectEditInstalled(editor_path, "exit 0", run_config);
 			return ok & Expect(signal(SIGCHLD, previous) == SIG_IGN,
 			                   "config edit leaves the SIGCHLD disposition as it was");
 		}
@@ -498,25 +498,22 @@ namespace howdy::test::config_cli {
 		template <typename RunConfig>
 		auto ExpectInterruptLeftToEditor(const std::filesystem::path &editor_path,
 		                                 RunConfig                    run_config) -> bool {
-			if (geteuid() == 0) {
-				// The editor then runs as another user, who may not signal howdy.
-				std::cerr << "SKIP: signals from the editor while running as root\n";
-				return true;
-			}
 			auto *const previous_interrupt = signal(SIGINT, SIG_DFL);
 			auto *const previous_quit      = signal(SIGQUIT, SIG_DFL);
-			bool        ok                 = ExpectEditInstalled(
+			Require(previous_interrupt != SIG_ERR && previous_quit != SIG_ERR,
+			        "prepare editor interrupt dispositions");
+			bool ok = ExpectEditInstalled(
 			    editor_path,
 			    // Builtins only: PATH holds just the editors. bash ignores SIGQUIT by itself.
-			    "kill -INT $PPID; kill -QUIT $PPID\n"
+			    "kill -INT $PPID && kill -QUIT $PPID || exit 1\n"
 			    "while read -r name value; do\n"
 			    "[ \"$name\" = SigIgn: ] && ignored=$value\n"
 			    "done < /proc/self/status\n"
 			    "[ -n \"$ignored\" ] && [ $((0x$ignored & 2)) -eq 0 ]",
 			    run_config);
-			ok &= Expect(signal(SIGINT, previous_interrupt) == SIG_DFL &&
-			                 signal(SIGQUIT, previous_quit) == SIG_DFL,
-			             "config edit leaves the interrupt dispositions as they were");
+			ok &= Expect(signal(SIGINT, previous_interrupt) == SIG_DFL,
+			             "config edit restores SIGINT");
+			ok &= Expect(signal(SIGQUIT, previous_quit) == SIG_DFL, "config edit restores SIGQUIT");
 			return ok;
 		}
 
@@ -534,7 +531,7 @@ namespace howdy::test::config_cli {
 			if (geteuid() == 0) {
 				return Expect(result.first == 1 &&
 				                  result.second.contains("Failed to launch editor") &&
-				                  ReadFile(paths.selected).empty() &&
+				                  std::filesystem::file_size(paths.selected) == 0 &&
 				                  ReadFile(paths.config) == kIntegrationOriginalContent,
 				              "root without an invoking identity cannot exec an editor");
 			}
@@ -544,7 +541,12 @@ namespace howdy::test::config_cli {
 			              "an unelevated caller can run its editor without wrapper identity");
 		}
 
-		auto FallbackEditorExecution() -> bool {
+		enum class EditorCase : std::uint8_t {
+			kFallback,
+			kInterrupt,
+		};
+
+		auto EditorExecution(EditorCase scenario) -> bool {
 			namespace fs = std::filesystem;
 
 			const auto editor_fixture = FindEditorPasswdFixture();
@@ -601,15 +603,6 @@ namespace howdy::test::config_cli {
 				                           "'[core]\\ndisabled = true\\n' > \"$1\"\n";
 				return WriteFile(path, script) && chmod(path.c_str(), 0755) == 0;
 			};
-			ok &= Expect(write_editor(micro_path, "micro"), "fallback integration writes micro");
-			ok &= Expect(write_editor(nano_path, "nano"), "fallback integration writes nano");
-			ok &= Expect(write_editor(vi_path, "vi"), "fallback integration writes vi");
-			ok &= Expect(write_editor(nvim_path, "nvim"), "direct-root integration writes nvim");
-			ok &= Expect(write_editor(absolute_path, "absolute"),
-			             "direct-root integration writes absolute editor");
-			ok &= Expect(WriteFile(malformed_path, ": > \"$HOWDY_TEST_SHELL_MARKER\"\n") &&
-			                 chmod(malformed_path.c_str(), 0755) == 0,
-			             "fallback integration writes malformed editor");
 
 			const std::string               path_value = editor_bin.string();
 			ScopedEnvironmentVariable       editor_env("EDITOR");
@@ -646,6 +639,22 @@ namespace howdy::test::config_cli {
 				return {exit_code, output.str()};
 			};
 
+			if (scenario == EditorCase::kInterrupt) {
+				ok &= ExpectInterruptLeftToEditor(micro_path, run_config);
+				fs::remove_all(temp_root);
+				return ok;
+			}
+
+			ok &= Expect(write_editor(micro_path, "micro"), "fallback integration writes micro");
+			ok &= Expect(write_editor(nano_path, "nano"), "fallback integration writes nano");
+			ok &= Expect(write_editor(vi_path, "vi"), "fallback integration writes vi");
+			ok &= Expect(write_editor(nvim_path, "nvim"), "direct-root integration writes nvim");
+			ok &= Expect(write_editor(absolute_path, "absolute"),
+			             "direct-root integration writes absolute editor");
+			ok &= Expect(WriteFile(malformed_path, ": > \"$HOWDY_TEST_SHELL_MARKER\"\n") &&
+			                 chmod(malformed_path.c_str(), 0755) == 0,
+			             "fallback integration writes malformed editor");
+
 			auto const expect_editor = [&](const std::string &preference, std::string_view expected,
 			                               std::string_view message) -> void {
 				if (preference.empty()) {
@@ -659,22 +668,19 @@ namespace howdy::test::config_cli {
 				ok &= Expect(ReadFile(selected_path) == expected, message);
 			};
 
-			error.clear();
-			fs::remove(micro_path, error);
+			ok &= Expect(fs::remove(micro_path), "remove micro for nano fallback");
 			expect_editor({}, "nano\n", "fallback selects nano when micro is unavailable");
 			expect_editor("does-not-exist", "nano\n", "unavailable EDITOR falls back to nano");
 			expect_editor(nano_path.string(), "nano\n", "absolute EDITOR executes directly");
 
-			error.clear();
-			fs::remove(nano_path, error);
+			ok &= Expect(fs::remove(nano_path), "remove nano for vi fallback");
 			expect_editor({}, "vi\n", "fallback selects vi after micro and nano");
 
 			ok &= Expect(write_editor(micro_path, "micro"), "fallback integration restores micro");
 			ok &= Expect(write_editor(nano_path, "nano"), "fallback integration restores nano");
 			expect_editor({}, "micro\n", "fallback order prefers micro");
 
-			error.clear();
-			fs::remove(shell_marker, error);
+			fs::remove(shell_marker);
 			expect_editor("sh -c touch " + shell_marker.string(), "micro\n",
 			              "command-line EDITOR falls back without shell execution");
 			ok &= Expect(!fs::exists(shell_marker, error) && !error,
@@ -722,7 +728,6 @@ namespace howdy::test::config_cli {
 			ok &= Expect(ReadFile(config_path) == original,
 			             "real editor that failed leaves the config unchanged");
 			ok &= ExpectIgnoredSigchldHarmless(micro_path, run_config);
-			ok &= ExpectInterruptLeftToEditor(micro_path, run_config);
 
 			sudo_user_env.Unset();
 			sudo_uid_env.Unset();
@@ -881,14 +886,9 @@ namespace howdy::test::config_cli {
 				ok &= Expect(ReadTempConfigSnapshot(copy->path, geteuid(), &snapshot) ==
 				                 TempConfigReadStatus::kUnreadable,
 				             "oversized edited temp config is rejected");
-				if (geteuid() != 0) {  // root ignores the mode
-					ok &= Expect(chmod(copy->path.Path().c_str(), 0) == 0,
-					             "make edited config unreadable");
-					ok &= Expect(ReadTempConfigSnapshot(copy->path, geteuid(), &snapshot) ==
-					                 TempConfigReadStatus::kUnreadable,
-					             "edited temp config that cannot be opened is not untrusted");
-				}
-				fs::remove(copy->path.Path(), error);
+
+				ok &= Expect(fs::remove(copy->path.Path()),
+				             "remove edited config before missing-file check");
 				ok &= Expect(ReadTempConfigSnapshot(copy->path, geteuid(), &snapshot) ==
 				                 TempConfigReadStatus::kUntrusted,
 				             "missing edited temp config is untrusted");
@@ -993,13 +993,38 @@ namespace howdy::test::config_cli {
 
 	}  // namespace
 
+	auto RunEditorSignalTest() -> bool {
+		return EditorExecution(EditorCase::kInterrupt);
+	}
+
+	auto RunUnreadableEditTest() -> bool {
+		using native::config_internal::ReadTempConfigSnapshot;
+		using native::config_internal::TempConfigReadStatus;
+		auto root = (std::filesystem::current_path() / "howdy-config-permissions-XXXXXX").string();
+		Require(mkdtemp(root.data()) != nullptr, "create edited config fixture directory");
+		const TemporaryDirectory temp_guard(root);
+		const auto path = RequireAbsoluteTestPath((temp_guard.Path() / "edit.ini").native());
+		Require(WriteFile(path.Path(), kIntegrationOriginalContent),
+		        "write readable edited config");
+		std::string snapshot;
+		bool        ok = Expect(ReadTempConfigSnapshot(path, geteuid(), &snapshot) ==
+		                                TempConfigReadStatus::kOk &&
+		                            snapshot == kIntegrationOriginalContent,
+		                        "read edit before removing permissions");
+		ok &= Expect(chmod(path.Path().c_str(), 0) == 0, "make edited config unreadable");
+		ok &= Expect(ReadTempConfigSnapshot(path, geteuid(), &snapshot) ==
+		                 TempConfigReadStatus::kUnreadable,
+		             "edited temp config that cannot be opened is not untrusted");
+		return ok;
+	}
+
 	auto RunConfigCliIntegrationTests() -> bool {
 		bool ok = true;
 		ok &= SelectEditorWithoutWrapperIdentity();
 		ok &= EditorPreferenceSelection();
 		ok &= PathSearchRejectsEmptyAndRelativeEntries();
 		ok &= BoundaryAwareEntrypointPreservesInvalidEdit();
-		ok &= FallbackEditorExecution();
+		ok &= EditorExecution(EditorCase::kFallback);
 		ok &= ProductionConfigReadsAreBounded();
 		ok &= ProductionEditReadsAreDescriptorBound();
 		return ok;

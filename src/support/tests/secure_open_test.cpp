@@ -103,20 +103,22 @@ namespace {
 				return false;
 			}
 		}
+		bool                      replaced = false;
 		const ScopedSyscallFaults faults({
 		    {
 		        .call = Syscall::kFlock,
 		        .kind =
 		            Interpose{
-		                .before = [&root] -> void {
+		                .before = [&root, &replaced] -> void {
 			                fs::rename(root / "lock", root / "old-lock");
-			                (void)howdy::test::WriteFile(root / "lock", "");
+			                replaced = howdy::test::WriteFile(root / "lock", "");
 		                },
 		            },
 		    },
 		});
 		const auto                raced = AcquireValidatedLock(directory, *name, policy);
-		return Expect(!raced && raced.error().kind == SecureOpenErrorKind::kPathReplaced &&
+		return Expect(replaced, "replace lock during acquisition") &&
+		       Expect(!raced && raced.error().kind == SecureOpenErrorKind::kPathReplaced &&
 		                  faults.Fired() == 1,
 		              "locked inode must still be named by the validated directory");
 	}

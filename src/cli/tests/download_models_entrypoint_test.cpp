@@ -4,11 +4,8 @@
 #include "test_support.hpp"
 
 #include <algorithm>
-#include <cerrno>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
-#include <iostream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -251,7 +248,7 @@ namespace howdy::test::download_models {
 			             "capture null download callback output");
 		}
 		ok &= Expect(null_download_exit == EXIT_FAILURE, "null download callback aborts");
-		ok &= Expect(ReadFile(null_download_output).empty(),
+		ok &= Expect(fs::file_size(null_download_output) == 0,
 		             "null download callback emits no output");
 		ok &= Expect(AttemptedDownloads() == 0, "null download callback invokes no download");
 		ok &= Expect(AttemptedOwnerUidLookups() == 0,
@@ -276,7 +273,7 @@ namespace howdy::test::download_models {
 			             "capture null owner callback output");
 		}
 		ok &= Expect(null_owner_exit == EXIT_FAILURE, "null owner callback aborts");
-		ok &= Expect(ReadFile(null_owner_output).empty(), "null owner callback emits no output");
+		ok &= Expect(fs::file_size(null_owner_output) == 0, "null owner callback emits no output");
 		ok &= Expect(AttemptedDownloads() == 0, "null owner callback invokes no download");
 		ok &=
 		    Expect(AttemptedOwnerUidLookups() == 0, "null owner callback invokes no owner lookup");
@@ -306,7 +303,7 @@ namespace howdy::test::download_models {
 				    "capture null integrity callback output");
 			}
 			ok &= Expect(exit_code == EXIT_FAILURE, name + " callback aborts");
-			ok &= Expect(ReadFile(out_path).empty(), name + " callback emits no output");
+			ok &= Expect(fs::file_size(out_path) == 0, name + " callback emits no output");
 			ok &= Expect(AttemptedDownloads() == 0, name + " callback invokes no download");
 			ok &= Expect(!fs::exists(models_dir, ec) && !ec,
 			             name + " callback creates no models directory");
@@ -386,7 +383,8 @@ namespace howdy::test::download_models {
 		ok &= Expect(!ec, "create symlink target directory");
 		fs::remove(symlink_parent, ec);
 		ec.clear();
-		if (symlink(symlink_target.c_str(), symlink_parent.c_str()) == 0) {
+		fs::create_directory_symlink(symlink_target, symlink_parent);
+		{
 			int symlink_exit = 0;
 			ok &= Expect(
 			    RunFirstDownloadAttempt(
@@ -399,11 +397,8 @@ namespace howdy::test::download_models {
 			             "symlink parent is not used to create models directory");
 			ok &= Expect(symlink_stdout.contains("must be a directory"),
 			             "symlink parent reports insecure models directory");
-		} else {
-			std::cerr << "SKIP: symlink creation failed: " << std::strerror(errno) << "\n";
 		}
-		fs::remove(symlink_parent, ec);
-		ec.clear();
+		ok &= Expect(fs::remove(symlink_parent), "remove download symlink parent");
 
 		const auto unsafe_parent     = temp_root / "unsafe-parent";
 		const auto unsafe_models_dir = unsafe_parent / "models";

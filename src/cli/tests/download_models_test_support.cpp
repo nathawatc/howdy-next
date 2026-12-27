@@ -109,27 +109,31 @@ namespace howdy::test::download_models {
 					return;
 				}
 				close(output_fd);
-				active_ = true;
 			}
 
 			StdoutRedirectGuard(const StdoutRedirectGuard &)                     = delete;
 			auto operator=(const StdoutRedirectGuard &) -> StdoutRedirectGuard & = delete;
 
 			~StdoutRedirectGuard() {
-				if (saved_stdout_ >= 0) {
-					std::cout.flush();
-					dup2(saved_stdout_, STDOUT_FILENO);
-					close(saved_stdout_);
+				if (Ok()) {
+					(void)Restore();
 				}
 			}
 
 			[[nodiscard]] auto Ok() const -> bool {
-				return active_;
+				return saved_stdout_ >= 0;
+			}
+
+			auto Restore() -> bool {
+				std::cout.flush();
+				const bool restored = dup2(saved_stdout_, STDOUT_FILENO) >= 0;
+				const bool closed   = close(saved_stdout_) == 0;
+				saved_stdout_       = -1;
+				return std::cout.good() && restored && closed;
 			}
 
 		private:
-			int  saved_stdout_ = -1;
-			bool active_       = false;
+			int saved_stdout_ = -1;
 		};
 
 	}  // namespace
@@ -138,7 +142,7 @@ namespace howdy::test::download_models {
 	    const std::filesystem::path &path, int *exit_code,
 	    const howdy::native::download_models_internal::DownloadModelsDependencies &dependencies)
 	    -> bool {
-		StdoutRedirectGuard const stdout_redirect(path);
+		StdoutRedirectGuard stdout_redirect(path);
 		if (!stdout_redirect.Ok()) {
 			return false;
 		}
@@ -149,7 +153,7 @@ namespace howdy::test::download_models {
 		};
 		*exit_code = howdy::native::download_models_internal::DownloadModelsMainWithDependencies(
 		    {}, fixture_dependencies);
-		return true;
+		return stdout_redirect.Restore();
 	}
 
 	auto

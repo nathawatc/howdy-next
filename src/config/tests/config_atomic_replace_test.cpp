@@ -5,12 +5,11 @@
 #include "test_support.hpp"
 
 #include <cstddef>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <system_error>
 #include <utility>
-
-#include <unistd.h>
 
 #include <sys/stat.h>
 
@@ -40,8 +39,12 @@ namespace howdy::test {
 		                 howdy::native::ConfigValidationStatus::kOk,
 		             "validate_config_content accepts valid config");
 		{
-			const ScopedEnvironmentVariable tmpdir_env(
-			    "TMPDIR", (context.temp_root / "missing-tmpdir").string());
+			const auto                      missing_tmpdir = context.temp_root / "missing-tmpdir";
+			const ScopedEnvironmentVariable tmpdir_env("TMPDIR", missing_tmpdir.string());
+			const auto                     *tmpdir = std::getenv("TMPDIR");
+			ok &= Expect(tmpdir != nullptr && missing_tmpdir == tmpdir &&
+			                 !std::filesystem::exists(missing_tmpdir),
+			             "select nonexistent TMPDIR");
 			ok &= Expect(howdy::native::ValidateConfigContent(valid_content).status ==
 			                 howdy::native::ConfigValidationStatus::kOk,
 			             "validate_config_content parses in memory without TMPDIR");
@@ -258,28 +261,6 @@ namespace howdy::test {
 		             "replace_config_content_atomically rejects insecure parent directory");
 		ok &= Expect(chmod(replace_insecure_dir.c_str(), 0755) == 0,
 		             "restore replace config dir mode");
-
-		if (geteuid() != 0) {  // root ignores the mode
-			ok &= Expect(chmod(replace_insecure_dir.c_str(), 0555) == 0,
-			             "make replace config dir read-only");
-			install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
-			    replace_insecure_path, replacement_content,
-			    {.lock = false, .validation_root = {context.temp_root}});
-			ok &=
-			    Expect(install_result.status == howdy::native::ConfigWriteStatus::kStagingFailed &&
-				           install_result.message == "Failed to stage updated config",
-				       "replace config reports a staging failure");
-			const auto update_result = howdy::test::config_input::UpdateConfigValue(
-			    replace_insecure_path, {.key = "disabled", .value = "true"},
-			    {.lock = false, .validation_root = {context.temp_root}});
-			ok &= Expect(update_result.status == howdy::native::ConfigWriteStatus::kStagingFailed &&
-			                 update_result.message == "Failed to stage updated config",
-			             "update_config_value keeps the staging failure message");
-			ok &= Expect(ReadFile(replace_insecure_path) == valid_content,
-			             "staging failure leaves the config unchanged");
-			ok &= Expect(chmod(replace_insecure_dir.c_str(), 0755) == 0,
-			             "restore writable replace config dir");
-		}
 
 		const auto non_regular_path = context.temp_root / "non-regular.ini";
 		ok &=

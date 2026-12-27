@@ -5,7 +5,6 @@
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <string_view>
 
@@ -40,14 +39,16 @@ auto main() -> int {
 		ok &= Expect(!howdy::native::FindWaylandDisplay(runtime_dir).has_value(),
 		             "runtime directory without Wayland socket has no display");
 
-		std::ofstream(runtime_dir / "wayland-0.lock") << "lock";
+		ok &= Expect(howdy::test::WriteFile(runtime_dir / "wayland-0.lock", "lock"),
+		             "create Wayland lock file");
 		ok &= ExpectSocketNode(runtime_dir / "wayland-1",
 		                       "Wayland display test creates first socket");
 		const auto single_display = howdy::native::FindWaylandDisplay(runtime_dir);
 		ok &= Expect(single_display.has_value() && *single_display == "wayland-1",
 		             "single Wayland socket is detected");
 
-		std::ofstream(runtime_dir / "wayland-3") << "not a socket";
+		ok &= Expect(howdy::test::WriteFile(runtime_dir / "wayland-3", "not a socket"),
+		             "create regular Wayland impostor");
 		std::filesystem::create_symlink("wayland-1", runtime_dir / "wayland-4");
 		const auto spoof_display = howdy::native::FindWaylandDisplay(runtime_dir);
 		ok &= Expect(spoof_display.has_value() && *spoof_display == "wayland-1",

@@ -3,10 +3,13 @@
 #include "support/passwd_lookup.hpp"
 #include "support/privilege_drop.hpp"
 #include "support_testing/forge_capability.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
 #include <array>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <stdlib.h>
@@ -20,9 +23,7 @@ namespace {
 	using howdy::native::support_testing::InvokingUserTestAccess;
 	using howdy::test::Expect;
 
-	auto ExerciseIdentity() -> bool {
-		using howdy::native::AssumeEffectiveIdentity;
-		using howdy::native::ChildStatus;
+	auto RejectInvalidIdentities() -> bool {
 		using howdy::native::DropPrivilegesPermanently;
 		using howdy::native::IdentityErrorKind;
 
@@ -54,16 +55,24 @@ namespace {
 			             std::string("DropPrivilegesPermanently rejects ") + entry.label);
 		}
 
-		if (geteuid() != 0) {
-			const auto user = InvokingUserTestAccess::ForgeForTest(
-			    {.uid = geteuid(), .gid = getegid(), .name = "nobody"});
-			const auto denied_assume = AssumeEffectiveIdentity(user);
-			return Expect(!denied_assume &&
-			                  denied_assume.error().kind == IdentityErrorKind::kInvalidIdentity,
-			              "unelevated caller cannot assume another effective identity") &&
-			       ok;
-		}
+		return ok;
+	}
 
+	auto RejectUnelevatedAssumption() -> bool {
+		const auto user = InvokingUserTestAccess::ForgeForTest(
+		    {.uid = geteuid(), .gid = getegid(), .name = "nobody"});
+		const auto denied = howdy::native::AssumeEffectiveIdentity(user);
+		return Expect(!denied &&
+		                  denied.error().kind == howdy::native::IdentityErrorKind::kInvalidIdentity,
+		              "unelevated caller cannot assume another effective identity");
+	}
+
+	auto ExerciseRootIdentity() -> bool {
+		using howdy::native::AssumeEffectiveIdentity;
+		using howdy::native::ChildStatus;
+		using howdy::native::DropPrivilegesPermanently;
+
+		bool ok     = true;
 		auto passwd = howdy::native::LookupPasswdByName("nobody");
 		if (!passwd || passwd->uid == 0) {
 			return false;
@@ -97,10 +106,31 @@ namespace {
 
 }  // namespace
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int {
+	auto exercise = RejectInvalidIdentities;
+	if (argc == 2) {
+		const std::string_view mode(std::span(argv, 2U).back());
+		if (mode == "--root") {
+			if (geteuid() != 0) {
+				return howdy::test::Skip("changing and dropping credentials requires root")
+				    .exit_code;
+			}
+			exercise = ExerciseRootIdentity;
+		} else if (mode == "--nonroot") {
+			if (geteuid() == 0) {
+				return howdy::test::Skip("denied identity assumption requires a non-root user")
+				    .exit_code;
+			}
+			exercise = RejectUnelevatedAssumption;
+		} else {
+			return EXIT_FAILURE;
+		}
+	} else if (argc != 1) {
+		return EXIT_FAILURE;
+	}
 	const pid_t child = fork();
 	if (child == 0) {
-		_exit(ExerciseIdentity() ? EXIT_SUCCESS : EXIT_FAILURE);
+		_exit(exercise() ? EXIT_SUCCESS : EXIT_FAILURE);
 	}
 	int status = 0;
 	return child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) &&

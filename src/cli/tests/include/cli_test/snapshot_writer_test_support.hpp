@@ -78,10 +78,6 @@ namespace howdy::test::snapshot_writer {
 	}
 
 	inline auto CountStagedFiles(const std::filesystem::path &directory) -> std::size_t {
-		std::error_code ec;
-		if (!std::filesystem::is_directory(directory, ec) || ec) {
-			return 0;
-		}
 		return howdy::test::CountFilesWithPrefix(directory, ".howdy-snapshot-");
 	}
 

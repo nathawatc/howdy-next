@@ -8,14 +8,15 @@
 #include "support/file_lock.hpp"
 #include "support/file_security.hpp"
 #include "support/scoped_fd.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
 #include <cerrno>
 #include <chrono>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <future>
-#include <iostream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -33,58 +34,106 @@ namespace howdy::test {
 
 	namespace {
 
-		auto ProcLocksLists(std::string_view kind, ino_t inode) -> bool {
-			const auto    suffix = ":" + std::to_string(inode) + " ";
+		auto ProcLocksLists(std::string_view kind, ino_t inode) -> std::expected<bool, int> {
+			const auto suffix = ":" + std::to_string(inode) + " ";
+			const auto owner  = " " + std::to_string(getpid()) + " ";
+			errno             = 0;
 			std::ifstream locks("/proc/locks");
+			if (!locks.is_open()) {
+				return std::unexpected(errno);
+			}
 			for (std::string line; std::getline(locks, line);) {
-				if (line.contains(kind) && line.contains(suffix)) {
+				if (locks.eof() || !line.contains(": ")) {
+					return std::unexpected(EPROTO);
+				}
+				if (line.contains(kind) && line.contains(owner) && line.contains(suffix)) {
 					return true;
 				}
+			}
+			if (locks.bad() || !locks.eof()) {
+				return std::unexpected(EIO);
 			}
 			return false;
 		}
 
-		// Waits until another thread's flock() on `inode` is queued behind the current holder.
 		auto WaitForBlockedFlock(ino_t inode) -> bool {
 			const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
 			while (std::chrono::steady_clock::now() < deadline) {
-				if (ProcLocksLists("-> FLOCK", inode)) {
+				const auto queued = ProcLocksLists("-> FLOCK", inode);
+				if (!queued) {
+					return Expect(false, "read /proc/locks while waiting: errno " +
+					                         std::to_string(queued.error()));
+				}
+				if (*queued) {
 					return true;
 				}
 				std::this_thread::sleep_for(std::chrono::milliseconds(5));
 			}
-			return false;
+			return Expect(false, "config writer did not queue for the lock");
 		}
 
-		auto ExpectLockReplacedWhileWaitingFails(const ConfigUtilsTestContext &context,
-		                                         bool                          recreate) -> bool {
-			const auto             lock_path = LockFilePath(context.config_path);
-			const auto             before    = ReadFile(context.config_path);
-			native::ScopedFd const holder(
-			    open(lock_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
+	}  // namespace
+
+	auto RunConfigLockRaceTests(const ConfigUtilsTestContext &context) -> int {
+		const auto        lock_path = LockFilePath(context.config_path);
+		const std::string before    = "[core]\ndisabled = false\n";
+		if (!Expect(WriteConfigTestFile(context.config_path, before) &&
+		                ReadFile(context.config_path) == before &&
+		                config_input::CheckSecureConfigPath(context.config_path,
+		                                                    native::DefaultSecureOwnerUid(),
+		                                                    {context.temp_root})
+		                    .ok,
+		            "create secure config for lock races")) {
+			return 1;
+		}
+		for (const bool recreate : {false, true}) {
+			// Unwinding must release the holder before the future joins the writer.
+			std::future<native::ConfigWriteResult> waiting;
+			native::ScopedFd                       holder(
+			    open(lock_path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
 			struct stat lock_stat{};
-			bool        ok = Expect(holder.Valid() && fstat(holder.Get(), &lock_stat) == 0 &&
-			                            flock(holder.Get(), LOCK_EX) == 0,
-			                        "hold config lock");
-			if (ok && !ProcLocksLists("FLOCK", lock_stat.st_ino)) {
-				std::cerr << "SKIP: /proc/locks does not list the held config lock\n";
-				std::error_code ec;
-				std::filesystem::remove(lock_path, ec);
-				return true;
+			if (!Expect(holder.Valid() && fstat(holder.Get(), &lock_stat) == 0 &&
+			                S_ISREG(lock_stat.st_mode) && lock_stat.st_nlink == 1 &&
+			                lock_stat.st_uid == geteuid() &&
+			                native::MaskedBits(lock_stat.st_mode, 0777) == 0600 &&
+			                flock(holder.Get(), LOCK_EX) == 0,
+			            "hold config lock")) {
+				return 1;
 			}
-			auto waiting = std::async(std::launch::async, [&] -> native::ConfigWriteResult {
-				return howdy::test::config_input::UpdateConfigValue(
+			const auto visible = ProcLocksLists(": FLOCK", lock_stat.st_ino);
+			if (!visible) {
+				const int error = visible.error();
+				if (!recreate && (error == ENOENT || error == EACCES || error == EPERM)) {
+					return Skip("/proc/locks is unavailable",
+					            Expect(holder.Close(), "close held config lock"))
+					    .exit_code;
+				}
+				Expect(false, "open or read /proc/locks: errno " + std::to_string(error));
+				return 1;
+			}
+			if (!*visible && !recreate) {
+				return Skip("/proc/locks does not list the held config lock",
+				            Expect(holder.Close(), "close held config lock"))
+				    .exit_code;
+			}
+			if (!Expect(*visible, "held config lock remains observable")) {
+				return 1;
+			}
+			waiting = std::async(std::launch::async, [&] -> native::ConfigWriteResult {
+				return config_input::UpdateConfigValue(
 				    context.config_path, {.key = "disabled", .value = "true"},
 				    {.validate_runtime = false, .validation_root = {context.temp_root}});
 			});
-			ok &= Expect(WaitForBlockedFlock(lock_stat.st_ino), "config writer waits for the lock");
+			bool ok = WaitForBlockedFlock(lock_stat.st_ino);
 			ok &= Expect(unlink(lock_path.c_str()) == 0, "remove config lock while held");
 			native::ScopedFd replacement;
 			if (recreate) {
-				replacement.Reset(open(lock_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600));
+				replacement.Reset(open(lock_path.c_str(),
+				                       O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
 				ok &= Expect(replacement.Valid(), "recreate config lock while held");
 			}
 			ok &= Expect(flock(holder.Get(), LOCK_UN) == 0, "release removed config lock");
+			ok &= Expect(holder.Close(), "close removed config lock");
 			const auto result = waiting.get();
 			ok &=
 			    Expect(result.status == native::ConfigWriteStatus::kLockFailed &&
@@ -92,12 +141,12 @@ namespace howdy::test {
 				       "config writer rejects a lock replaced while it waited: " + result.message);
 			ok &= Expect(ReadFile(context.config_path) == before,
 			             "rejected config writer leaves the config unchanged");
-			std::error_code ec;
-			std::filesystem::remove(lock_path, ec);
-			return ok;
+			if (!ok) {
+				return 1;
+			}
 		}
-
-	}  // namespace
+		return 0;
+	}
 
 	auto RunConfigLockFailureTests(ConfigUtilsTestContext &context) -> bool {
 		namespace fs = std::filesystem;
@@ -105,8 +154,7 @@ namespace howdy::test {
 		bool            ok = true;
 		std::error_code ec;
 		const auto      lock_failure_path = LockFilePath(context.config_path);
-		fs::remove(lock_failure_path, ec);
-		ec.clear();
+		fs::remove(lock_failure_path);
 		fs::create_symlink("/tmp", lock_failure_path, ec);
 		ok &= Expect(!ec, "create config lock symlink for lock failure");
 		auto lock_result = howdy::test::config_input::UpdateConfigValue(
@@ -116,8 +164,7 @@ namespace howdy::test {
 		                 lock_result.message.starts_with("Failed to lock config file: "),
 		             "update_config_value reports config lock failure with a reason: " +
 		                 lock_result.message);
-		fs::remove(lock_failure_path, ec);
-		ec.clear();
+		fs::remove(lock_failure_path);
 
 		ok &= Expect(WriteConfigTestFile(lock_failure_path, ""),
 		             "create pre-existing lock file with relaxed permissions");
@@ -140,15 +187,13 @@ namespace howdy::test {
 		                 lock_result.message.contains("mode 0664, expected 0600; remove "),
 		             "update_config_value gives the same hint for a writable lock file: " +
 		                 lock_result.message);
-		fs::remove(lock_failure_path, ec);
-		ec.clear();
+		fs::remove(lock_failure_path);
 
 		ok &= Expect(WriteConfigTestFile(lock_failure_path, "") &&
 		                 chmod(lock_failure_path.c_str(), 0600) == 0,
 		             "create 0600 lock file before hard-link test");
 		const auto lock_hardlink = fs::path(lock_failure_path.string() + ".hardlink");
-		fs::remove(lock_hardlink, ec);
-		ec.clear();
+		fs::remove(lock_hardlink);
 		ok &= Expect(link(lock_failure_path.c_str(), lock_hardlink.c_str()) == 0,
 		             "hard-link config lock file");
 		lock_result = howdy::test::config_input::UpdateConfigValue(
@@ -159,12 +204,58 @@ namespace howdy::test {
 		                 lock_result.message.contains("hard-linked"),
 		             "update_config_value rejects hard-linked config lock file: " +
 		                 lock_result.message);
-		fs::remove(lock_hardlink, ec);
-		ec.clear();
-		fs::remove(lock_failure_path, ec);
-		ec.clear();
-		ok &= ExpectLockReplacedWhileWaitingFails(context, false);
-		ok &= ExpectLockReplacedWhileWaitingFails(context, true);
+		fs::remove(lock_hardlink);
+		fs::remove(lock_failure_path);
+
+		return ok;
+	}
+
+	auto RunConfigPermissionTests(const ConfigUtilsTestContext &context) -> bool {
+		const auto        directory = context.temp_root / "permissions";
+		const auto        path      = directory / "config.ini";
+		const std::string valid_content =
+		    "[core]\ndisabled = false\n\n[video]\ndark_threshold = 50\n";
+		const std::string replacement_content =
+		    "[core]\ndisabled = true\n\n[video]\ndark_threshold = 55\n";
+		if (!Expect(std::filesystem::create_directory(directory) &&
+		                WriteConfigTestFile(path, valid_content),
+		            "create config for directory permission checks")) {
+			return false;
+		}
+		bool ok = true;
+		ok &= Expect(chmod(directory.c_str(), 0555) == 0, "make replace config dir read-only");
+		const auto install_result = howdy::test::config_input::ReplaceConfigContentAtomically(
+		    path, replacement_content, {.lock = false, .validation_root = {context.temp_root}});
+		ok &= Expect(install_result.status == howdy::native::ConfigWriteStatus::kStagingFailed &&
+		                 install_result.message == "Failed to stage updated config",
+		             "replace config reports a staging failure");
+		const auto update_result = howdy::test::config_input::UpdateConfigValue(
+		    path, {.key = "disabled", .value = "true"},
+		    {.lock = false, .validation_root = {context.temp_root}});
+		ok &= Expect(update_result.status == howdy::native::ConfigWriteStatus::kStagingFailed &&
+		                 update_result.message == "Failed to stage updated config",
+		             "update_config_value keeps the staging failure message");
+		ok &=
+		    Expect(ReadFile(path) == valid_content, "staging failure leaves the config unchanged");
+		ok &= Expect(chmod(directory.c_str(), 0755) == 0, "restore writable replace config dir");
+
+		ok &= Expect(chmod(directory.c_str(), 0000) == 0, "make config dir unreadable");
+		const auto unreadable_check = howdy::test::config_input::CheckSecureConfigPath(
+		    path, howdy::native::DefaultSecureOwnerUid(), {context.temp_root});
+		ok &= Expect(!unreadable_check.ok,
+		             "check_secure_config_path rejects inaccessible config path");
+		ok &= Expect(unreadable_check.error_code == EACCES,
+		             "inaccessible config path preserves EACCES");
+		ok &= Expect(unreadable_check.error_message.contains("process uid="),
+		             "inaccessible config path reports process uid");
+		ok &= Expect(unreadable_check.error_message.contains("do not make /etc/howdy"),
+		             "inaccessible config path warns against insecure permissions");
+		const auto uninspected = howdy::test::config_input::UpdateConfigValue(
+		    path, {.key = "disabled", .value = "true"},
+		    {.lock = false, .validation_root = {context.temp_root}});
+		ok &= Expect(uninspected.status == howdy::native::ConfigWriteStatus::kReadFailed,
+		             "config that cannot be inspected is not called insecure");
+		ok &= Expect(chmod(directory.c_str(), 0755) == 0, "restore unreadable config dir mode");
 
 		return ok;
 	}
@@ -235,7 +326,7 @@ namespace howdy::test {
 		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 context.config_path, {.key = "disabled", .value = "false"},
 		                 {.validation_root = {context.temp_root}})
-		                     .status != howdy::native::ConfigWriteStatus::kOk,
+		                     .status == howdy::native::ConfigWriteStatus::kInsecurePath,
 		             "update_config_value rejects insecure config permissions");
 		ok &= Expect(!fs::exists(config_lock_path),
 		             "update_config_value rejects insecure config before creating lock");
@@ -260,7 +351,7 @@ namespace howdy::test {
 		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 insecure_config_path, {.key = "disabled", .value = "true"},
 		                 {.validation_root = {context.temp_root}})
-		                     .status != howdy::native::ConfigWriteStatus::kOk,
+		                     .status == howdy::native::ConfigWriteStatus::kInsecurePath,
 		             "update_config_value rejects insecure config directory");
 		ok &= Expect(!fs::exists(insecure_config_lock_path),
 		             "update_config_value rejects insecure directory before creating lock");
@@ -288,43 +379,12 @@ namespace howdy::test {
 		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 nested_config_path, {.key = "disabled", .value = "true"},
 		                 {.validation_root = {context.temp_root}})
-		                     .status != howdy::native::ConfigWriteStatus::kOk,
+		                     .status == howdy::native::ConfigWriteStatus::kInsecurePath,
 		             "update_config_value rejects insecure ancestor directory");
 		ok &= Expect(!fs::exists(nested_config_lock_path),
 		             "update_config_value rejects insecure ancestor before creating lock");
 		ok &= Expect(chmod(insecure_ancestor_root.c_str(), 0755) == 0,
 		             "restore ancestor config dir mode");
-
-		const auto unreadable_dir = context.temp_root / "unreadable-dir";
-		ok &= Expect(fs::create_directories(unreadable_dir, ec) || !ec,
-		             "create unreadable config dir");
-		ok &= Expect(!ec, "no error creating unreadable config dir");
-		const auto unreadable_config_path = unreadable_dir / "config.ini";
-		ok &= Expect(WriteConfigTestFile(unreadable_config_path, "[core]\ndisabled = false\n"),
-		             "write config in unreadable dir");
-		ok &= Expect(chmod(unreadable_dir.c_str(), 0000) == 0, "make config dir unreadable");
-		if (geteuid() != 0) {
-			const auto unreadable_check = howdy::test::config_input::CheckSecureConfigPath(
-			    unreadable_config_path, howdy::native::DefaultSecureOwnerUid(),
-			    {context.temp_root});
-			ok &= Expect(!unreadable_check.ok,
-			             "check_secure_config_path rejects inaccessible config path");
-			ok &= Expect(unreadable_check.error_code == EACCES,
-			             "inaccessible config path preserves EACCES");
-			ok &= Expect(unreadable_check.error_message.contains("process uid="),
-			             "inaccessible config path reports process uid");
-			ok &= Expect(unreadable_check.error_message.contains("do not make /etc/howdy"),
-			             "inaccessible config path warns against insecure permissions");
-		}
-		if (geteuid() != 0) {
-			const auto uninspected = howdy::test::config_input::UpdateConfigValue(
-			    unreadable_config_path, {.key = "disabled", .value = "true"},
-			    {.lock = false, .validation_root = {context.temp_root}});
-			ok &= Expect(uninspected.status == howdy::native::ConfigWriteStatus::kReadFailed,
-			             "config that cannot be inspected is not called insecure");
-		}
-		ok &=
-		    Expect(chmod(unreadable_dir.c_str(), 0755) == 0, "restore unreadable config dir mode");
 
 		const auto protected_path = context.temp_root / "protected.ini";
 		ok &= Expect(WriteConfigTestFile(protected_path, "[core]\ndisabled = false\n"),
@@ -357,7 +417,7 @@ namespace howdy::test {
 		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 hardlink_path, {.key = "disabled", .value = "false"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
-		                     .status != howdy::native::ConfigWriteStatus::kOk,
+		                     .status == howdy::native::ConfigWriteStatus::kInsecurePath,
 		             "update_config_value rejects hard-linked config");
 
 		howdy::native::ConfigReader const validated(ReadFile(context.config_path));

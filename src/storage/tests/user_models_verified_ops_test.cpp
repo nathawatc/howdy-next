@@ -12,8 +12,6 @@
 #include <string>
 #include <system_error>
 
-#include <unistd.h>
-
 #include <sys/stat.h>
 
 namespace howdy::test::user_models {
@@ -220,19 +218,12 @@ namespace howdy::test::user_models {
 		ec.clear();
 
 		const auto stale_lock_path = fs::path(model_path.string() + ".lock");
-		fs::remove(stale_lock_path, ec);
-		ec.clear();
-		WhenSupported(
-		    symlink("/tmp", stale_lock_path.c_str()) == 0,
-		    [&] -> void {
-			    const auto result =
-			        store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
-			    ok &= Expect(result.status == howdy::native::UserModelStatus::kOk,
-				             "stale sidecar lock symlink does not affect descriptor locking");
-			    ok &= Expect(fs::remove(stale_lock_path, ec), "remove stale lock symlink");
-			    ec.clear();
-		    },
-		    "stale lock symlink creation failed");
+		fs::remove(stale_lock_path);
+		fs::create_directory_symlink("/tmp", stale_lock_path);
+		const auto result = store.AppendEntry(howdy::test::RequireModelUser("alice"), first_entry);
+		ok &= Expect(result.status == howdy::native::UserModelStatus::kOk,
+		             "stale sidecar lock symlink does not affect descriptor locking");
+		ok &= Expect(fs::remove(stale_lock_path), "remove stale lock symlink");
 
 		return ok;
 	}

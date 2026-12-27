@@ -26,6 +26,10 @@ namespace howdy::test {
 		return ok;
 	}
 
+	auto ExpectFloatWritePaths(const std::filesystem::path &config_path, const std::string &label)
+	    -> bool;
+	auto RunConfigPermissionTests(const ConfigUtilsTestContext &context) -> bool;
+	auto RunConfigLockRaceTests(const ConfigUtilsTestContext &context) -> int;
 	auto RunConfigReadUpdateTests(ConfigUtilsTestContext &context) -> bool;
 	auto RunConfigAtomicReplaceTests(ConfigUtilsTestContext &context) -> bool;
 	auto RunConfigLockFailureTests(ConfigUtilsTestContext &context) -> bool;

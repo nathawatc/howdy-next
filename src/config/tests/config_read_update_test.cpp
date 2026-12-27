@@ -6,98 +6,119 @@
 #include "support/file_security.hpp"
 #include "test_support.hpp"
 
-#include <clocale>
 #include <filesystem>
-#include <iostream>
-#include <optional>
 #include <string>
 
 namespace howdy::test {
 	namespace {
-		auto ExpectFloatWritePaths(const std::filesystem::path &config_path) -> bool {
-			auto write_float_config = [&] -> bool {
-				return WriteConfigTestFile(config_path, "[video]\n"
-				                                        "clahe_clip_limit = 2\n"
-				                                        "\n"
-				                                        "[face]\n"
-				                                        "yunet_score_threshold = 0.9\n"
-				                                        "yunet_nms_threshold = 0.4\n"
-				                                        "sface_threshold = 0.5\n");
-			};
-
-			auto const expect_float_write_path = [&](const std::string &label) -> bool {
-				bool ok = true;
-				ok &= Expect(write_float_config(), label + ": write baseline float config");
-				ok &= Expect(howdy::test::config_input::UpdateConfigValue(
-				                 config_path, {.key = "clahe_clip_limit", .value = "1.25"},
-				                 {.lock = false, .validation_root = {config_path.parent_path()}})
-				                     .status == howdy::native::ConfigWriteStatus::kOk,
-				             label + ": update_config_value accepts clahe_clip_limit dot decimal");
-				ok &= Expect(ReadFile(config_path).contains("clahe_clip_limit = 1.25\n"),
-				             label + ": clahe_clip_limit written unchanged");
-				ok &= Expect(howdy::test::config_input::UpdateConfigValue(
-				                 config_path, {.key = "yunet_score_threshold", .value = "0.8845"},
-				                 {.lock = false, .validation_root = {config_path.parent_path()}})
-				                     .status == howdy::native::ConfigWriteStatus::kOk,
-				             label +
-				                 ": update_config_value accepts yunet_score_threshold dot decimal");
-				ok &= Expect(ReadFile(config_path).contains("yunet_score_threshold = 0.8845\n"),
-				             label + ": yunet_score_threshold written unchanged");
-				ok &=
-				    Expect(howdy::test::config_input::UpdateConfigValue(
-				               config_path, {.key = "yunet_nms_threshold", .value = "0.3"},
-				               {.lock = false, .validation_root = {config_path.parent_path()}})
-					               .status == howdy::native::ConfigWriteStatus::kOk,
-					       label + ": update_config_value accepts yunet_nms_threshold dot decimal");
-				ok &= Expect(ReadFile(config_path).contains("yunet_nms_threshold = 0.3\n"),
-				             label + ": yunet_nms_threshold written unchanged");
-				ok &= Expect(howdy::test::config_input::UpdateConfigValue(
-				                 config_path, {.key = "sface_threshold", .value = "0.6942"},
-				                 {.lock = false, .validation_root = {config_path.parent_path()}})
-				                     .status == howdy::native::ConfigWriteStatus::kOk,
-				             label + ": update_config_value accepts sface_threshold dot decimal");
-				ok &= Expect(ReadFile(config_path).contains("sface_threshold = 0.6942\n"),
-				             label + ": sface_threshold written unchanged");
-
-				for (const auto *const value : {"1,25", "1.25abc", "nan", "inf", "+inf", "-inf"}) {
-					const auto before_invalid = ReadFile(config_path);
-					ok &=
-					    Expect(howdy::test::config_input::UpdateConfigValue(
-					               config_path, {.key = "clahe_clip_limit", .value = value},
-					               {.lock = false, .validation_root = {config_path.parent_path()}})
-						               .status != howdy::native::ConfigWriteStatus::kOk,
-						       label + ": update_config_value rejects invalid float " +
-						           std::string(value));
-					ok &= Expect(ReadFile(config_path) == before_invalid,
-					             label + ": invalid float update leaves config unchanged for " +
-					                 std::string(value));
-				}
-				return ok;
-			};
-
-			bool ok = expect_float_write_path("C locale");
-
-			const char *current_locale  = std::setlocale(LC_ALL, nullptr);
-			const auto  previous_locale = current_locale == nullptr ? std::optional<std::string>()
-			                                                        : std::string(current_locale);
-			{
-				const ScopedEnvironmentVariable lc_all("LC_ALL");
-				const ScopedEnvironmentVariable lang("LANG", "C");
-				const ScopedEnvironmentVariable lc_numeric("LC_NUMERIC", "nl_NL.UTF-8");
-				if (std::setlocale(LC_ALL, "") != nullptr) {
-					ok &= expect_float_write_path("LC_NUMERIC=nl_NL.UTF-8");
+		auto ExpectLongValueUpdates(const ConfigUtilsTestContext &context,
+		                            const std::string            &original) -> bool {
+			// inih cuts a line at INI_MAX_LINE, which the library build sets and may lift.
+			const std::string          long_value = "/dev/" + std::string(4000, 'x');
+			const std::string          long_line = "[video]\ndark_threshold = " + long_value + "\n";
+			const native::ConfigReader probe(long_line);
+			const auto                 parsed = probe.Get("video", "dark_threshold", "");
+			const bool                 whole  = parsed == long_value;
+			if (!Expect(whole ? probe.Ok()
+			                  : probe.Damage() == native::ConfigDamage::kNone &&
+			                        probe.ParseError() > 0 && !parsed.empty() &&
+			                        long_value.starts_with(parsed),
+			            "inih reads the long value whole or reports a truncated prefix")) {
+				return false;
+			}
+			const auto        bare_path = context.temp_root / "overlong-bare.ini";
+			const std::string bare      = "[video]\ndark_threshold 60\n";
+			bool              ok        = Expect(WriteConfigTestFile(bare_path, bare),
+			                                     "write malformed option for an overlong value");
+			for (const auto &path : {context.config_path, bare_path}) {
+				const bool repair = path == bare_path;
+				const auto result = config_input::UpdateConfigValue(
+				    path, {.key = "dark_threshold", .value = long_value},
+				    {
+				        .lock             = false,
+				        .validate_runtime = false,
+				        .validation_root  = {context.temp_root},
+				    });
+				const auto content = ReadFile(path);
+				if (whole) {
+					ok &= Expect(result.status == native::ConfigWriteStatus::kOk,
+					             "long value accepted by inih is installed: " + result.message);
+					const native::ConfigReader updated(content);
+					ok &= Expect(updated.Ok() &&
+					                 updated.Get("video", "dark_threshold", "") == long_value,
+					             "long value reads back unchanged");
+					ok &= Expect(
+					    content == (repair ? long_line : "[core]\ndisabled = true\n\n" + long_line),
+					    "long update normalizes only the target line");
 				} else {
-					std::cerr << "SKIP: nl_NL.UTF-8 locale is not generated\n";
+					ok &= Expect(result.status == native::ConfigWriteStatus::kInvalidRequest &&
+					                 result.message.contains("too long"),
+					             "overlong value is blamed, not the config: " + result.message);
+					ok &= Expect(content == (repair ? bare : original),
+					             "refused overlong value leaves config file unchanged");
 				}
 			}
-			if (previous_locale.has_value()) {
-				ok &= Expect(std::setlocale(LC_ALL, previous_locale->c_str()) != nullptr,
-				             "restore original locale");
+			if (whole) {
+				ok &= Expect(WriteConfigTestFile(context.config_path, original),
+				             "restore valid config after long value update");
 			}
 			return ok;
 		}
-
 	}  // namespace
+
+	auto ExpectFloatWritePaths(const std::filesystem::path &config_path, const std::string &label)
+	    -> bool {
+		bool ok = Expect(WriteConfigTestFile(config_path, "[video]\n"
+		                                                  "clahe_clip_limit = 2\n"
+		                                                  "\n"
+		                                                  "[face]\n"
+		                                                  "yunet_score_threshold = 0.9\n"
+		                                                  "yunet_nms_threshold = 0.4\n"
+		                                                  "sface_threshold = 0.5\n"),
+		                 label + ": write baseline float config");
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
+		                 config_path, {.key = "clahe_clip_limit", .value = "1.25"},
+		                 {.lock = false, .validation_root = {config_path.parent_path()}})
+		                     .status == howdy::native::ConfigWriteStatus::kOk,
+		             label + ": update_config_value accepts clahe_clip_limit dot decimal");
+		ok &= Expect(ReadFile(config_path).contains("clahe_clip_limit = 1.25\n"),
+		             label + ": clahe_clip_limit written unchanged");
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
+		                 config_path, {.key = "yunet_score_threshold", .value = "0.8845"},
+		                 {.lock = false, .validation_root = {config_path.parent_path()}})
+		                     .status == howdy::native::ConfigWriteStatus::kOk,
+		             label + ": update_config_value accepts yunet_score_threshold dot decimal");
+		ok &= Expect(ReadFile(config_path).contains("yunet_score_threshold = 0.8845\n"),
+		             label + ": yunet_score_threshold written unchanged");
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
+		                 config_path, {.key = "yunet_nms_threshold", .value = "0.3"},
+		                 {.lock = false, .validation_root = {config_path.parent_path()}})
+		                     .status == howdy::native::ConfigWriteStatus::kOk,
+		             label + ": update_config_value accepts yunet_nms_threshold dot decimal");
+		ok &= Expect(ReadFile(config_path).contains("yunet_nms_threshold = 0.3\n"),
+		             label + ": yunet_nms_threshold written unchanged");
+		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
+		                 config_path, {.key = "sface_threshold", .value = "0.6942"},
+		                 {.lock = false, .validation_root = {config_path.parent_path()}})
+		                     .status == howdy::native::ConfigWriteStatus::kOk,
+		             label + ": update_config_value accepts sface_threshold dot decimal");
+		ok &= Expect(ReadFile(config_path).contains("sface_threshold = 0.6942\n"),
+		             label + ": sface_threshold written unchanged");
+
+		for (const auto *const value : {"1,25", "1.25abc", "nan", "inf", "+inf", "-inf"}) {
+			const auto before_invalid = ReadFile(config_path);
+			ok &=
+			    Expect(howdy::test::config_input::UpdateConfigValue(
+			               config_path, {.key = "clahe_clip_limit", .value = value},
+			               {.lock = false, .validation_root = {config_path.parent_path()}})
+				               .status == howdy::native::ConfigWriteStatus::kInvalidRequest,
+				       label + ": update_config_value rejects invalid float " + std::string(value));
+			ok &= Expect(ReadFile(config_path) == before_invalid,
+			             label + ": invalid float update leaves config unchanged for " +
+			                 std::string(value));
+		}
+		return ok;
+	}
 
 	auto RunConfigReadUpdateTests(ConfigUtilsTestContext &context) -> bool {
 		using howdy::test::Expect;
@@ -206,56 +227,23 @@ namespace howdy::test {
 			             "refused value leaves config file unchanged");
 		}
 
-		{
-			// inih cuts a line at INI_MAX_LINE, which the library build sets and may lift.
-			const std::string long_value = "/dev/" + std::string(4000, 'x');
-			const std::string long_line  = "[video]\ndark_threshold = " + long_value + "\n";
-			if (howdy::native::ConfigReader(long_line).Get("video", "dark_threshold", "") ==
-			    long_value) {
-				std::cerr << "SKIP: this inih build reads overlong lines whole\n";
-			} else {
-				const auto result = howdy::test::config_input::UpdateConfigValue(
-				    context.config_path, {.key = "dark_threshold", .value = long_value},
-				    {
-				        .lock             = false,
-				        .validate_runtime = false,
-				        .validation_root  = {context.temp_root},
-				    });
-				ok &= Expect(result.status == howdy::native::ConfigWriteStatus::kInvalidRequest &&
-				                 result.message.contains("too long"),
-				             "value inih would cut is refused by name: " + result.message);
-				// Also where the update itself repairs the only malformed line.
-				const auto bare_path = context.temp_root / "overlong-bare.ini";
-				ok &= Expect(WriteConfigTestFile(bare_path, "[video]\ndark_threshold 60\n"),
-				             "write malformed option for an overlong value");
-				const auto repaired = howdy::test::config_input::UpdateConfigValue(
-				    bare_path, {.key = "dark_threshold", .value = long_value},
-				    {
-				        .lock             = false,
-				        .validate_runtime = false,
-				        .validation_root  = {context.temp_root},
-				    });
-				ok &= Expect(repaired.status == howdy::native::ConfigWriteStatus::kInvalidRequest &&
-				                 repaired.message.contains("too long"),
-				             "overlong value is blamed, not the config: " + repaired.message);
-				ok &= Expect(ReadFile(context.config_path) == before_unsafe,
-				             "refused overlong value leaves config file unchanged");
-			}
-		}
+		ok &= ExpectLongValueUpdates(context, before_unsafe);
 
 		const auto unknown = howdy::test::config_input::UpdateConfigValue(
 		    context.config_path, {.key = "devcie_path", .value = "/dev/video0 "},
 		    {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}});
-		ok &= Expect(unknown.message == "Could not find a \"devcie_path\" config option to set",
+		ok &= Expect(unknown.status == native::ConfigWriteStatus::kInvalidRequest &&
+		                 unknown.message == "Could not find a \"devcie_path\" config option to set",
 		             "unknown option is named before its value is judged: " + unknown.message);
 
 		const auto value_first = howdy::test::config_input::UpdateConfigValue(
 		    context.temp_root / "missing-for-value.ini",
 		    {.key = "device_path", .value = "/dev/video0 "},
 		    {.lock = false, .validation_root = {context.temp_root}});
-		ok &= Expect(
-		    value_first.message.starts_with("Config values cannot start or end with whitespace"),
-		    "a bad value is named before the config is read: " + value_first.message);
+		ok &= Expect(value_first.status == native::ConfigWriteStatus::kInvalidRequest &&
+		                 value_first.message.starts_with(
+		                     "Config values cannot start or end with whitespace"),
+		             "a bad value is named before the config is read: " + value_first.message);
 
 		const auto kept_value_path = context.temp_root / "kept-value.ini";
 		for (const std::string kept_value : {
@@ -311,7 +299,7 @@ namespace howdy::test {
 		    howdy::test::config_input::UpdateConfigValue(
 		        whitespace_path, {.key = "missing_key", .value = "x"},
 		        {.lock = false, .validate_runtime = false, .validation_root = {context.temp_root}})
-		            .status != howdy::native::ConfigWriteStatus::kOk,
+		            .status == howdy::native::ConfigWriteStatus::kInvalidRequest,
 		    "update_config_value ignores whitespace-only lines");
 		const auto alternate_syntax_path = context.temp_root / "alternate-syntax.ini";
 		ok &= Expect(WriteConfigTestFile(alternate_syntax_path, "[core]\ndisabled true\n"),
@@ -400,13 +388,13 @@ namespace howdy::test {
 		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 context.config_path, {.key = "missing_key", .value = "x"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
-		                     .status != howdy::native::ConfigWriteStatus::kOk,
+		                     .status == howdy::native::ConfigWriteStatus::kInvalidRequest,
 		             "update_config_value fails for missing key");
 		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 context.config_path,
 		                 {.key = "dark_threshold", .value = "0\n[core]\ndisabled = true"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
-		                     .status != howdy::native::ConfigWriteStatus::kOk,
+		                     .status == howdy::native::ConfigWriteStatus::kInvalidRequest,
 		             "update_config_value rejects newline injection");
 		ok &= Expect(ReadFile(context.config_path) == after_threshold,
 		             "rejected injection leaves config unchanged");
@@ -420,12 +408,12 @@ namespace howdy::test {
 		ok &= Expect(howdy::test::config_input::UpdateConfigValue(
 		                 context.config_path, {.key = "device_fps", .value = "-1"},
 		                 {.lock = false, .validation_root = {context.temp_root}})
-		                     .status != howdy::native::ConfigWriteStatus::kOk,
+		                     .status == howdy::native::ConfigWriteStatus::kInvalidRequest,
 		             "update_config_value rejects invalid device_fps values");
 		ok &= Expect(ReadFile(context.config_path) == after_threshold,
 		             "invalid device_fps update leaves config unchanged");
 
-		ok &= ExpectFloatWritePaths(context.config_path);
+		ok &= ExpectFloatWritePaths(context.config_path, "C locale");
 
 		ok &= Expect(WriteConfigTestFile(context.config_path, "[core]\n"
 		                                                      "disabled = false\n"
@@ -467,7 +455,9 @@ namespace howdy::test {
 			ok &= Expect(result.status == howdy::native::ConfigWriteStatus::kInvalidConfig &&
 			                 result.message.ends_with("; repair it with \"howdy config\""),
 			             "damaged config is refused with a remedy: " + result.message);
-			ok &= Expect(ReadFile(damaged_path) == damaged, "damaged config is left unchanged");
+			ok &= Expect(std::filesystem::is_regular_file(damaged_path) &&
+			                 ReadFile(damaged_path) == damaged,
+			             "damaged config is left unchanged");
 		}
 
 		const auto multiline_path = context.temp_root / "multiline.ini";

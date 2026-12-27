@@ -75,9 +75,10 @@ namespace howdy::test::config_cli {
 				    return *created;
 			    }())
 			    , config_path_(temp_root_.Path() / "config.ini") {
-				chmod(temp_root_.Path().c_str(), 0700);
-				WriteFile(config_path_, kWorkflowOriginalContent);
-				chmod(config_path_.c_str(), 0644);
+				Require(chmod(temp_root_.Path().c_str(), 0700) == 0 &&
+				            WriteFile(config_path_, kWorkflowOriginalContent) &&
+				            chmod(config_path_.c_str(), 0644) == 0,
+				        "prepare workflow config fixture");
 			}
 
 			[[nodiscard]] auto TempRoot() const -> const fs::path & {
@@ -123,10 +124,10 @@ namespace howdy::test::config_cli {
 			if (context.on_editor) {
 				context.on_editor(temp_path.Path());
 			} else if (context.delete_temp_in_editor) {
-				std::error_code ec;
-				fs::remove(temp_path.Path(), ec);
+				Require(fs::remove(temp_path.Path()), "editor removes temporary config");
 			} else {
-				WriteFile(temp_path.Path(), context.edited_content);
+				Require(WriteFile(temp_path.Path(), context.edited_content),
+				        "editor writes temporary config");
 			}
 			return context.editor_result;
 		}
@@ -272,7 +273,7 @@ namespace howdy::test::config_cli {
 			{
 				TestDirectoryFixture const fixture;
 				TestContext                context;
-				chmod(fixture.ConfigPath().c_str(), 0777);
+				ok &= Expect(chmod(fixture.ConfigPath().c_str(), 0777) == 0, "make config unsafe");
 				const auto result =
 				    RunConfig(DependenciesFor(context, fixture.TempRoot()), fixture.ConfigPath());
 				ok &= Expect(result.exit_code == 1, "unsafe path fails");
@@ -316,25 +317,7 @@ namespace howdy::test::config_cli {
 				ok &= Expect(ReadFile(fixture.ConfigPath()) == kWorkflowOriginalContent,
 				             "config stays unchanged after FIFO replacement");
 			}
-			if (geteuid() == 0) {
-				// Only root can hand the file to another uid, as a hostile editor could.
-				TestDirectoryFixture const fixture;
-				TestContext                context;
-				bool                       handed_over = false;
-				context.on_editor = [&handed_over](const fs::path &temp_path) -> void {
-					WriteFile(temp_path, kEditedContent);
-					handed_over = chown(temp_path.c_str(), geteuid() + 1, getegid()) == 0;
-				};
-				ScopedEnvironmentVariable const config_env("HOWDY_CONFIG",
-				                                           fixture.ConfigPath().string());
-				const ConfigEditSession session(DependenciesFor(context, fixture.TempRoot()));
-				const auto              result = session.Run({});
-				ok &= Expect(handed_over, "editor hands temp file to another uid");
-				ok &= Expect(result.status == ConfigEditStatus::kReadFailed,
-				             "edited temp file owned by another user is not read");
-				ok &= Expect(ReadFile(fixture.ConfigPath()) == kWorkflowOriginalContent,
-				             "config stays unchanged after owner mismatch");
-			}
+
 			return ok;
 		}
 
@@ -421,12 +404,14 @@ namespace howdy::test::config_cli {
 					TestDirectoryFixture const fixture;
 					TestContext                context;
 					context.editor_result = editor_result;
-					context.on_editor     = [](const fs::path &temp_path) -> void {
-						unlink(temp_path.c_str());
-						mkfifo(temp_path.c_str(), 0600);
+					bool replaced         = false;
+					context.on_editor     = [&replaced](const fs::path &temp_path) -> void {
+						replaced =
+						    unlink(temp_path.c_str()) == 0 && mkfifo(temp_path.c_str(), 0600) == 0;
 					};
 					const auto result = RunConfig(DependenciesFor(context, fixture.TempRoot()),
 					                              fixture.ConfigPath());
+					ok &= Expect(replaced, "unsuccessful editor replaces temp file with a FIFO");
 					ok &= Expect(result.exit_code == 1 && result.output == failure &&
 					                 !fs::exists(context.recorded_temp_path),
 					             "unsuccessful editor keeps nothing it cannot trust");
@@ -546,7 +531,8 @@ namespace howdy::test::config_cli {
 				TestDirectoryFixture const fixture;
 				TestContext                context;
 				context.edited_content = invalid;
-				WriteFile(fixture.ConfigPath(), invalid);
+				ok &= Expect(WriteFile(fixture.ConfigPath(), invalid),
+				             "write invalid config fixture");
 				const auto result =
 				    RunConfig(DependenciesFor(context, fixture.TempRoot()), fixture.ConfigPath());
 				ok &=
@@ -565,9 +551,10 @@ namespace howdy::test::config_cli {
 				context.edited_content = std::string(kWorkflowOriginalContent);
 				context.on_editor      = [&, insecure](const fs::path &) -> void {
 					if (insecure) {
-						chmod(fixture.ConfigPath().c_str(), 0666);
+						ok &= Expect(chmod(fixture.ConfigPath().c_str(), 0666) == 0,
+						             "make config insecure");
 					} else {
-						fs::remove(fixture.ConfigPath());
+						ok &= Expect(fs::remove(fixture.ConfigPath()), "remove config during edit");
 					}
 				};
 				ScopedEnvironmentVariable const config_env("HOWDY_CONFIG",
@@ -580,11 +567,11 @@ namespace howdy::test::config_cli {
 			}
 			for (const auto &[damage, message] : {
 			         std::pair{+[](const fs::path &path) -> void {
-				                   fs::remove(path);
+				                   Require(fs::remove(path), "remove config during edit");
 			                   },
 					           "No such file"},
 			         std::pair{+[](const fs::path &path) -> void {
-				                   chmod(path.c_str(), 0666);
+				                   Require(chmod(path.c_str(), 0666) == 0, "make config insecure");
 			                   },
 					           "must not be group-writable"},
 			     }) {
@@ -603,7 +590,7 @@ namespace howdy::test::config_cli {
 				TestDirectoryFixture const fixture;
 				TestContext                context;
 				context.on_editor = [&](const fs::path &) -> void {
-					WriteFile(fixture.ConfigPath(), "");
+					ok &= Expect(WriteFile(fixture.ConfigPath(), ""), "blank config during edit");
 				};
 				const auto result =
 				    RunConfig(DependenciesFor(context, fixture.TempRoot()), fixture.ConfigPath());
@@ -616,9 +603,10 @@ namespace howdy::test::config_cli {
 				// Someone else writes the config while the editor shows it unchanged.
 				TestDirectoryFixture const fixture;
 				TestContext                context;
-				WriteFile(fixture.ConfigPath(), original);
+				ok &= Expect(WriteFile(fixture.ConfigPath(), original), "write original config");
 				context.on_editor = [&](const fs::path &) -> void {
-					WriteFile(fixture.ConfigPath(), kEditedContent);
+					ok &= Expect(WriteFile(fixture.ConfigPath(), kEditedContent),
+					             "change config during edit");
 				};
 				const auto result =
 				    RunConfig(DependenciesFor(context, fixture.TempRoot()), fixture.ConfigPath());
@@ -640,7 +628,7 @@ namespace howdy::test::config_cli {
 			for (const auto &damaged : {std::string(), std::string(32, '\0')}) {
 				TestDirectoryFixture const fixture;
 				TestContext                context;
-				WriteFile(fixture.ConfigPath(), damaged);
+				ok &= Expect(WriteFile(fixture.ConfigPath(), damaged), "write damaged config");
 				const auto result =
 				    RunConfig(DependenciesFor(context, fixture.TempRoot()), fixture.ConfigPath());
 				ok &= Expect(result.exit_code == 0 &&
@@ -704,8 +692,9 @@ namespace howdy::test::config_cli {
 				TestDirectoryFixture fixture;
 				TestContext          context;
 				context.on_editor = [&](const fs::path &temp_path) -> void {
-					WriteFile(fixture.ConfigPath(), "[core]\ndisabled = true\n");
-					WriteFile(temp_path, "[core]\nother = 1\n");
+					ok &= Expect(WriteFile(fixture.ConfigPath(), kEditedContent),
+					             "change config during edit");
+					ok &= Expect(WriteFile(temp_path, "[core]\nother = 1\n"), "write stale edit");
 				};
 				const auto result =
 				    RunConfig(DependenciesFor(context, fixture.TempRoot()), fixture.ConfigPath());
@@ -748,6 +737,25 @@ namespace howdy::test::config_cli {
 		}
 
 	}  // namespace
+
+	auto RunEditorOwnerChangeTest() -> bool {
+		TestDirectoryFixture const fixture;
+		TestContext                context;
+		bool                       handed_over = false;
+		context.on_editor                      = [&handed_over](const fs::path &temp_path) -> void {
+			handed_over = WriteFile(temp_path, kEditedContent) &&
+			              chown(temp_path.c_str(), geteuid() + 1, getegid()) == 0;
+		};
+		ScopedEnvironmentVariable const config_env("HOWDY_CONFIG", fixture.ConfigPath().string());
+		const ConfigEditSession         session(DependenciesFor(context, fixture.TempRoot()));
+		const auto                      result = session.Run({});
+		bool ok = Expect(handed_over, "editor hands temp file to another uid");
+		ok &= Expect(result.status == ConfigEditStatus::kReadFailed,
+		             "edited temp file owned by another user is not read");
+		ok &= Expect(ReadFile(fixture.ConfigPath()) == kWorkflowOriginalContent,
+		             "config stays unchanged after owner mismatch");
+		return ok;
+	}
 
 	auto RunConfigCliCallbackExceptionTest() -> bool {
 		return StdoutRestoresAfterCallbackException();

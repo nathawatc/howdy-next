@@ -82,15 +82,13 @@ auto main(int argc, char **argv) -> int {
 	const std::vector<std::string> emulator(arguments.begin() + 2, arguments.end());
 	bool                           ok = true;
 
-	const auto root =
-	    fs::temp_directory_path() / ("howdy-config-generator-test-" + std::to_string(getpid()));
-	std::error_code error;
-	fs::remove_all(root, error);
-	fs::create_directories(root, error);
-	ok &= Expect(!error, "create generator test directory");
-	if (error) {
+	const auto directory = howdy::test::CreateTempDirectory("howdy-config-generator-test-");
+	if (!directory.has_value()) {
+		Expect(false, "create generator test directory");
 		return 1;
 	}
+	const auto     &root = *directory;
+	std::error_code error;
 
 	ok &= Expect(RunGenerator(generator_path, emulator, {}, false) == 2,
 	             "missing generator arguments return usage status");
@@ -98,7 +96,6 @@ auto main(int argc, char **argv) -> int {
 	             "incomplete output argument returns usage status");
 
 	const auto output = root / "generated" / "config.ini";
-	error.clear();
 	fs::create_directories(output.parent_path(), error);
 	ok &= Expect(!error, "create generator output directory");
 	const auto unrelated_temporary = fs::path(output.string() + ".tmp");
@@ -134,8 +131,8 @@ auto main(int argc, char **argv) -> int {
 	const auto blocked_parent = root / "blocked-parent";
 	ok &= Expect(WriteFile(blocked_parent, "not a directory\n"), "create invalid output parent");
 	ok &= Expect(RunGenerator(generator_path, emulator,
-	                          {"--output", (blocked_parent / "config.ini").string()}, false) != 0,
-	             "invalid output directory returns nonzero");
+	                          {"--output", (blocked_parent / "config.ini").string()}, false) == 1,
+	             "invalid output directory returns generator failure status");
 	ok &= Expect(ReadFile(blocked_parent) == "not a directory\n",
 	             "invalid output directory remains unchanged");
 
