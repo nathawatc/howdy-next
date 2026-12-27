@@ -18,8 +18,12 @@ Always finish with a full Debug run with warnings as errors:
 ```sh
 cmake --preset debug -DHOWDY_WARNINGS_AS_ERRORS=ON
 cmake --build --preset debug --parallel "$(nproc)"
-ctest --preset debug --no-tests=error
+ctest --preset debug --no-tests=error --output-junit ctest.xml
 ```
+
+For any skipped case, rerun with `-V -R` and the exact name to see its prerequisite. To check
+native CI parity, supply [verified fixtures](references/model-inference.md) before the full run,
+then run `python3 ci/check_ctest.py --pinned build/debug/ctest.xml` (INV-TEST-002).
 
 For numeric config reads or writes, check `LC_ALL=nl_NL.UTF-8 locale decimal_point` prints `,`.
 For PAM translations or status mapping, check `locale -a` includes `th_TH.utf8`.
@@ -41,5 +45,5 @@ Read only the references that match the change or requested check:
 
 ## Done Criteria
 
-- The full Debug build, CTest suite, and applicable checks pass. Report missing locale coverage
-  and any checks that could not run.
+- The full Debug build, CTest suite, and applicable checks pass. Report skipped test names,
+  missing prerequisites and any checks that could not run.

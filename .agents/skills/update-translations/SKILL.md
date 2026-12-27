@@ -33,7 +33,7 @@ translatable PAM messages change (`Translate(...)` calls).
    ctest --preset release --no-tests=error -R '^pam-translation-catalogs$'
    ```
 
-   Follow [verify-changes](../verify-changes/SKILL.md) for the `pam-status-mapping` locale
+   Follow [verify-changes](../verify-changes/SKILL.md) for the `pam-status-mapping-thai` locale
    prerequisite and full Debug run.
 
 ## Done Criteria

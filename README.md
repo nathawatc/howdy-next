@@ -43,6 +43,11 @@ cmake --build --preset debug \
 ctest --preset debug
 ```
 
+Run tests as a normal user. CTest reports unavailable checks as skipped; rerun with `-V` for
+reasons. Full coverage needs Git, `mandoc` or `groff`, Dutch and Thai UTF-8 locales, and
+[verified local ONNX models](.agents/skills/verify-changes/references/model-inference.md).
+The [privileged suite](.agents/skills/verify-changes/references/privileged-e2e.md) is opt-in.
+
 With Nix, use `nix develop` for a development shell or `nix build` for the package.
 
 ### Release

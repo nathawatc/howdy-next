@@ -56,6 +56,21 @@ foreach(path IN LISTS files)
   # intentionally reads the raw `text` because NOLINT markers reside in comments.
   howdy_scan_strip_cpp_lexical("${text}" code_text)
 
+  if(kind STREQUAL "test" AND NOT path STREQUAL "tests/include/test_outcome.hpp")
+    # Reserve the diagnostic prefix and literal exit code for the shared outcome boundary.
+    howdy_scan_lines("${text}" "\"(SKIP:|[^\"\n]* skipped:)" diagnostics)
+    howdy_scan_lines("${code_text}"
+      "[^a-zA-Z0-9_](return[ \t]+|_?[Ee]xit[ \t]*\\([ \t]*)77[^0-9]" exits)
+    foreach(hit IN LISTS diagnostics exits)
+      string(REGEX REPLACE "^([0-9]+):.*$" "\\1" line_number "${hit}")
+      docs_for(INV-TEST-002 docs)
+      howdy_scan_report(findings TEST-OUTCOME "${path}:${line_number}" "ad hoc test skip"
+        "INV-TEST-002: printing a skip or swallowing a child status can report a false pass"
+        "return howdy::test::Skip(reason).exit_code from a named case; relay kSkip from children"
+        "${docs}")
+    endforeach()
+  endif()
+
   if(kind STREQUAL "prod" AND path MATCHES "^src/([^/]+)/(src|include)/")
     howdy_check_module_includes("${path}" "${code_text}" "${CMAKE_MATCH_1}")
   endif()

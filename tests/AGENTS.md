@@ -5,6 +5,11 @@ changing tests for a subsystem.
 
 ## Rules
 
+- [INV-TEST-002](../docs/INVARIANTS.md): give each independently unavailable verification a named
+  CTest case, reusing the executable with a selector. Assert both supported behaviors when possible.
+  Only a missing runtime prerequisite merits `return howdy::test::Skip(reason).exit_code` from
+  `test_outcome.hpp` and `SKIP_RETURN_CODE 77` on that case. Propagate child skips only from
+  known probes. Failed assertions, invalid fixtures, unexpected statuses and cleanup failures win.
 - Prefer injected filesystem, clock, capture, renderer, process, and inference dependencies over
   host side effects.
 - Declare test dependencies on the target. A suite uses root test fixtures and its module's
