@@ -106,7 +106,7 @@
             testDir="$PWD"
             (
               cd ..
-              ctest --preset release --test-dir "$testDir" --no-tests=error --output-junit "$testDir/ctest.xml"
+              ctest --preset release --test-dir "$testDir" --output-junit "$testDir/ctest.xml"
               python3 ci/check_ctest.py --pinned "$testDir/ctest.xml"
             )
             runHook postCheck
@@ -145,8 +145,7 @@
             # Actions need Node, not npm or Corepack.
             paths = [ pkgs.nodejs-slim pkgs.jq ];
           };
-          inputs = package.nativeBuildInputs ++ package.buildInputs
-            ++ package.nativeCheckInputs;
+          inputs = package.nativeBuildInputs ++ package.buildInputs;
         in
         {
           default = package;

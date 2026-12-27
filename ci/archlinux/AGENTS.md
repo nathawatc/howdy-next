@@ -24,7 +24,7 @@ Covers `ci/archlinux/` and `.github/workflows/ci.yml`.
   across compilers and verify hits offline with the CLI downloader before CTest (INV-MODEL-001).
 - Normal native and fuzz builds/tests run as `nobody` via `setpriv` (with only `build/` and
   external scratch/cache directories owned by `nobody`, mode `0755`, never world-writable) and fail
-  on zero discovered tests (`ctest --no-tests=error`). Validate both reports with
+  when the CTest preset selects no tests. Validate both reports with
   [`check_ctest.py`](../check_ctest.py) (INV-TEST-002).
 - Keep privileged E2E tests excluded from GitHub Actions runners (runners lack the required
   container privileges).

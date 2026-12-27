@@ -157,7 +157,7 @@ jobs:
           junit="$HOWDY_CI_ARTIFACTS/$MATRIX_ID/ctest.xml"
           setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
             env HOME="$HOWDY_CI_HOME" \
-            ctest --preset "$MATRIX_PRESET" --no-tests=error \
+            ctest --preset "$MATRIX_PRESET" \
             --output-junit "$junit" \
             2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/ctest.log"
           python3 ci/check_ctest.py --pinned "$junit"
@@ -272,7 +272,7 @@ jobs:
           junit="$HOWDY_CI_ARTIFACTS/fuzz/ctest.xml"
           setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
             env HOME="$HOWDY_CI_HOME" \
-            ctest --preset fuzz --no-tests=error -R 'fuzz-replay$' \
+            ctest --preset fuzz -R 'fuzz-replay$' \
             --output-junit "$junit" \
             2>&1 | tee "$HOWDY_CI_ARTIFACTS/fuzz/ctest.log"
           python3 ci/check_ctest.py "$junit"

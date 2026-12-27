@@ -16,7 +16,7 @@ suite with `run0`.
    suite also accepts a valid non-root `SUDO_USER` from privilege wrappers):
 
    ```sh
-   run0 --setenv=HOWDY_E2E_USER="$USER" ctest --preset e2e --no-tests=error
+   run0 --setenv=HOWDY_E2E_USER="$USER" ctest --preset e2e
    ```
 
    The suite temporarily installs under the dedicated prefix and removes the installation and

@@ -18,7 +18,7 @@ Always finish with a full Debug run with warnings as errors:
 ```sh
 cmake --preset debug -DHOWDY_WARNINGS_AS_ERRORS=ON
 cmake --build --preset debug --parallel "$(nproc)"
-ctest --preset debug --no-tests=error --output-junit ctest.xml
+ctest --preset debug --output-junit ctest.xml
 ```
 
 For any skipped case, rerun with `-V -R` and the exact name to see its prerequisite. To check
