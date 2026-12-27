@@ -12,6 +12,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -46,9 +47,7 @@ namespace howdy::test::auth_flow {
 		auto operator=(const ScopedPamHandle &) -> ScopedPamHandle & = delete;
 
 		~ScopedPamHandle() {
-			if (pamh_ != nullptr) {
-				pam_end(pamh_, PAM_SUCCESS);
-			}
+			PamEndForTest(pamh_, PAM_SUCCESS);
 		}
 
 		auto Start(const struct pam_conv *conversation, const char *username = "test-user") -> int {
@@ -77,7 +76,7 @@ namespace howdy::test::auth_flow {
 		public:
 			DescriptorFile() {
 				const howdy::native::ScopedFd file(
-				    open(path_.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+				    open(path_.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600));
 				if (!file.Valid() || !howdy::native::WriteAllToFd(file.Get(), "[]")) {
 					throw std::runtime_error("could not write the auth-flow descriptor fixture");
 				}
@@ -89,7 +88,10 @@ namespace howdy::test::auth_flow {
 			auto operator=(DescriptorFile &&) -> DescriptorFile &      = delete;
 
 			~DescriptorFile() {
-				(void)unlink(path_.c_str());
+				if (unlink(path_.c_str()) != 0) {
+					std::perror("remove auth-flow descriptor fixture");
+					std::abort();
+				}
 			}
 
 			[[nodiscard]] auto Path() const -> const std::filesystem::path & {
@@ -193,6 +195,12 @@ namespace howdy::test::auth_flow {
 		if (descriptors->model_state ==
 		    howdy::native::runtime_descriptor_message::ModelState::kReady) {
 			descriptors->model = howdy::native::ScopedFd(open(path.c_str(), O_RDONLY | O_CLOEXEC));
+			if (!descriptors->model.Valid()) {
+				throw std::runtime_error("open auth-flow model fixture");
+			}
+		}
+		if (!descriptors->config.Valid()) {
+			throw std::runtime_error("open auth-flow config fixture");
 		}
 		return true;
 	}

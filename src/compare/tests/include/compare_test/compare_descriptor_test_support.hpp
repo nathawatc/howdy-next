@@ -3,8 +3,11 @@
 #include "base/bit_flags.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "support/scoped_fd.hpp"
+#include "test_support.hpp"
 
 #include <array>
+#include <cerrno>
+#include <cstdlib>
 #include <filesystem>
 
 #include <fcntl.h>
@@ -21,7 +24,10 @@ namespace howdy::test::compare {
 	// Moves `fd` above the protocol numbers and closes the original.
 	inline auto RaiseAboveProtocol(int fd) -> howdy::native::ScopedFd {
 		const howdy::native::ScopedFd original(fd);
-		return howdy::native::ScopedFd(fd < 0 ? -1 : fcntl(fd, F_DUPFD_CLOEXEC, kAboveProtocolFds));
+		Require(original.Valid(), "open protocol fixture descriptor");
+		howdy::native::ScopedFd raised(fcntl(fd, F_DUPFD_CLOEXEC, kAboveProtocolFds));
+		Require(raised.Valid(), "move fixture descriptor above protocol slots");
+		return raised;
 	}
 
 	inline auto OpenAboveProtocol(const std::filesystem::path &path, int flags)
@@ -38,10 +44,9 @@ namespace howdy::test::compare {
 	// A verdict socket pair as PAM makes it, both ends above the protocol numbers.
 	inline auto MakeVerdictPair() -> VerdictPair {
 		std::array<int, 2> sockets{-1, -1};
-		if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, sockets.data()) !=
-		    0) {
-			return {};
-		}
+		Require(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0,
+		                   sockets.data()) == 0,
+		        "create verdict socket pair");
 		return {
 		    .pam_end     = RaiseAboveProtocol(sockets.at(0)),
 		    .compare_end = RaiseAboveProtocol(sockets.at(1)),
@@ -57,11 +62,11 @@ namespace howdy::test::compare {
 		ScopedDescriptorAt(int number, int source)
 		    : number_(number)
 		    , saved_(fcntl(number, F_DUPFD_CLOEXEC, kAboveProtocolFds)) {
+			Require(saved_.Valid() || errno == EBADF, "save original protocol slot");
 			if (source < 0) {
-				(void)close(number_);
-				placed_ = true;
+				Require(!saved_.Valid() || close(number_) == 0, "clear protocol slot");
 			} else {
-				placed_ = dup2(source, number_) == number_;
+				Require(dup2(source, number_) == number_, "place protocol descriptor");
 			}
 		}
 
@@ -71,26 +76,23 @@ namespace howdy::test::compare {
 		auto operator=(ScopedDescriptorAt &&) -> ScopedDescriptorAt &      = delete;
 
 		~ScopedDescriptorAt() {
-			if (saved_.Valid()) {
-				(void)dup2(saved_.Get(), number_);
-			} else {
-				(void)close(number_);
+			const bool restored = saved_.Valid() ? dup2(saved_.Get(), number_) == number_
+			                                     : close(number_) == 0 || errno == EBADF;
+			if (!Expect(restored, "restore original protocol slot")) {
+				std::abort();
 			}
-		}
-
-		[[nodiscard]] auto Placed() const -> bool {
-			return placed_;
 		}
 
 	private:
 		int                     number_;
 		howdy::native::ScopedFd saved_;
-		bool                    placed_ = false;
 	};
 
 	// Whether `fd` is currently an open descriptor in this process.
 	inline auto DescriptorOpen(int fd) -> bool {
-		return fcntl(fd, F_GETFD) >= 0;
+		const int flags = fcntl(fd, F_GETFD);
+		Require(flags >= 0 || errno == EBADF, "inspect protocol descriptor");
+		return flags >= 0;
 	}
 
 }  // namespace howdy::test::compare

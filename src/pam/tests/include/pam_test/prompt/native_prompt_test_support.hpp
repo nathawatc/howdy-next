@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -23,28 +24,13 @@ namespace howdy::test {
 	// A symlink to `target` inside a private temporary directory (outside /dev).
 	class TtySymlink {
 	public:
-		TtySymlink()                                       = default;
-		TtySymlink(const TtySymlink &)                     = delete;
-		TtySymlink(TtySymlink &&)                          = delete;
-		auto operator=(const TtySymlink &) -> TtySymlink & = delete;
-		auto operator=(TtySymlink &&) -> TtySymlink &      = delete;
-
-		~TtySymlink() {
-			if (!link_.empty()) {
-				unlink(link_.c_str());
-			}
-			if (!directory_.empty()) {
-				rmdir(directory_.c_str());
-			}
-		}
-
 		auto Create(const char *target) -> const char * {
 			const auto created = howdy::test::CreateTempDirectory("howdy-pam-tty-link-");
 			if (!created.has_value()) {
 				return nullptr;
 			}
-			directory_ = created->string();
-			link_      = directory_ + "/tty";
+			directory_.emplace(*created);
+			link_ = (*created / "tty").string();
 			if (symlink(target, link_.c_str()) != 0) {
 				link_.clear();
 				return nullptr;
@@ -57,8 +43,8 @@ namespace howdy::test {
 		}
 
 	private:
-		std::string directory_;
-		std::string link_;
+		std::optional<TemporaryDirectory> directory_;
+		std::string                       link_;
 	};
 }  // namespace howdy::test
 
@@ -182,30 +168,37 @@ public:
 
 using ScopedFd = howdy::test::ScopedFd;
 
-inline auto OpenPtyPair(ScopedFd *master_fd, ScopedFd *slave_fd) -> bool {
+constexpr auto TerminalDeviceUnavailable(int error) -> bool {
+	return error == ENOENT || error == ENODEV || error == ENXIO || error == EACCES ||
+	       error == EPERM;
+}
+
+struct PtyOpenResult {
+	int  error       = 0;
+	bool unavailable = false;
+};
+
+inline auto TryOpenPtyPair(ScopedFd *master_fd, ScopedFd *slave_fd) -> PtyOpenResult {
 	master_fd->Reset(posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC));
-	if (master_fd->Get() < 0) {
-		return false;
+	if (!master_fd->Valid()) {
+		return {.error = errno, .unavailable = TerminalDeviceUnavailable(errno)};
 	}
-
 	if (grantpt(master_fd->Get()) != 0 || unlockpt(master_fd->Get()) != 0) {
-		master_fd->Reset();
-		return false;
+		return {.error = errno};
 	}
-
-	char const *slave_name = ptsname(master_fd->Get());
+	const char *slave_name = ptsname(master_fd->Get());
 	if (slave_name == nullptr) {
-		master_fd->Reset();
-		return false;
+		return {.error = errno};
 	}
-
 	slave_fd->Reset(open(slave_name, O_RDWR | O_NOCTTY | O_CLOEXEC));
-	if (slave_fd->Get() < 0) {
-		master_fd->Reset();
-		return false;
+	if (!slave_fd->Valid()) {
+		return {.error = errno, .unavailable = TerminalDeviceUnavailable(errno)};
 	}
+	return {};
+}
 
-	return true;
+inline auto OpenPtyPair(ScopedFd *master_fd, ScopedFd *slave_fd) -> bool {
+	return TryOpenPtyPair(master_fd, slave_fd).error == 0;
 }
 
 inline auto OpenPipe(std::array<ScopedFd, 2> *fds) -> bool {

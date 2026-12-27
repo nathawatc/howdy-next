@@ -3,45 +3,53 @@
 #include "seccomp/internal.hpp"
 #include "test_support.hpp"
 
-#include <algorithm>
 #include <cerrno>
-#include <cstddef>
 #include <span>
 #include <vector>
 
-#include <sched.h>
-
-#include <sys/syscall.h>
-
-#include <linux/audit.h>
-#include <linux/bpf_common.h>
 #include <linux/filter.h>
-#include <linux/prctl.h>
-#include <linux/seccomp.h>
+
+#ifndef HOWDY_SECCOMP_UNSUPPORTED_ARCH
+#	include <sys/syscall.h>
+#	ifndef SYS_seccomp
+#		define HOWDY_SECCOMP_UNSUPPORTED_ARCH 1
+#	elifdef __x86_64__
+#		define HOWDY_TEST_AUDIT_ARCH AUDIT_ARCH_X86_64
+#	elif defined(__aarch64__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+#		define HOWDY_TEST_AUDIT_ARCH AUDIT_ARCH_AARCH64
+#	elif defined(__riscv) && (__riscv_xlen == 64) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+#		define HOWDY_TEST_AUDIT_ARCH AUDIT_ARCH_RISCV64
+#	else
+#		define HOWDY_SECCOMP_UNSUPPORTED_ARCH 1
+#	endif
+#endif
+
+#ifdef HOWDY_SECCOMP_UNSUPPORTED_ARCH
+#	include "test_outcome.hpp"
+#else
+#	include <algorithm>
+#	include <cstddef>
+
+#	include <sched.h>
+
+#	include <linux/audit.h>
+#	include <linux/bpf_common.h>
+#	include <linux/prctl.h>
+#	include <linux/seccomp.h>
+#endif
 
 namespace {
 
 	using howdy::test::Expect;
 
 	using howdy::native::CompareSeccompStatus;
+	using howdy::native::compare_privileges_internal::kSeccompSetModeFilter;
+#ifndef HOWDY_SECCOMP_UNSUPPORTED_ARCH
 	using howdy::native::compare_privileges_internal::kSeccompFilterFlagTsync;
 	using howdy::native::compare_privileges_internal::kSeccompRetData;
 	using howdy::native::compare_privileges_internal::kSeccompRetErrno;
 	using howdy::native::compare_privileges_internal::kSeccompRetKillProcess;
-	using howdy::native::compare_privileges_internal::kSeccompSetModeFilter;
-
-#ifdef HOWDY_SECCOMP_UNSUPPORTED_ARCH
-	// Set by the build.
-#elifndef SYS_seccomp
-#	define HOWDY_SECCOMP_UNSUPPORTED_ARCH 1
-#elifdef __x86_64__
-	constexpr __u32 kExpectedAuditArch = AUDIT_ARCH_X86_64;
-#elif defined(__aarch64__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
-	constexpr __u32 kExpectedAuditArch = AUDIT_ARCH_AARCH64;
-#elif defined(__riscv) && (__riscv_xlen == 64) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
-	constexpr __u32 kExpectedAuditArch = AUDIT_ARCH_RISCV64;
-#else
-#	define HOWDY_SECCOMP_UNSUPPORTED_ARCH 1
+	constexpr __u32 kExpectedAuditArch = HOWDY_TEST_AUDIT_ARCH;
 #endif
 
 	struct FakeSeccompContext {
@@ -345,8 +353,8 @@ namespace {
 #endif
 	}
 
+#ifndef HOWDY_SECCOMP_UNSUPPORTED_ARCH
 	auto TestFilterPrctlArgumentFiltering() -> bool {
-#if defined(SYS_prctl) && !defined(HOWDY_SECCOMP_UNSUPPORTED_ARCH)
 		const auto filter = howdy::native::compare_privileges_internal::BuildCompareSeccompFilter();
 		std::size_t prctl_index = filter.size();
 		for (std::size_t i = 0; i < filter.size(); ++i) {
@@ -387,13 +395,9 @@ namespace {
 		                 filter.at(prctl_index + 6).k == kSeccompRetKillProcess,
 		             "kills disallowed prctl option");
 		return ok;
-#else
-		return true;
-#endif
 	}
 
 	auto TestFilterIoctlArgumentFiltering() -> bool {
-#if defined(SYS_ioctl) && !defined(HOWDY_SECCOMP_UNSUPPORTED_ARCH)
 		const auto filter = howdy::native::compare_privileges_internal::BuildCompareSeccompFilter();
 		std::size_t ioctl_index = filter.size();
 		for (std::size_t i = 0; i < filter.size(); ++i) {
@@ -445,13 +449,9 @@ namespace {
 		ok &= Expect(is(13, BPF_STMT(BPF_RET | BPF_K, denied)),
 		             "denies every other ioctl with EPERM");
 		return ok;
-#else
-		return true;
-#endif
 	}
 
 	auto TestFilterCloneArgumentFiltering() -> bool {
-#ifndef HOWDY_SECCOMP_UNSUPPORTED_ARCH
 		const auto filter = howdy::native::compare_privileges_internal::BuildCompareSeccompFilter();
 		bool       ok     = true;
 
@@ -508,10 +508,8 @@ namespace {
 #	endif
 
 		return ok;
-#else
-		return true;
-#endif
 	}
+#endif
 
 #ifdef HOWDY_SECCOMP_UNSUPPORTED_ARCH
 	auto TestApplySeccompUnsupportedBuild() -> bool {
@@ -658,22 +656,33 @@ namespace {
 
 }  // namespace
 
+auto CheckSeccompProbeBuild() -> int {
+	const auto filter = howdy::native::compare_privileges_internal::BuildCompareSeccompFilter();
+#ifdef HOWDY_SECCOMP_UNSUPPORTED_ARCH
+	return howdy::test::Skip("no seccomp filter for this architecture or syscall headers",
+	                         Expect(filter.empty(), "unsupported build has no filter"))
+	    .exit_code;
+#else
+	return Expect(!filter.empty(), "supported build constructs a seccomp filter") ? 0 : 1;
+#endif
+}
+
 auto RunCompareSandboxSeccompTests() -> bool {
 	bool ok = true;
 	ok &= TestFilterContainsArchitectureCheck();
 	ok &= TestFilterSyscallAllowlistContents();
+#ifdef HOWDY_SECCOMP_UNSUPPORTED_ARCH
+	ok &= TestApplySeccompUnsupportedBuild();
+	ok &= TestUnsupportedSeccompInstall();
+#else
 	ok &= TestFilterPrctlArgumentFiltering();
 	ok &= TestFilterIoctlArgumentFiltering();
 	ok &= TestFilterCloneArgumentFiltering();
-#ifdef HOWDY_SECCOMP_UNSUPPORTED_ARCH
-	ok &= TestApplySeccompUnsupportedBuild();
-#else
 	ok &= TestApplySeccompSuccess();
 	ok &= TestApplySeccompUnsupportedKernel();
 	ok &= TestApplySeccompInstallationFailure();
 	ok &= TestApplySeccompFilterModeUnavailable();
 #endif
 	ok &= TestApplySeccompNullDependencyFails();
-	ok &= RunCompareSandboxSeccompExecTests();
 	return ok;
 }

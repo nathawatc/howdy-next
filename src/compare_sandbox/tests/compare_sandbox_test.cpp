@@ -5,9 +5,16 @@
 #include "test_support.hpp"
 
 #include <expected>
+#include <span>
+#include <string_view>
 #include <utility>
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int {
+	if (argc != 1) {
+		return argc == 2 && std::string_view(std::span(argv, 2U).back()) == "--tracing"
+		           ? RunLiveTracingTest()
+				   : 1;
+	}
 	using howdy::native::ApplyCompareSandbox;
 	using howdy::native::CompareSandboxProofTestAccess;
 	using howdy::native::CompareSandboxStatus;

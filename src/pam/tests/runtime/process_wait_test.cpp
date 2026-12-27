@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <limits>
 #include <string>
 #include <utility>
@@ -180,6 +181,7 @@ namespace {
 		if (parent == 0) {
 			const pid_t grandchild = fork();
 			if (grandchild == 0) {
+				pid_write.Reset();
 				// Holds the write end of the alive pipe until it dies.
 				while (true) {
 					pause();
@@ -199,7 +201,9 @@ namespace {
 		const ssize_t read_size  = howdy::native::RetryOnEintr([&] -> ssize_t {
 			return read(pid_read.Get(), &grandchild, sizeof(grandchild));
 		});
-		const bool    reaped     = howdy::test::process::ReapTestChild(parent, nullptr);
+		int           status     = 0;
+		const bool    reaped     = howdy::test::process::ReapTestChild(parent, &status) &&
+		                           WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS;
 		if (!std::cmp_equal(read_size, sizeof(grandchild)) || grandchild <= 0) {
 			return -1;
 		}
@@ -345,7 +349,10 @@ namespace {
 		const pid_t pid = fork();
 		if (pid == 0) {
 			char go = '\0';
-			if (read(gate.at(0), &go, 1) == 1 && verdict >= 0) {
+			if (close(gate.at(1)) != 0 || read(gate.at(0), &go, 1) != 1 || go != '1') {
+				_exit(EXIT_FAILURE);
+			}
+			if (verdict >= 0) {
 				const std::array<unsigned char, 2> record{
 				    static_cast<unsigned char>(verdict),
 				    static_cast<unsigned char>(verdict),
@@ -538,17 +545,25 @@ namespace {
 			return TrackedChild::WithoutPidfd(child_pid);
 		}
 		if (fault == PidfdFault::kNonPidfd) {
-			return {child_pid, howdy::native::ScopedFd(open("/dev/null", O_RDONLY | O_CLOEXEC))};
+			howdy::native::ScopedFd fd(open("/dev/null", O_RDONLY | O_CLOEXEC));
+			ok &= Expect(fd.Valid(), std::string(label) + ": open non-pidfd");
+			return {child_pid, std::move(fd)};
 		}
 		auto         pidfd  = howdy::pam::runtime::OpenChildPidfd(child_pid);
 		const int    fd_num = pidfd.Get();
 		TrackedChild child(child_pid, std::move(pidfd));
 		// Simulate host closing the pidfd (and optionally reusing the exact fd slot).
-		(void)close(fd_num);
+		ok &= Expect(fd_num >= 0 && close(fd_num) == 0, std::string(label) + ": close pidfd");
 		if (fault == PidfdFault::kReusedFdSlot) {
-			const howdy::native::ScopedFd null_fd(open("/dev/null", O_RDONLY | O_CLOEXEC));
-			ok &= Expect(null_fd.Valid() && dup2(null_fd.Get(), fd_num) == fd_num,
-			             std::string(label) + ": reuses closed fd slot");
+			howdy::native::ScopedFd null_fd(open("/dev/null", O_RDONLY | O_CLOEXEC));
+			if (null_fd.Valid() && null_fd.Get() == fd_num) {
+				// The tracked child already owns this slot. Keep the replacement live for the wait.
+				(void)null_fd.Release();
+			} else {
+				ok &=
+				    Expect(null_fd.Valid() && fd_num >= 0 && dup2(null_fd.Get(), fd_num) == fd_num,
+					       std::string(label) + ": reuses closed fd slot");
+			}
 		}
 		return child;
 	}
@@ -685,12 +700,14 @@ namespace {
 			if (test_case.fault == VerdictFault::kMissingFd) {
 				child.process.verdict_fd.Reset();
 			} else if (test_case.fault == VerdictFault::kClosedFd) {
-				(void)close(child.process.verdict_fd.Get());
+				ok &= Expect(close(child.process.verdict_fd.Get()) == 0, "close verdict socket");
 			} else if (test_case.fault == VerdictFault::kNonSocketFd) {
 				child.process.verdict_fd.Reset(open("/dev/null", O_RDONLY | O_CLOEXEC));
+				ok &=
+				    Expect(child.process.verdict_fd.Valid(), "open non-socket verdict descriptor");
 			} else if (test_case.fault == VerdictFault::kReusedFdSlot) {
 				const int slot = child.process.verdict_fd.Get();
-				(void)close(slot);
+				ok &= Expect(close(slot) == 0, "close verdict slot before reuse");
 				std::array<int, 2> pipe_fds{-1, -1};
 				const bool pipe_opened = pipe2(pipe_fds.data(), O_CLOEXEC | O_NONBLOCK) == 0;
 				ok &= Expect(pipe_opened, "verdict reused fd slot: creates replacement pipe");
@@ -882,6 +899,9 @@ namespace {
 
 }  // namespace
 
-auto main() -> int {
+auto main() -> int try {
 	return ExpectProcessWaiting() ? 0 : 1;
+} catch (const std::exception &error) {
+	(void)howdy::test::Expect(false, error.what());
+	return 1;
 }

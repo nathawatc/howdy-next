@@ -13,8 +13,10 @@
 #include <csignal>
 #include <cstdlib>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -204,11 +206,12 @@ auto ExpectOriginalConversationRestored() -> bool {
 	             "restore test reads PAM conversation");
 	const auto *restored_conv = static_cast<const struct pam_conv *>(restored_item);
 	ok &= Expect(restored_conv != nullptr, "restore test returns restored PAM conversation");
-	ok &= Expect(restored_conv->conv == original_conv.conv,
+	ok &= Expect(restored_conv != nullptr && restored_conv->conv == original_conv.conv,
 	             "restore test restores original PAM conversation callback");
-	ok &= Expect(restored_conv->appdata_ptr == original_conv.appdata_ptr,
-	             "restore test restores original PAM conversation appdata");
-	pam_end(pamh, PAM_SUCCESS);
+	ok &=
+	    Expect(restored_conv != nullptr && restored_conv->appdata_ptr == original_conv.appdata_ptr,
+		       "restore test restores original PAM conversation appdata");
+	ok &= Expect(pam_end(pamh, PAM_SUCCESS) == PAM_SUCCESS, "end restore test PAM handle");
 	return ok;
 }
 
@@ -359,69 +362,88 @@ auto ExpectDestroyedInstalledNativeWrapperFailsClosed() -> bool {
 	       Expect(response == nullptr, "destroyed installed native wrapper clears response");
 }
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int {
 	bool ok = true;
-
-	ok &= ExpectCtrlCAbortsPromptAndRestoresTerminal();
-	ok &= ExpectDispatchRejectsInvalidState();
-	ok &= ExpectDestroyedInstalledNativeWrapperFailsClosed();
-	ok &= ExpectNativeTerminalEligibility();
-	ok &= ExpectNativeTerminalAliases();
-	ok &= ExpectIsolated(ClosedStdinPreservedWithTerminalStdout,
-	                     "closed stdin remains closed with terminal stdout");
-	ok &= ExpectIsolated(ClosedStdoutPreservedWithTerminalStdin,
-	                     "closed stdout remains closed with terminal stdin");
-	ok &= ExpectIsolated(ClosedStderrPreservedWithTerminalStdin,
-	                     "closed stderr remains closed with terminal stdin");
-	ok &= ExpectIsolated(ClosedStdinStdoutPreservedWithTerminalStderr,
-	                     "closed stdin and stdout remain closed with terminal stderr");
-	ok &= ExpectIsolated(ClosedAllStdioRemainClosed,
-	                     "all closed stdio remains closed and native stays unavailable");
-	ok &= ExpectIsolated(TtyNormalizationFailurePreservesClosedStdin,
-	                     "PAM_TTY normalization failure preserves closed stdin");
-	ok &= ExpectIsolated(TtySymlinkIntoDevIsCanonicalized,
-	                     "PAM_TTY symlink into /dev is canonicalized and stays available");
-	ok &= ExpectIsolated(AbortPipeCreationFailureIsTransactional,
-	                     "abort pipe creation failure is transactional");
-	ok &= ExpectIsolated(AbortPipeFirstNormalizationFailureIsTransactional,
-	                     "abort pipe read normalization failure is transactional");
-	ok &= ExpectIsolated(AbortPipeSecondNormalizationFailureIsTransactional,
-	                     "abort pipe write normalization failure is transactional");
-	ok &= ExpectOriginalConversationRestored();
-	ok &= ExpectInvalidPamTtyIsUnavailable();
-	ok &= ExpectPamTtyResolution();
-	ok &= ExpectPreOpenStdioTtyGate();
-	ok &= ExpectIsolated(ExpectAbortRequestUnblocksWithoutPipeWakeup, "abort wake test");
-	ok &= ExpectPromptInputAfterPriorAbortFailsClosed();
-	ok &= ExpectIsolated(ExpectPtyHangupAbortsPrompt, "PTY hangup test");
-	ok &= ExpectPollEintrWithoutAbortDoesNotAbortPrompt();
-	ok &= ExpectPollEintrWithAbortFailsClosed();
-	ok &= ExpectReadEintrRetriesAndAcceptsInput();
-	ok &= ExpectReadEintrWithAbortFailsClosed();
-	ok &= ExpectReadZeroAbortsPrompt();
-	ok &= ExpectReadEagainRetriesAndAcceptsInput();
-	ok &= ExpectReadEagainWithAbortFailsClosed();
-	ok &= ExpectRestoreEintrRetriesAndRestores();
-	ok &= ExpectNativeMessageStyles();
-	ok &= ExpectNativePromptInputEdges();
-	ok &= ExpectKernelLineEditing();
-	ok &= ExpectAbortDuringStoppedOutputDoesNotHang();
-	ok &= ExpectBackgroundTerminalSetupDoesNotSpin();
-	ok &= ExpectOversizedPromptFailsClosed();
-	ok &= ExpectRestoreFailureFailsClosed();
-	ok &= ExpectPromptExceptionRestoresTerminalAndRecordsRestoreFailure();
-	ok &= ExpectRestoreHandlesNullPam();
-	ok &= ExpectRestoreResult({PAM_SUCCESS, PAM_SUCCESS, PAM_SUCCESS},
-	                          howdy::pam::ConversationRestoreResult::kOriginalRestored,
-	                          "original conversation restoration");
-	ok &= ExpectRestoreResult({PAM_SYSTEM_ERR, PAM_SUCCESS, PAM_SUCCESS},
-	                          howdy::pam::ConversationRestoreResult::kFailClosedInstalled,
-	                          "fail-closed restoration fallback");
-	ok &= ExpectRestoreResult({PAM_SYSTEM_ERR, PAM_SYSTEM_ERR, PAM_SUCCESS},
-	                          howdy::pam::ConversationRestoreResult::kUnsafe,
-	                          "unsafe restoration fallback");
-	ok &= ExpectDispatchThrowCleanup(1, "std exception after response allocation");
-	ok &= ExpectDispatchThrowCleanup(2, "unknown exception after response allocation");
-
+	if (argc == 1) {
+		ok &= ExpectDispatchRejectsInvalidState();
+		ok &= ExpectDestroyedInstalledNativeWrapperFailsClosed();
+		ok &= ExpectIsolated(AbortPipeCreationFailureIsTransactional,
+		                     "abort pipe creation failure is transactional");
+		ok &= ExpectIsolated(AbortPipeFirstNormalizationFailureIsTransactional,
+		                     "abort pipe read normalization failure is transactional");
+		ok &= ExpectIsolated(AbortPipeSecondNormalizationFailureIsTransactional,
+		                     "abort pipe write normalization failure is transactional");
+		ok &= ExpectInvalidPamTtyIsUnavailable();
+		ok &= ExpectPamTtyResolution();
+		ok &= ExpectNativePromptInputEdges();
+		ok &= ExpectRestoreResult({PAM_SUCCESS, PAM_SUCCESS, PAM_SUCCESS},
+		                          howdy::pam::ConversationRestoreResult::kOriginalRestored,
+		                          "original conversation restoration");
+		ok &= ExpectRestoreResult({PAM_SYSTEM_ERR, PAM_SUCCESS, PAM_SUCCESS},
+		                          howdy::pam::ConversationRestoreResult::kFailClosedInstalled,
+		                          "fail-closed restoration fallback");
+		ok &= ExpectRestoreResult({PAM_SYSTEM_ERR, PAM_SYSTEM_ERR, PAM_SUCCESS},
+		                          howdy::pam::ConversationRestoreResult::kUnsafe,
+		                          "unsafe restoration fallback");
+		return ok ? 0 : 1;
+	}
+	if (argc != 2) {
+		return 1;
+	}
+	const std::string_view mode(std::span(argv, 2U).back());
+	if (mode == "--fifo") {
+		return TestPamTtyFifo();
+	}
+	if (mode != "--pty" && mode != "--terminal" && mode != "--tty-alias") {
+		return 1;
+	}
+	if (const int status = CheckTerminalPrerequisite(mode == "--tty-alias"); status != 0) {
+		return status;
+	}
+	if (mode == "--tty-alias") {
+		ok &= ExpectNativeTerminalAliases();
+		ok &= ExpectPreOpenStdioTtyGate();
+	} else if (mode == "--terminal") {
+		ok &= ExpectNativeTerminalEligibility();
+		ok &= ExpectIsolated(ClosedStdinPreservedWithTerminalStdout,
+		                     "closed stdin remains closed with terminal stdout");
+		ok &= ExpectIsolated(ClosedStdoutPreservedWithTerminalStdin,
+		                     "closed stdout remains closed with terminal stdin");
+		ok &= ExpectIsolated(ClosedStderrPreservedWithTerminalStdin,
+		                     "closed stderr remains closed with terminal stdin");
+		ok &= ExpectIsolated(ClosedStdinStdoutPreservedWithTerminalStderr,
+		                     "closed stdin and stdout remain closed with terminal stderr");
+		ok &= ExpectIsolated(ClosedAllStdioRemainClosed,
+		                     "all closed stdio remains closed and native stays unavailable");
+		ok &= ExpectIsolated(TtyNormalizationFailurePreservesClosedStdin,
+		                     "PAM_TTY normalization failure preserves closed stdin");
+		ok &= ExpectIsolated(TtySymlinkIntoDevIsCanonicalized,
+		                     "PAM_TTY symlink into /dev is canonicalized and stays available");
+		ok &= ExpectBackgroundTerminalSetupDoesNotSpin();
+	} else {
+		ok &= ExpectPtyResolution();
+		ok &= ExpectCtrlCAbortsPromptAndRestoresTerminal();
+		ok &= ExpectOriginalConversationRestored();
+		ok &= ExpectIsolated(ExpectAbortRequestUnblocksWithoutPipeWakeup, "abort wake test");
+		ok &= ExpectPromptInputAfterPriorAbortFailsClosed();
+		ok &= ExpectIsolated(ExpectPtyHangupAbortsPrompt, "PTY hangup test");
+		ok &= ExpectPollEintrWithoutAbortDoesNotAbortPrompt();
+		ok &= ExpectPollEintrWithAbortFailsClosed();
+		ok &= ExpectReadEintrRetriesAndAcceptsInput();
+		ok &= ExpectReadEintrWithAbortFailsClosed();
+		ok &= ExpectReadZeroAbortsPrompt();
+		ok &= ExpectReadEagainRetriesAndAcceptsInput();
+		ok &= ExpectReadEagainWithAbortFailsClosed();
+		ok &= ExpectRestoreEintrRetriesAndRestores();
+		ok &= ExpectNativeMessageStyles();
+		ok &= ExpectKernelLineEditing();
+		ok &= ExpectAbortDuringStoppedOutputDoesNotHang();
+		ok &= ExpectOversizedPromptFailsClosed();
+		ok &= ExpectRestoreFailureFailsClosed();
+		ok &= ExpectPromptExceptionRestoresTerminalAndRecordsRestoreFailure();
+		ok &= ExpectRestoreHandlesNullPam();
+		ok &= ExpectDispatchThrowCleanup(1, "std exception after response allocation");
+		ok &= ExpectDispatchThrowCleanup(2, "unknown exception after response allocation");
+	}
 	return ok ? 0 : 1;
 }

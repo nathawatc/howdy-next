@@ -1,18 +1,21 @@
 #include "compare_sandbox/sandbox.hpp"
 #include "compare_sandbox_test_groups.hpp"
 #include "sandbox/internal.hpp"
+#include "support/fd_io.hpp"
 #include "support/prctl_types.hpp"
+#include "support/scoped_fd.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
 #include <cerrno>
 #include <cstdint>
-#include <fstream>
 #include <latch>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#include <fcntl.h>
 
 #include <sys/prctl.h>
 #include <sys/types.h>
@@ -184,18 +187,23 @@ namespace howdy::test::compare_sandbox_tracing {
 			return ok;
 		}
 
-		// Lets the real check pass under strace or gdb, where kTracerAttached is the right answer.
-		auto ProcessIsTraced() -> bool {
-			const std::ifstream file("/proc/self/status");
-			std::ostringstream  status;
-			status << file.rdbuf();
-			pid_t tracer_pid = 0;
-			return ParseTracerPid(status.str(), &tracer_pid) && tracer_pid != 0;
-		}
-
-		auto TestRealProcessIsNonDumpable() -> bool {
-			// Later groups in this binary should keep core dumps, so put dumpable back.
-			const int previous = prctl(PR_GET_DUMPABLE, 0, 0, 0, 0);
+		auto TestRealProcessIsNonDumpable() -> int {
+			// Under strace or gdb, kTracerAttached is the right answer.
+			const native::ScopedFd file(open("/proc/self/status", O_RDONLY | O_CLOEXEC));
+			if (!file.Valid() && (errno == ENOENT || errno == EACCES || errno == EPERM)) {
+				return Skip("cannot inspect /proc/self/status for the live tracer check").exit_code;
+			}
+			if (!Expect(file.Valid(), "open process status for the live tracer check")) {
+				return 1;
+			}
+			const auto status =
+			    native::ReadFdToStringBounded({.fd = file.Get(), .max_bytes = 64UZ * 1024UZ});
+			pid_t tracer_pid = -1;
+			if (!Expect(!status.read_error && !status.hit_limit &&
+			                ParseTracerPid(status.output, &tracer_pid),
+			            "read a valid TracerPid from process status")) {
+				return 1;
+			}
 			// A second live thread makes the walk cover more than the main task.
 			std::latch  done(1);
 			std::thread worker([&done] -> void {
@@ -205,16 +213,12 @@ namespace howdy::test::compare_sandbox_tracing {
 			const int   cleared = prctl(PR_GET_DUMPABLE, 0, 0, 0, 0);
 			done.count_down();
 			worker.join();
-			if (previous > 0) {
-				(void)prctl(PR_SET_DUMPABLE, 1, 0, 0, 0);
-			}
-			bool       ok       = true;
-			const auto expected = ProcessIsTraced() ? CompareSandboxStatus::kTracerAttached
-			                                        : CompareSandboxStatus::kOk;
-			ok &= Expect((result ? CompareSandboxStatus::kOk : result.error().status) == expected,
-			             "real tracing hardening matches whether the test process is traced");
+			bool ok = Expect(tracer_pid == 0 ? result.has_value()
+			                                 : !result && result.error().status ==
+			                                                  CompareSandboxStatus::kTracerAttached,
+			                 "real tracing hardening matches whether the test process is traced");
 			ok &= Expect(cleared == 0, "real tracing hardening clears dumpable");
-			return ok;
+			return ok ? 0 : 1;
 		}
 
 		auto RunTests() -> bool {
@@ -222,13 +226,16 @@ namespace howdy::test::compare_sandbox_tracing {
 			ok &= TestUntracedSucceeds();
 			ok &= TestFailuresStop();
 			ok &= TestParseTracerPid();
-			ok &= TestRealProcessIsNonDumpable();
 			return ok;
 		}
 
 	}  // namespace
 
 }  // namespace howdy::test::compare_sandbox_tracing
+
+auto RunLiveTracingTest() -> int {
+	return howdy::test::compare_sandbox_tracing::TestRealProcessIsNonDumpable();
+}
 
 auto RunCompareSandboxTracingTests() -> bool {
 	return howdy::test::compare_sandbox_tracing::RunTests();

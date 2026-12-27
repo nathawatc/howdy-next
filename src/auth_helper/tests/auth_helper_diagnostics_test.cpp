@@ -408,6 +408,9 @@ namespace {
 }  // namespace
 
 auto RunAuthHelperDiagnosticsTests() -> bool {
-	return ExpectQuietDiagnostics() && ExpectGuardedExceptionTable() &&
-	       ExpectGuardedExceptionEdgeCases() && ExpectCommandArgvValidation();
+	bool ok = ExpectQuietDiagnostics();
+	ok &= ExpectGuardedExceptionTable();
+	ok &= ExpectGuardedExceptionEdgeCases();
+	ok &= ExpectCommandArgvValidation();
+	return ok;
 }

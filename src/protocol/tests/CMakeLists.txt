@@ -8,6 +8,10 @@ target_link_libraries(
     howdy_protocol howdy_base howdy_support
 )
 
+add_test(NAME native-runtime-descriptor-message-leaks
+         COMMAND howdy_runtime_descriptor_message_test --leaks)
+set_tests_properties(native-runtime-descriptor-message-leaks PROPERTIES SKIP_RETURN_CODE 77)
+
 # The fuzz entry, run over fixed inputs so every build exercises it.
 howdy_add_native_test(
  howdy_runtime_descriptor_message_fuzz_replay

@@ -424,8 +424,9 @@ namespace howdy::test::compare_privileges {
 
 			FakePrivilegeContext non_root_context;
 			SetNonRootIdentity(non_root_context);
-			(void)Drop(non_root_context);
-			ok &= Expect(non_root_context.dumpable == 0, "non-root drop also clears dumpable");
+			ok &= Expect(howdy::native::ComparePrivilegeSucceeded(Drop(non_root_context)) &&
+			                 non_root_context.dumpable == 0,
+			             "non-root drop also clears dumpable");
 
 			for (const auto &[failure, events, message, label] :
 			     std::vector<std::tuple<FailureOperation, std::vector<std::string>, std::string,

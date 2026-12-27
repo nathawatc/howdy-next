@@ -4,8 +4,9 @@
 #include "compare_sandbox/sandbox.hpp"
 #include "compare_sandbox_testing/forge_proofs.hpp"
 #include "compare_test/compare_sandbox_test_groups.hpp"
-#include "seccomp/internal.hpp"
 #include "support/eintr.hpp"
+#include "support/scoped_fd.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>
@@ -15,8 +16,6 @@
 #include <cstdint>
 #include <cstring>
 #include <expected>
-#include <iostream>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -44,7 +43,20 @@
 
 namespace {
 
+	using howdy::native::CompareSeccompResult;
+	using howdy::native::CompareSeccompStatus;
+	using howdy::native::RetryOnEintr;
+	using howdy::native::ScopedFd;
 	using howdy::test::Expect;
+	using howdy::test::kSkip;
+	using howdy::test::Skip;
+
+	constexpr std::array<std::string_view, 4> kActions{
+	    "allowed",
+	    "bad-prctl",
+	    "bad-syscall",
+	    "bad-clone",
+	};
 
 	// Requests the filter lets through: isatty queries plus V4L2 and UVC camera requests.
 	constexpr auto kPermittedIoctls = std::to_array<__u32>({
@@ -91,11 +103,6 @@ namespace {
 		return 0;
 	}
 
-	auto SeccompUnavailable(howdy::native::CompareSeccompStatus status) -> bool {
-		return status == howdy::native::CompareSeccompStatus::kUnsupported ||
-		       status == howdy::native::CompareSeccompStatus::kUnsupportedArchitecture;
-	}
-
 	// mremap is denied without killing, so realloc of an mmapped block falls back to copying.
 	auto ProbeMremapDenied() -> bool {
 		constexpr std::size_t size = 1024UZ * 1024UZ;
@@ -137,7 +144,7 @@ namespace {
 		       prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) == 0;
 	}
 
-	auto InstallSeccompForProbe() -> howdy::native::CompareSeccompStatus {
+	auto InstallSeccompForProbe() -> CompareSeccompResult {
 		auto       dropped = howdy::native::ComparePrivilegeProofTestAccess::ForgeForTest();
 		const auto install = [&]
 		    -> std::expected<howdy::native::LockedDownProof, howdy::native::CompareSeccompResult> {
@@ -145,14 +152,58 @@ namespace {
 		};
 		const auto proof    = install();
 		const auto repeated = install();
-		if (repeated ||
-		    repeated.error().status != howdy::native::CompareSeccompStatus::kInvalidDependencies) {
-			return howdy::native::CompareSeccompStatus::kInvalidDependencies;
+		if (repeated || repeated.error().status != CompareSeccompStatus::kInvalidDependencies ||
+		    repeated.error().error_number != EINVAL) {
+			return {.status = CompareSeccompStatus::kInvalidDependencies};
 		}
-		return proof ? proof->Result().status : proof.error().status;
+		const auto &result        = proof ? proof->Result() : proof.error();
+		const bool expected_proof = result.status == CompareSeccompStatus::kOk ||
+		                            result.status == CompareSeccompStatus::kUnsupported ||
+		                            result.status == CompareSeccompStatus::kUnsupportedArchitecture;
+		if (proof.has_value() != expected_proof) {
+			return {.status = CompareSeccompStatus::kInvalidDependencies};
+		}
+		return result;
+	}
+
+	auto ProbeAllowedSyscalls(int ioctl_probe_fd) -> int {
+		errno = 0;
+		if (open("/proc/sys/vm/overcommit_memory", O_RDONLY | O_CLOEXEC) != -1 || errno != EACCES) {
+			return 6;
+		}
+		if (getpid() <= 0) {
+			return 3;
+		}
+#ifdef PR_SET_NAME
+		if (prctl(PR_SET_NAME, "probe", 0, 0, 0) != 0) {
+			return 4;
+		}
+#endif
+#ifdef PR_GET_NAME
+		std::array<char, 16> name_buffer{};
+		if (prctl(PR_GET_NAME, name_buffer.data(), 0, 0, 0) != 0) {
+			return 5;
+		}
+#endif
+#ifdef SYS_clone3
+		errno = 0;
+		if (syscall(SYS_clone3, nullptr, 0) != -1 || errno != ENOSYS) {
+			return 7;
+		}
+#endif
+		std::thread thread_probe([] -> void {});
+		thread_probe.join();
+
+		if (const int denied_result = ProbeErrnoDenials(ioctl_probe_fd); denied_result != 0) {
+			return denied_result;
+		}
+		return write(STDOUT_FILENO, "+", 1) == 1 ? 0 : 1;
 	}
 
 	auto RunSeccompChildProbe(std::string_view action) -> int {
+		if (!std::ranges::contains(kActions, action)) {
+			return 1;
+		}
 		constexpr std::size_t non_main_arena_block_size = 256UZ * 1024UZ;
 		void                 *non_main_arena_block      = nullptr;
 		std::thread           arena_worker([&non_main_arena_block] -> void {
@@ -177,12 +228,13 @@ namespace {
 			free(non_main_arena_block);
 			return 1;
 		}
-		const auto seccomp_status = InstallSeccompForProbe();
-		if (SeccompUnavailable(seccomp_status)) {
+		const auto result = InstallSeccompForProbe();
+		if (result.status == CompareSeccompStatus::kUnsupported) {
 			free(non_main_arena_block);
-			return 77;
+			constexpr std::array unavailable{ENOSYS, EINVAL, ENOTSUP, EOPNOTSUPP};
+			return std::ranges::contains(unavailable, result.error_number) ? kSkip : 1;
 		}
-		if (seccomp_status != howdy::native::CompareSeccompStatus::kOk) {
+		if (result.status != CompareSeccompStatus::kOk || result.error_number != 0) {
 			free(non_main_arena_block);
 			return 2;
 		}
@@ -192,45 +244,16 @@ namespace {
 			// probes /proc/sys/vm/overcommit_memory when freeing large worker-thread allocations
 			// such as OpenCV DNN model weights during FaceModel destruction.
 			free(non_main_arena_block);
-			errno = 0;
-			if (open("/proc/sys/vm/overcommit_memory", O_RDONLY | O_CLOEXEC) != -1 ||
-			    errno != EACCES) {
-				return 6;
-			}
-			if (getpid() <= 0) {
-				return 3;
-			}
-#ifdef PR_SET_NAME
-			if (prctl(PR_SET_NAME, "probe", 0, 0, 0) != 0) {
-				return 4;
-			}
-#endif
-#ifdef PR_GET_NAME
-			std::array<char, 16> name_buffer{};
-			if (prctl(PR_GET_NAME, name_buffer.data(), 0, 0, 0) != 0) {
-				return 5;
-			}
-#endif
-#ifdef SYS_clone3
-			errno = 0;
-			if (syscall(SYS_clone3, nullptr, 0) != -1 || errno != ENOSYS) {
-				return 7;
-			}
-#endif
-			std::thread thread_probe([] -> void {});
-			thread_probe.join();
-
-			if (const int denied_result = ProbeErrnoDenials(ioctl_probe_fd); denied_result != 0) {
-				return denied_result;
-			}
-			return 0;
+			return ProbeAllowedSyscalls(ioctl_probe_fd);
 		}
 		free(non_main_arena_block);
+		// A SIGSYS during startup or filter installation is not evidence of this denial.
+		if (write(STDOUT_FILENO, "!", 1) != 1) {
+			return 1;
+		}
 		if (action == "bad-prctl") {
-#ifdef PR_SET_DUMPABLE
 			(void)prctl(PR_SET_DUMPABLE, 1, 0, 0, 0);
-#endif
-			return 0;
+			return 1;
 		}
 		if (action == "bad-syscall") {
 #ifdef SYS_getpgid
@@ -240,7 +263,7 @@ namespace {
 #else
 			(void)syscall(99999);
 #endif
-			return 0;
+			return 1;
 		}
 		if (action == "bad-clone") {
 #ifdef SYS_clone
@@ -248,12 +271,11 @@ namespace {
 #elifdef SYS_fork
 			(void)syscall(SYS_fork);
 #endif
-			return 0;
 		}
-		return 6;
+		return 1;
 	}
 
-	auto RunSubprocessCheck(std::string_view action) -> std::optional<int> {
+	auto RunSubprocessCheck(std::string_view action) -> int {
 		std::string           program("howdy_compare_sandbox_test");
 		std::string           mode("--seccomp-probe");
 		std::string           action_arg(action);
@@ -261,65 +283,49 @@ namespace {
 		// Pass an empty environment to prevent inherited LD_PRELOAD, sanitizer, or runtime
 		// variables from executing extra syscalls or spawning threads before seccomp installation.
 		std::array<char *, 1> environment = {nullptr};
-		pid_t                 pid         = -1;
-		if (posix_spawn(&pid, "/proc/self/exe", nullptr, nullptr, arguments.data(),
-		                environment.data()) != 0) {
-			return std::nullopt;
+		std::array<int, 2>    pipe_fds{};
+		if (!Expect(pipe2(pipe_fds.data(), O_CLOEXEC | O_NONBLOCK) == 0,
+		            "create probe marker pipe")) {
+			return 1;
 		}
+		const ScopedFd             reader(pipe_fds.at(0));
+		ScopedFd                   writer(pipe_fds.at(1));
+		posix_spawn_file_actions_t files{};
+		if (!Expect(posix_spawn_file_actions_init(&files) == 0, "initialize probe file actions")) {
+			return 1;
+		}
+		pid_t      pid = -1;
+		const bool spawned =
+		    posix_spawn_file_actions_adddup2(&files, writer.Get(), STDOUT_FILENO) == 0 &&
+		    posix_spawn(&pid, "/proc/self/exe", &files, nullptr, arguments.data(),
+			            environment.data()) == 0;
+		bool ok =
+		    Expect(posix_spawn_file_actions_destroy(&files) == 0, "destroy probe file actions");
+		ok &= Expect(writer.Close(), "close parent marker writer");
 		int status = 0;
-		while (waitpid(pid, &status, 0) < 0) {
-			if (errno != EINTR) {
-				return std::nullopt;
-			}
+		if (!Expect(spawned && pid > 0 && RetryOnEintr([&] -> pid_t {
+			                                  return waitpid(pid, &status, 0);
+		                                  }) == pid,
+		            "spawn and reap " + action_arg)) {
+			return 1;
 		}
-		return status;
-	}
-
-	auto TestLiveSeccompEnforcementInSubprocess() -> bool {
-		// Positive path: allowed getpid and allowed prctl thread naming operations
-		const auto allowed_status = RunSubprocessCheck("allowed");
-		if (!allowed_status.has_value()) {
-			return Expect(false, "spawn and reap allowed seccomp probe");
+		std::array<char, 2> marker{};
+		const auto          count = RetryOnEintr([&] -> ssize_t {
+			return read(reader.Get(), marker.data(), marker.size());
+		});
+		if (WIFEXITED(status) && WEXITSTATUS(status) == kSkip) {
+			return ok && Expect(count == 0, "unsupported probe did not reach denial") ? kSkip : 1;
 		}
-
-		if (WIFEXITED(*allowed_status) && WEXITSTATUS(*allowed_status) == 77) {
-			return Expect(true, "live seccomp skipped on unsupported kernel or build");
-		}
-
-		bool ok = true;
-		ok &= Expect(WIFEXITED(*allowed_status) && WEXITSTATUS(*allowed_status) == 0,
-		             "allowed syscalls and prctl naming succeed under real filter");
-
-		const auto expect_killed_by_seccomp = [&](const std::optional<int> &status,
-		                                          const char               *label) -> bool {
-			if (!status.has_value()) {
-				return Expect(false, std::string("spawn and reap ") + label);
-			}
-			bool killed = Expect(WIFSIGNALED(*status), label);
-#ifdef SIGSYS
-			killed &= Expect(WTERMSIG(*status) == SIGSYS || WTERMSIG(*status) == SIGKILL, label);
-#endif
-			return killed;
-		};
-
-		// Negative path 1: disallowed prctl (PR_SET_DUMPABLE)
-		const auto bad_prctl_status = RunSubprocessCheck("bad-prctl");
-		ok &= expect_killed_by_seccomp(bad_prctl_status, "disallowed prctl was killed by seccomp");
-
-		// Negative path 2: disallowed syscall (getpgid / uname)
-		const auto bad_syscall_status = RunSubprocessCheck("bad-syscall");
-		ok &= expect_killed_by_seccomp(bad_syscall_status,
-		                               "disallowed syscall was killed by seccomp");
-
-		// Negative path 3: disallowed clone / clone3 post-seccomp
-		const auto bad_clone_status = RunSubprocessCheck("bad-clone");
-		ok &= expect_killed_by_seccomp(bad_clone_status,
-		                               "disallowed clone/clone3 was killed by seccomp");
-		return ok;
+		const bool expected =
+		    action == "allowed"
+		        ? marker.front() == '+' && WIFEXITED(status) && WEXITSTATUS(status) == 0
+		        : marker.front() == '!' && WIFSIGNALED(status) && WTERMSIG(status) == SIGSYS;
+		ok &= Expect(count == 1 && expected,
+		             "live seccomp " + action_arg + ", status=" + std::to_string(status));
+		return ok ? 0 : 1;
 	}
 
 #ifdef SYS_seccomp
-	constexpr int kOuterFilterUnavailable = 77;
 
 	// How an emulated kernel answers seccomp(2): always `error_number`, or, when it accepts filter
 	// mode, only once it is handed a program (a null one reaches the real kernel and faults).
@@ -329,7 +335,8 @@ namespace {
 	};
 
 	// Puts the emulation in front of the production filter install. Never returns.
-	[[noreturn]] void RunUnderEmulatedSeccomp(const EmulatedSeccomp &emulated) {
+	[[noreturn]] void RunUnderEmulatedSeccomp(const EmulatedSeccomp &emulated,
+	                                          CompareSeccompStatus   expected) {
 		const auto error_action =
 		    static_cast<__u32>(SECCOMP_RET_ERRNO) | static_cast<__u32>(emulated.error_number);
 		const auto null_action =
@@ -353,58 +360,61 @@ namespace {
 		    .len    = static_cast<__u16>(filter.size()),
 		    .filter = filter.data(),
 		};
-		if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 ||
-		    prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program, 0, 0) != 0) {
-			_exit(kOuterFilterUnavailable);
+		if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
+			_exit(1);
 		}
-		_exit(static_cast<int>(InstallSeccompForProbe()));
+		// Probe with no program: EINVAL here means no filter mode, not malformed BPF.
+		if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, nullptr, 0, 0) != -1) {
+			_exit(1);
+		}
+		if (errno == EINVAL || errno == ENOSYS) {
+			_exit(kSkip);
+		}
+		if (errno != EFAULT || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program, 0, 0) != 0) {
+			_exit(1);
+		}
+		const auto result = InstallSeccompForProbe();
+		_exit(result.status == expected && result.error_number == emulated.error_number ? 0 : 1);
 	}
 
-	auto ExpectEmulatedSeccomp(const EmulatedSeccomp              &emulated,
-	                           howdy::native::CompareSeccompStatus expected,
-	                           const std::string                  &message) -> bool {
+	auto ExpectEmulatedSeccomp(const EmulatedSeccomp &emulated, CompareSeccompStatus expected,
+	                           const std::string &message) -> int {
 		const pid_t child = fork();
 		if (child == 0) {
-			RunUnderEmulatedSeccomp(emulated);
+			RunUnderEmulatedSeccomp(emulated, expected);
 		}
 		int status = 0;
-		if (child < 0 || howdy::native::RetryOnEintr([&] -> pid_t {
-			                 return waitpid(child, &status, 0);
-		                 }) != child) {
-			return Expect(false, message + ": run emulated seccomp child");
+		if (!Expect(child > 0 && RetryOnEintr([&] -> pid_t {
+			                         return waitpid(child, &status, 0);
+		                         }) == child,
+		            message + ": run emulated seccomp child")) {
+			return 1;
 		}
-		if (WIFEXITED(status) && WEXITSTATUS(status) == kOuterFilterUnavailable) {
-			std::cerr << "SKIP: " << message << " (no seccomp filter to emulate with)\n";
-			return true;
+		if (WIFEXITED(status) && WEXITSTATUS(status) == kSkip) {
+			return kSkip;
 		}
-		return Expect(WIFEXITED(status) && WEXITSTATUS(status) == static_cast<int>(expected),
-		              message + ", status=" + std::to_string(status));
-	}
-
-	// Only a kernel that has no seccomp, or no filter mode, may run compare unfiltered.
-	auto TestInstallOnEmulatedKernels() -> bool {
-		using howdy::native::CompareSeccompStatus;
-		if (howdy::native::compare_privileges_internal::BuildCompareSeccompFilter().empty()) {
-			return Expect(true, "emulated kernels skipped on a build without a filter");
-		}
-		bool ok = true;
-		ok &= ExpectEmulatedSeccomp({.error_number = ENOSYS}, CompareSeccompStatus::kUnsupported,
-		                            "kernel without seccomp is unsupported");
-		ok &= ExpectEmulatedSeccomp({.error_number = EINVAL}, CompareSeccompStatus::kUnsupported,
-		                            "kernel without filter mode is unsupported");
-		ok &= ExpectEmulatedSeccomp({.error_number = EINVAL, .accepts_filter_mode = true},
-		                            CompareSeccompStatus::kInstallationFailure,
-		                            "filter rejected by a filter-capable kernel is a failure");
-		ok &= ExpectEmulatedSeccomp({.error_number = EPERM},
-		                            CompareSeccompStatus::kInstallationFailure,
-		                            "refused filter is a failure");
-		return ok;
-	}
-#else
-	auto TestInstallOnEmulatedKernels() -> bool {
-		return Expect(true, "emulated kernels skipped without seccomp headers");
+		return Expect(WIFEXITED(status) && WEXITSTATUS(status) == 0,
+		              message + ", status=" + std::to_string(status))
+		           ? 0
+				   : 1;
 	}
 #endif
+
+	// Probes in a group share one prerequisite; contradictory availability is a failure.
+	constexpr auto ProbeOutcome(std::span<const int> outcomes) -> int {
+		for (const int result : outcomes) {
+			if (result != outcomes.front()) {
+				return 1;
+			}
+		}
+		return outcomes.empty() ? 1 : outcomes.front();
+	}
+
+	static_assert(ProbeOutcome(std::array{0, 0}) == 0);
+	static_assert(ProbeOutcome(std::array{kSkip, kSkip}) == kSkip);
+	static_assert(ProbeOutcome(std::array{0, kSkip}) == 1);
+	static_assert(ProbeOutcome(std::array{kSkip, 1}) == 1);
+	static_assert(ProbeOutcome(std::array{1, kSkip}) == 1);
 
 }  // namespace
 
@@ -412,8 +422,42 @@ auto RunCompareSandboxSeccompProbe(std::string_view action) -> int {
 	return RunSeccompChildProbe(action);
 }
 
-auto RunCompareSandboxSeccompExecTests() -> bool {
-	bool ok = TestLiveSeccompEnforcementInSubprocess();
-	ok &= TestInstallOnEmulatedKernels();
-	return ok;
+auto TestUnsupportedSeccompInstall() -> bool {
+	const auto result = InstallSeccompForProbe();
+	return Expect(result.status == CompareSeccompStatus::kUnsupportedArchitecture &&
+	                  result.error_number == 0,
+	              "unsupported build issues a proof once without installing a filter");
+}
+
+auto RunLiveSeccompTests() -> int {
+	std::array<int, kActions.size()> outcomes{};
+	std::ranges::transform(kActions, outcomes.begin(), RunSubprocessCheck);
+	const int result = ProbeOutcome(outcomes);
+	if (result == kSkip) {
+		return Skip("kernel lacks seccomp or filter mode").exit_code;
+	}
+	return Expect(result == 0, "all live seccomp probes succeed together") ? 0 : 1;
+}
+
+auto RunEmulatedSeccompTests() -> int {
+#ifdef SYS_seccomp
+	const std::array outcomes{
+	    ExpectEmulatedSeccomp({.error_number = ENOSYS}, CompareSeccompStatus::kUnsupported,
+		                      "kernel without seccomp is unsupported"),
+	    ExpectEmulatedSeccomp({.error_number = EINVAL}, CompareSeccompStatus::kUnsupported,
+		                      "kernel without filter mode is unsupported"),
+	    ExpectEmulatedSeccomp({.error_number = EINVAL, .accepts_filter_mode = true},
+		                      CompareSeccompStatus::kInstallationFailure,
+		                      "filter rejected by a filter-capable kernel is a failure"),
+	    ExpectEmulatedSeccomp({.error_number = EPERM}, CompareSeccompStatus::kInstallationFailure,
+		                      "refused filter is a failure"),
+	};
+	const int result = ProbeOutcome(outcomes);
+	if (result == kSkip) {
+		return Skip("kernel lacks outer seccomp filter mode").exit_code;
+	}
+	return Expect(result == 0, "all emulated seccomp probes succeed together") ? 0 : 1;
+#else
+	return Skip("no seccomp syscall headers").exit_code;
+#endif
 }

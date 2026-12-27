@@ -19,7 +19,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <vector>
 
 #include <fcntl.h>
@@ -298,19 +297,21 @@ auto RunRuntimeSessionFd3Probe(const char *marker_path) -> int {
 	    fstat(message::kHelperSocketFd, &status) == 0 && S_ISSOCK(status.st_mode) &&
 	    getsockopt(message::kHelperSocketFd, SOL_SOCKET, SO_TYPE, &type, &length) == 0 &&
 	    type == SOCK_SEQPACKET;
-	bool stdio_null = true;
+	struct stat null_device{};
+	bool        stdio_null = stat("/dev/null", &null_device) == 0 && S_ISCHR(null_device.st_mode);
 	for (const int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
-		stdio_null &= fstat(fd, &status) == 0 && S_ISCHR(status.st_mode);
+		stdio_null &= fstat(fd, &status) == 0 && S_ISCHR(status.st_mode) &&
+		              status.st_rdev == null_device.st_rdev;
 	}
 	bool nothing_else = true;
 	for (int fd = message::kHelperSocketFd + 1; fd < 64; ++fd) {
-		nothing_else &= fcntl(fd, F_GETFD) < 0;
+		nothing_else &= fcntl(fd, F_GETFD) < 0 && errno == EBADF;
 	}
 	if (!socket || !stdio_null || !nothing_else) {
 		return EXIT_FAILURE;
 	}
 	const howdy::native::ScopedFd marker(
-	    open(marker_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+	    open(marker_path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600));
 	const howdy::native::ScopedFd config(open("/proc/self/exe", O_RDONLY | O_CLOEXEC));
 	return marker.Valid() && message::SendMessage(message::kHelperSocketFd,
 	                                              {
@@ -326,22 +327,31 @@ namespace {
 	// With fd 3 free, the kernel hands the socketpair fd 3; the real spawn must still give the
 	// helper its own end there, stdio on /dev/null, and nothing above.
 	auto TestRealDescriptorLayout() -> bool {
-		const auto      marker = howdy::test::runtime_session::MarkerPath("fd3-probe");
-		std::error_code error;
-		std::filesystem::remove(marker, error);
-		const howdy::native::ScopedFd saved(fcntl(3, F_DUPFD_CLOEXEC, 10));
-		(void)close(3);
+		const auto marker = howdy::test::runtime_session::MarkerPath("fd3-probe");
+		if (!Expect(!std::filesystem::exists(std::filesystem::symlink_status(marker)),
+		            "fd3 probe marker initially absent")) {
+			return false;
+		}
+		const int flags = fcntl(3, F_GETFD);
+		if (!Expect(flags >= 0 || errno == EBADF, "inspect fd 3")) {
+			return false;
+		}
+		const howdy::native::ScopedFd saved(flags >= 0 ? fcntl(3, F_DUPFD_CLOEXEC, 10) : -1);
+		if (flags >= 0 && !Expect(saved.Valid() && close(3) == 0, "save and release fd 3")) {
+			return false;
+		}
 		SelfExecContext context;
 		context.mode = {"--fd3-probe", marker.string()};
 		RuntimeDescriptorSet descriptors;
 		const bool           opened =
 		    OpenRuntimeDescriptors("alice", &descriptors, SelfExecOperations(&context));
-		if (saved.Valid()) {
-			(void)dup2(saved.Get(), 3);
-		}
-		const bool marked = std::filesystem::exists(marker, error);
-		std::filesystem::remove(marker, error);
-		return Expect(opened && marked && descriptors.model_state == ModelState::kMissing,
+		const bool restored =
+		    !saved.Valid() || (dup2(saved.Get(), 3) == 3 && fcntl(3, F_SETFD, flags) == 0);
+		const bool marked =
+		    std::filesystem::is_regular_file(std::filesystem::symlink_status(marker)) &&
+		    std::filesystem::remove(marker);
+		return Expect(restored && opened && marked &&
+		                  descriptors.model_state == ModelState::kMissing,
 		              "the helper sees its socket at fd 3, /dev/null stdio and nothing else");
 	}
 

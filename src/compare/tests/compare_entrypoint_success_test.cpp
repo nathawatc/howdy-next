@@ -17,6 +17,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
+#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <sstream>
@@ -219,8 +220,7 @@ namespace {
 	auto PrepareFixture(const fs::path &root) -> bool {
 		std::error_code error;
 		fs::remove_all(root, error);
-		error.clear();
-		if (!fs::create_directories(root / "models", error) || error) {
+		if (error || !fs::create_directories(root / "models", error)) {
 			return false;
 		}
 		fs::copy_file(HOWDY_PACKAGED_CONFIG_PATH, root / "config.ini", error);
@@ -295,7 +295,7 @@ namespace {
 
 }  // namespace
 
-auto main() -> int {
+auto main() -> int try {
 	using howdy::test::Expect;
 	const fs::path root(HOWDY_COMPARE_SUCCESS_ROOT);
 	if (!Expect(PrepareFixture(root), "prepare secure compare success fixture")) {
@@ -520,4 +520,7 @@ auto main() -> int {
 	fs::remove_all(root, cleanup_error);
 	ok &= Expect(!cleanup_error, "clean compare success fixture");
 	return ok ? 0 : 1;
+} catch (const std::exception &error) {
+	std::cerr << "FAIL: " << error.what() << '\n';
+	return 1;
 }

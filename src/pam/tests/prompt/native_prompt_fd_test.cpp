@@ -106,6 +106,19 @@ namespace {
 		return true;
 	}
 
+	auto ValidInternalDescriptors(const std::array<int, 3> &fds) -> bool {
+		for (const int fd : fds) {
+			if (fd <= STDERR_FILENO) {
+				return false;
+			}
+			const int flags = fcntl(fd, F_GETFD);
+			if (flags < 0 || !howdy::native::HasAnyBits(flags, FD_CLOEXEC)) {
+				return false;
+			}
+		}
+		return fds.at(0) != fds.at(1) && fds.at(0) != fds.at(2) && fds.at(1) != fds.at(2);
+	}
+
 	auto TestInternalDescriptorsPreserveStdio(NativeFdScenario scenario) -> bool {
 		ScopedFd master_fd;
 		ScopedFd slave_fd;
@@ -116,7 +129,9 @@ namespace {
 		if (slave_name == nullptr || setsid() < 0) {
 			return false;
 		}
-		(void)signal(SIGHUP, SIG_IGN);
+		if (signal(SIGHUP, SIG_IGN) == SIG_ERR) {
+			return false;
+		}
 		ScopedFd const terminal_fd(open(slave_name, O_RDWR | O_CLOEXEC));
 		if (terminal_fd.Get() < 0 || tcsetpgrp(terminal_fd.Get(), getpgrp()) != 0) {
 			return false;
@@ -176,23 +191,13 @@ namespace {
 			                                terminal_before.st_dev == terminal_after.st_dev &&
 			                                terminal_before.st_ino == terminal_after.st_ino &&
 			                                terminal_before.st_rdev == terminal_after.st_rdev);
-		pam_end(pamh, PAM_SUCCESS);
+		if (pam_end(pamh, PAM_SUCCESS) != PAM_SUCCESS) {
+			return false;
+		}
 		const bool expect_available =
 		    scenario.terminal_stdio >= 0 && !scenario.exhaust_tty_duplication;
-		const bool internal_fds_valid =
-		    std::ranges::all_of(internal_fds,
-			                    [](const int fd) -> bool {
-			                        if (fd <= STDERR_FILENO) {
-				                        return false;
-			                        }
-			                        const int descriptor_flags = fcntl(fd, F_GETFD);
-			                        return descriptor_flags >= 0 &&
-									       howdy::native::HasAnyBits(descriptor_flags, FD_CLOEXEC);
-		                        }) &&
-		    internal_fds.at(0) != internal_fds.at(1) && internal_fds.at(0) != internal_fds.at(2) &&
-		    internal_fds.at(1) != internal_fds.at(2);
 		return available == expect_available && stdio_preserved && terminal_preserved &&
-		       (!available || internal_fds_valid);
+		       (!available || ValidInternalDescriptors(internal_fds));
 	}
 
 	struct InternalFdFailureContext {
@@ -262,7 +267,8 @@ namespace {
 		};
 		auto const pipe =
 		    howdy::pam::detail::CreateInternalPipe(O_CLOEXEC | O_NONBLOCK, &operations);
-		if (howdy::pam::detail::InternalPipeValid(pipe) || !RecordedDescriptorsAreClosed(context)) {
+		if (context.duplicate_calls != fail_duplicate_call ||
+		    howdy::pam::detail::InternalPipeValid(pipe) || !RecordedDescriptorsAreClosed(context)) {
 			return false;
 		}
 		if (!StandardDescriptorsMatch(stdio_before)) {

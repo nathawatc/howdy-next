@@ -1,11 +1,12 @@
+#include "pam_test/support/locale.hpp"
 #include "runtime/message_locale.hpp"
 #include "test_support.hpp"
 
-#include <array>
 #include <clocale>
-#include <cstdlib>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 #include <langinfo.h>
@@ -29,31 +30,11 @@ namespace {
 		return domain == nullptr ? std::string{} : std::string(domain);
 	}
 
-	template <std::size_t size>
-	auto FirstAvailableLocale(const std::array<const char *, size> &candidates, int mask) -> const
-	    char * {
-		for (const char *candidate : candidates) {
-			locale_t locale = newlocale(mask, candidate, nullptr);
-			if (locale != nullptr) {
-				freelocale(locale);
-				return candidate;
-			}
-		}
-		return nullptr;
-	}
-
 	auto LocaleCategoryName(locale_t locale, int category) -> std::string {
 		return nl_langinfo_l(_NL_LOCALE_NAME(category), locale);
 	}
 
-	auto ExpectEnvironmentSelectedCategories() -> bool {
-		const std::array<const char *, 2> candidates = {"C.UTF-8", "C.utf8"};
-		const char *const                 selected_locale =
-		    FirstAvailableLocale(candidates, LC_MESSAGES_MASK | LC_CTYPE_MASK);
-		if (selected_locale == nullptr) {
-			return true;
-		}
-
+	auto ExpectEnvironmentSelectedCategories(const char *selected_locale) -> bool {
 		locale_t expected_locale =
 		    newlocale(LC_MESSAGES_MASK | LC_CTYPE_MASK, selected_locale, nullptr);
 		locale_t baseline_locale = newlocale(LC_ALL_MASK, "C", nullptr);
@@ -64,27 +45,31 @@ namespace {
 			if (baseline_locale != nullptr) {
 				freelocale(baseline_locale);
 			}
-			return true;
+			return Expect(false, "create expected and baseline locales");
 		}
 
-		const locale_t    previous_locale = uselocale(baseline_locale);
-		ScopedEnvironment environment("LC_ALL");
-		environment.Set(selected_locale);
-		bool ok = true;
-		{
+		const locale_t previous_locale = uselocale(baseline_locale);
+		bool           ok = Expect(previous_locale != nullptr, "activate baseline thread locale");
+		ok &= Expect(setenv("LC_ALL", selected_locale, 1) == 0, "select environment locale");
+		if (ok) {
 			ScopedMessageLocale message_locale;
 			const locale_t      active_locale = uselocale(nullptr);
-			ok &= Expect(LocaleCategoryName(active_locale, LC_MESSAGES) ==
-			                 LocaleCategoryName(expected_locale, LC_MESSAGES),
+			ok &= Expect(active_locale != nullptr && active_locale != LC_GLOBAL_LOCALE &&
+			                 LocaleCategoryName(active_locale, LC_MESSAGES) ==
+			                     LocaleCategoryName(expected_locale, LC_MESSAGES),
 			             "locale guard applies environment-selected LC_MESSAGES");
-			ok &= Expect(LocaleCategoryName(active_locale, LC_CTYPE) ==
-			                 LocaleCategoryName(expected_locale, LC_CTYPE),
+			ok &= Expect(active_locale != nullptr && active_locale != LC_GLOBAL_LOCALE &&
+			                 LocaleCategoryName(active_locale, LC_CTYPE) ==
+			                     LocaleCategoryName(expected_locale, LC_CTYPE),
 			             "locale guard applies environment-selected LC_CTYPE");
 		}
 		ok &= Expect(uselocale(nullptr) == baseline_locale,
 		             "locale guard restores locale after category activation");
-		(void)uselocale(previous_locale);
 		freelocale(expected_locale);
+		if (previous_locale != nullptr &&
+		    !Expect(uselocale(previous_locale) != nullptr, "restore thread locale")) {
+			return false;
+		}
 		freelocale(baseline_locale);
 		return ok;
 	}
@@ -94,7 +79,19 @@ namespace {
 static_assert(!std::is_copy_constructible_v<ScopedMessageLocale>);
 static_assert(!std::is_copy_assignable_v<ScopedMessageLocale>);
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int {
+	if (argc != 1) {
+		if (argc != 2 || std::string_view(std::span(argv, 2U).back()) != "--utf8") {
+			return 1;
+		}
+		const char *selected = nullptr;
+		if (const int status = howdy::test::SelectLocale(
+		        {"C.UTF-8", "C.utf8"}, LC_MESSAGES_MASK | LC_CTYPE_MASK, selected);
+		    status != 0) {
+			return status;
+		}
+		return ExpectEnvironmentSelectedCategories(selected) ? 0 : 1;
+	}
 	bool ok = true;
 
 	const locale_t    host_locale   = uselocale(nullptr);
@@ -108,7 +105,8 @@ auto main() -> int {
 	             "normal scope leaves process-global locale unchanged");
 	ok &= Expect(CurrentTextDomain() == text_domain,
 	             "normal scope leaves host gettext domain unchanged");
-	ok &= ExpectEnvironmentSelectedCategories();
+	ok &= Expect(host_locale != nullptr && !global_locale.empty() && !text_domain.empty(),
+	             "query initial host locale and text domain");
 
 	bool threw = false;
 	try {
@@ -122,8 +120,8 @@ auto main() -> int {
 	             "scope restores host thread locale after exception");
 
 	{
-		ScopedEnvironment invalid_locale("LC_ALL");
-		invalid_locale.Set("howdy-invalid-locale");
+		const ScopedEnvironment invalid_locale("LC_ALL");
+		ok &= Expect(setenv("LC_ALL", "howdy-invalid-locale", 1) == 0, "set invalid locale");
 		ScopedMessageLocale message_locale;
 		ok &= Expect(uselocale(nullptr) == host_locale,
 		             "failed locale setup leaves existing thread locale usable");

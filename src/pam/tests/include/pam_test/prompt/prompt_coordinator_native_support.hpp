@@ -1,16 +1,10 @@
 #pragma once
 #include "pam_test/pam_test_support.hpp"
 #include "pam_test/prompt/prompt_coordinator_fake.hpp"
-#include "test_support.hpp"
-
-#include <fcntl.h>
-#include <unistd.h>
 
 #include <security/pam_appl.h>
 
 namespace howdy::test::prompt_coordinator {
-
-	using howdy::test::ScopedFd;
 
 	inline auto OriginalConversation(int num_msg, const struct pam_message **messages,
 	                                 struct pam_response **response, void *appdata_ptr) -> int {
@@ -37,27 +31,12 @@ namespace howdy::test::prompt_coordinator {
 		auto operator=(const NativePamFixture &) -> NativePamFixture & = delete;
 
 		~NativePamFixture() {
-			if (pamh_ != nullptr) {
-				pam_end(pamh_, PAM_SUCCESS);
-			}
+			PamEndForTest(pamh_, PAM_SUCCESS);
 		}
 
-		auto Start(bool with_tty) -> bool {
-			if (howdy::test::PamStartForTest("howdy-prompt-coordinator-test", "test-user",
-			                                 &original_conv_, &pamh_) != PAM_SUCCESS) {
-				return false;
-			}
-			if (!with_tty) {
-				return true;
-			}
-
-			master_fd_.Reset(posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC));
-			if (master_fd_.Get() < 0 || grantpt(master_fd_.Get()) != 0 ||
-			    unlockpt(master_fd_.Get()) != 0) {
-				return false;
-			}
-			char const *slave_path = ptsname(master_fd_.Get());
-			return slave_path != nullptr && pam_set_item(pamh_, PAM_TTY, slave_path) == PAM_SUCCESS;
+		auto Start() -> bool {
+			return howdy::test::PamStartForTest("howdy-prompt-coordinator-test", "test-user",
+			                                    &original_conv_, &pamh_) == PAM_SUCCESS;
 		}
 
 		[[nodiscard]] auto Pamh() const -> pam_handle_t * {
@@ -67,7 +46,6 @@ namespace howdy::test::prompt_coordinator {
 	private:
 		struct pam_conv original_conv_{};
 		pam_handle_t   *pamh_ = nullptr;
-		ScopedFd        master_fd_;
 	};
 
 }  // namespace howdy::test::prompt_coordinator

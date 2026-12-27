@@ -107,8 +107,11 @@ namespace {
 			                                                       &response, test_case.hide_input);
 		});
 
-		run.output = ReadChunk(master_fd.Get(), kPromptReadTimeoutMs);
-		(void)howdy::native::WriteAllToFd(master_fd.Get(), test_case.input);
+		run.output             = ReadChunk(master_fd.Get(), kPromptReadTimeoutMs);
+		const bool wrote_input = howdy::native::WriteAllToFd(master_fd.Get(), test_case.input);
+		if (!wrote_input) {
+			conversation->RequestAbort();
+		}
 		if (test_case.abort_after_echo) {
 			// The echo proves the kernel holds the partial line before the abort flushes it.
 			while (!run.output.contains(test_case.input)) {
@@ -137,7 +140,9 @@ namespace {
 			std::free(response);
 		}
 
-		(void)howdy::native::WriteAllToFd(master_fd.Get(), "next\n");
+		if (!wrote_input || !howdy::native::WriteAllToFd(master_fd.Get(), "next\n")) {
+			return std::nullopt;
+		}
 		run.leftover = ReadChunk(slave_raw_fd, kPromptReadTimeoutMs);
 		return run;
 	}
@@ -271,7 +276,7 @@ auto ExpectAbortDuringStoppedOutputDoesNotHang() -> bool {
 	conversation->RequestAbort();
 	const bool finished = result.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
 	ok &= Expect(finished, "abort ends the prompt even while output is stopped");
-	(void)tcflow(slave_raw_fd, TCOON);
+	ok &= Expect(tcflow(slave_raw_fd, TCOON) == 0, "resume stopped tty output");
 	ok &= Expect(result.get() == PAM_CONV_ERR, "aborted stopped-output prompt fails closed");
 	ok &= Expect(response == nullptr, "aborted stopped-output prompt returns no response");
 	std::free(response);

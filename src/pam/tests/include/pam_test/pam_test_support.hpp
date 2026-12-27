@@ -22,11 +22,21 @@ namespace howdy::test {
 #ifdef HOWDY_PAM_TEST_CONFDIR
 		// src/pam/tests/confdir holds only an empty "other" service, which Linux-PAM uses for every
 		// service name without its own file, so these tests never read /etc/pam.d.
-		return pam_start_confdir(service, username, conversation, HOWDY_PAM_TEST_CONFDIR, handle);
+		const int status =
+		    pam_start_confdir(service, username, conversation, HOWDY_PAM_TEST_CONFDIR, handle);
 #else
 		// Without pam_start_confdir, service names resolve against the host's /etc/pam.d.
-		return pam_start(service, username, conversation, handle);
+		const int status = pam_start(service, username, conversation, handle);
 #endif
+		return status == PAM_SUCCESS && (handle == nullptr || *handle == nullptr) ? PAM_SYSTEM_ERR
+		                                                                          : status;
+	}
+
+	inline void PamEndForTest(pam_handle_t *handle, int status) noexcept {
+		if (handle != nullptr && pam_end(handle, status) != PAM_SUCCESS) {
+			(void)std::fputs("FAIL: pam_end failed to close the test transaction\n", stderr);
+			std::abort();
+		}
 	}
 
 	// Returns a valid Linux-PAM handle so code paths that pass it to pam_syslog() never read past
@@ -48,9 +58,7 @@ namespace howdy::test {
 			}
 
 			~SharedHandle() noexcept {
-				if (handle_ != nullptr) {
-					(void)pam_end(handle_, PAM_SUCCESS);
-				}
+				PamEndForTest(handle_, PAM_SUCCESS);
 			}
 
 			SharedHandle(const SharedHandle &)                     = delete;

@@ -2,6 +2,7 @@
 #include "base/strong_types.hpp"
 #include "install_paths/install_paths.hpp"
 #include "pam_test/runtime/compare_process_test_support.hpp"
+#include "pam_test/runtime/pidfd_spawn.hpp"
 #include "pam_test/support/process_test_support.hpp"
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_exit.hpp"
@@ -19,6 +20,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <optional>
 #include <span>
 #include <string>
@@ -739,13 +741,11 @@ namespace {
 		                                           .envp    = envp.data(),
 		                                       });
 	}
-#endif
 
 	// Where pidfd_spawn exists, the pidfd comes with compare, so Spawn never opens one: with
 	// pidfd_open failing everywhere (SpawnChild's pidfd_getpid probe then proves nothing and
 	// pidfd_spawn is still tried), the spawn still succeeds and hands back that pidfd.
 	auto TestProductionSpawnTakesPidfdWithChild() -> bool {
-#ifdef HOWDY_HAVE_PIDFD_SPAWN
 		const CompareRequestFiles files;
 		auto                      operations = howdy::pam::compare_process::ProductionOperations();
 		operations.spawn                     = SpawnShellWithPidfd;
@@ -754,18 +754,18 @@ namespace {
 		const int result =
 		    howdy::pam::compare_process::Spawn(files.Request(), &process, operations);
 		WaitState().fail_pidfd = false;
-		int status             = 0;
-		return Expect(result == 0 && process.child.HasPid() &&
-		                  process.child.Pidfd() > STDERR_FILENO && process.verdict_fd.Valid(),
-		              "compare's pidfd comes from pidfd_spawn without a pidfd_open") &&
-		       Expect(process.child.Wait(true, &status) ==
-		                      howdy::pam::runtime::ChildState::kReaped &&
-		                  WIFEXITED(status) && WEXITSTATUS(status) == 0,
-		              "the compare child is reaped through the spawn-time pidfd");
-#else
-		return true;
-#endif
+		int  status            = 0;
+		bool ok = Expect(result == 0 && process.child.HasPid() &&
+		                     process.child.Pidfd() > STDERR_FILENO && process.verdict_fd.Valid(),
+		                 "compare's pidfd comes from pidfd_spawn without a pidfd_open");
+		ok &= Expect(process.child.Valid() &&
+		                 process.child.Wait(true, &status) ==
+		                     howdy::pam::runtime::ChildState::kReaped &&
+		                 WIFEXITED(status) && WEXITSTATUS(status) == 0,
+		             "the compare child is reaped through the spawn-time pidfd");
+		return ok;
 	}
+#endif
 
 	auto SpawnBlockedForTest(const howdy::pam::compare_process::SpawnRequest &request) -> int {
 		const pid_t child_pid = SpawnBlockedChild();
@@ -900,23 +900,28 @@ namespace {
 	auto TestPidfdMoveFailureIsNotChildGone() -> bool {
 		const pid_t probe = fork();
 		if (probe == 0) {
-			const pid_t child = fork();
-			if (child == 0) {
-				pause();
-				_exit(EXIT_SUCCESS);
-			}
 			// pidfd_open takes the free fd 0, and the move to fd 3 is above the limit.
-			(void)close(STDIN_FILENO);
 			rlimit limit{};
-			(void)getrlimit(RLIMIT_NOFILE, &limit);
+			if ((close(STDIN_FILENO) != 0 && errno != EBADF) ||
+			    getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+				_exit(EXIT_FAILURE);
+			}
 			limit.rlim_cur = STDERR_FILENO + 1;
-			(void)setrlimit(RLIMIT_NOFILE, &limit);
-			errno            = 0;
-			const auto pidfd = howdy::pam::runtime::OpenChildPidfd(child);
-			const int  error = errno;
-			(void)RealKill(child, SIGKILL);
-			(void)waitpid(child, nullptr, 0);
-			_exit(child > 0 && !pidfd.Valid() && error == EMFILE ? EXIT_SUCCESS : EXIT_FAILURE);
+			if (setrlimit(RLIMIT_NOFILE, &limit) != 0) {
+				_exit(EXIT_FAILURE);
+			}
+			const pid_t child = SpawnBlockedChild();
+			if (child <= 0) {
+				_exit(EXIT_FAILURE);
+			}
+			errno             = 0;
+			const auto pidfd  = howdy::pam::runtime::OpenChildPidfd(child);
+			const int  error  = errno;
+			int        status = 0;
+			const bool reaped = RealKill(child, SIGKILL) == 0 &&
+			                    howdy::test::process::ReapTestChild(child, &status) &&
+			                    WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL;
+			_exit(reaped && !pidfd.Valid() && error == EMFILE ? EXIT_SUCCESS : EXIT_FAILURE);
 		}
 		int status = 0;
 		return Expect(probe > 0 && waitpid(probe, &status, 0) == probe && WIFEXITED(status) &&
@@ -1675,9 +1680,21 @@ namespace {
 
 }  // namespace
 
-auto main(int argc, char **argv) -> int {
+auto main(int argc, char **argv) -> int try {
 	if (const auto probe_status = TryRunStdioProbeFromArgs(argc, argv); probe_status.has_value()) {
 		return *probe_status;
+	}
+	if (argc == 2 && std::string_view(std::span(argv, 2U).back()) == "--pidfd-spawn") {
+		const int status = howdy::test::CheckPidfdSpawn();
+#ifdef HOWDY_HAVE_PIDFD_SPAWN
+		if (status == 0) {
+			return TestProductionSpawnTakesPidfdWithChild() ? 0 : 1;
+		}
+#endif
+		return status;
+	}
+	if (argc != 1) {
+		return 1;
 	}
 	bool ok = true;
 	ok &= TestGracePollFailure();
@@ -1711,7 +1728,7 @@ auto main(int argc, char **argv) -> int {
 	ok &= TestProductionSpawnFailsClosedWithoutPidOrPidfd();
 	ok &= TestProductionSpawnWithoutVerdictSocket();
 	ok &= TestProductionSpawnReturnsPidfd();
-	ok &= TestProductionSpawnTakesPidfdWithChild();
+
 	ok &= TestChildPidfdAvoidsClosedStdio();
 	ok &= TestReapedElsewhereStopsPidFallback();
 	ok &= TestSpawnFailsClosedWithoutPidfd();
@@ -1726,4 +1743,7 @@ auto main(int argc, char **argv) -> int {
 	ok &= TestTrackedChildWithoutPidFailsClosed();
 	ok &= TestFilteredPidfdWaitDoesNotUsePid();
 	return ok ? 0 : 1;
+} catch (const std::exception &error) {
+	(void)howdy::test::Expect(false, error.what());
+	return 1;
 }

@@ -1,4 +1,5 @@
 #include "integration/process.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
 #include <cerrno>
@@ -59,14 +60,15 @@ namespace {
 }  // namespace
 
 auto main(int argc, char **argv) -> int {
-	if (argc != 13) {
+	if (argc != 11) {
 		std::cerr << "usage: installed_pam_install_environment_test HARNESS PATH_VALIDATOR "
 		             "STATE_VERIFIER BUILD PREFIX "
-		             "PAM_DIR HELPER_DIR CONFIG_DIR USER_MODELS_DIR DRIVER RUNTIME_DRIVER PROBE\n";
+		             "PAM_DIR HELPER_DIR CONFIG_DIR USER_MODELS_DIR --install-only\n";
 		return 2;
 	}
 	try {
-		const auto args    = howdy::test::integration::CopyArguments(argc, argv);
+		const auto args = howdy::test::integration::CopyArguments(argc, argv);
+		Require(args.back() == "--install-only", "expected --install-only");
 		const auto created = howdy::test::CreateTempDirectory("howdy-install-environment.");
 		if (!created.has_value()) {
 			Require(false, "cannot create fixture directory");
@@ -77,21 +79,21 @@ auto main(int argc, char **argv) -> int {
 		Require(chmod(fixture.c_str(), 0777) == 0, "cannot set fixture permissions");
 		const auto hostile_destdir = fixture / "destdir";
 		const auto redirect_target = fixture / "redirect-target";
-		fs::create_directory(hostile_destdir);
-		fs::create_directory(redirect_target);
+		Require(fs::create_directory(hostile_destdir) && fs::create_directory(redirect_target),
+		        "cannot create hostile DESTDIR fixtures");
 		Require(chmod(hostile_destdir.c_str(), 0777) == 0 &&
 		            chmod(redirect_target.c_str(), 0777) == 0,
 		        "cannot set hostile directory permissions");
 		fs::create_symlink(redirect_target, hostile_destdir / "opt");
 
 		const int status = RunHarness(args, hostile_destdir);
-		if (status == 77) {
-			return 77;
-		}
-		Require(status == 0, "privileged harness failed with status " + std::to_string(status));
+		Require(status == 0 || status == howdy::test::kSkip,
+		        "privileged harness failed with status " + std::to_string(status));
 		Require(!fs::exists(args.at(5)) && !fs::is_symlink(fs::symlink_status(args.at(5))),
 		        "trusted isolated installation remains after harness cleanup");
-		Require(fs::is_directory(hostile_destdir), "hostile DESTDIR fixture was removed");
+		Require(fs::is_directory(fs::symlink_status(hostile_destdir)) &&
+		            fs::is_directory(fs::symlink_status(redirect_target)),
+		        "hostile DESTDIR fixture was removed or replaced");
 		Require(fs::is_symlink(hostile_destdir / "opt") &&
 		            fs::read_symlink(hostile_destdir / "opt") == redirect_target,
 		        "hostile DESTDIR fixture symlink changed");
@@ -100,6 +102,10 @@ auto main(int argc, char **argv) -> int {
 			        "installation wrote below hostile DESTDIR: " + entry.path().string());
 		}
 		Require(EmptyDirectory(redirect_target), "installation followed hostile DESTDIR symlink");
+		Require(fs::remove_all(fixture) != 0, "cannot remove hostile DESTDIR fixture");
+		if (status == howdy::test::kSkip) {
+			return howdy::test::Skip("privileged install harness unavailable").exit_code;
+		}
 		std::cout << "Privileged install harness environment isolation: passed\n";
 		return 0;
 	} catch (const std::exception &error) {

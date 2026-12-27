@@ -1,15 +1,26 @@
+// Declare pid_t before <spawn.h> can declare it through <sched.h>.
+#include <sys/types.h>
+
+#ifdef HOWDY_HAVE_PIDFD_SPAWN
+#	include <sys/wait.h>
+#endif
+
 #include "base/bit_flags.hpp"
+#include "pam_test/runtime/pidfd_spawn.hpp"
 #include "runtime/child_process.hpp"
 #include "support/scoped_fd.hpp"
 #include "test_support.hpp"
 
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <cstddef>
 #include <cstdlib>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include <fcntl.h>
@@ -17,12 +28,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-#include <sys/types.h>
-#include <sys/wait.h>
-
-// HOWDY_HAVE_PIDFD_SPAWN comes from the build (pam_runtime) when the C library has pidfd_spawn;
-// without it only the posix_spawn path is tested.
-
+#ifdef HOWDY_HAVE_PIDFD_SPAWN
 namespace {
 
 	struct PidfdSpawnState {
@@ -32,6 +38,7 @@ namespace {
 		int  getpid_error               = 0;
 		bool getpid_fails_children_only = false;
 		int  calls                      = 0;
+		int  injected_getpid_errors     = 0;
 	};
 
 	auto SpawnState() -> PidfdSpawnState & {
@@ -41,7 +48,6 @@ namespace {
 
 }  // namespace
 
-#ifdef HOWDY_HAVE_PIDFD_SPAWN
 // NOLINTBEGIN(bugprone-easily-swappable-parameters)
 extern "C" auto TestPidfdSpawn(int *pidfd, const char *path,
                                const posix_spawn_file_actions_t *actions,
@@ -72,9 +78,14 @@ extern "C" auto RealPidfdGetpid(int pidfd) -> pid_t __asm__("__real_pidfd_getpid
 // everywhere (no readable /proc/self/fdinfo), or only after SpawnChild's probe of this process
 // passed.
 auto TestPidfdGetpid(int pidfd) -> pid_t {
-	const pid_t real  = RealPidfdGetpid(pidfd);
-	const auto &state = SpawnState();
+	auto &state = SpawnState();
+	// The forced ENOSYS case must reach pidfd_spawn even without readable fdinfo.
+	if (state.force_enosys) {
+		return getpid();
+	}
+	const pid_t real = RealPidfdGetpid(pidfd);
 	if (state.getpid_error != 0 && (!state.getpid_fails_children_only || real != getpid())) {
+		++state.injected_getpid_errors;
 		errno = state.getpid_error;
 		return -1;
 	}
@@ -120,56 +131,67 @@ namespace {
 		return spawned;
 	}
 
-	auto ExitCode(pid_t pid, ScopedFd pidfd) -> int {
-		TrackedChild child(pid, std::move(pidfd));
+	auto ValidPidfd(const ScopedFd &pidfd) -> bool {
+		const int flags = fcntl(pidfd.Get(), F_GETFD);
+		return pidfd.Get() > STDERR_FILENO && flags >= 0 &&
+		       howdy::native::HasAnyBits(flags, FD_CLOEXEC);
+	}
+
+	auto ExitCode(Spawned spawned) -> int {
+		if (spawned.result != 0 || spawned.pid <= 0) {
+			return -1;
+		}
+		if (!spawned.pidfd.Valid()) {
+			spawned.pidfd = howdy::pam::runtime::TakeSpawnedChildPidfd(spawned.pid, nullptr);
+			if (!spawned.pidfd.Valid()) {
+				return -1;
+			}
+		}
+		const bool   valid = ValidPidfd(spawned.pidfd);
+		TrackedChild child(spawned.pid, std::move(spawned.pidfd));
 		int          status = 0;
-		if (child.Wait(true, &status) != ChildState::kReaped || !WIFEXITED(status)) {
+		if (child.Wait(true, &status) != ChildState::kReaped || !WIFEXITED(status) || !valid) {
 			return -1;
 		}
 		return WEXITSTATUS(status);
 	}
 
-#ifdef HOWDY_HAVE_PIDFD_SPAWN
-	auto CloseOnExec(int fd) -> bool {
-		const int flags = fcntl(fd, F_GETFD);
-		return flags >= 0 && howdy::native::HasAnyBits(flags, FD_CLOEXEC);
-	}
-#endif
-
 	auto TestSpawnTakesPidfd() -> bool {
+#ifdef HOWDY_HAVE_PIDFD_SPAWN
 		const int calls_before = SpawnState().calls;
-		auto      spawned      = SpawnSelf("--exit", "7");
+#endif
+		auto spawned = SpawnSelf("--exit", "7");
 		bool ok = Expect(spawned.result == 0 && spawned.pid > 0, "SpawnChild starts the child");
 #ifdef HOWDY_HAVE_PIDFD_SPAWN
-		ok &= Expect(SpawnState().calls == calls_before + 1 &&
-		                 spawned.pidfd.Get() > STDERR_FILENO && CloseOnExec(spawned.pidfd.Get()),
-		             "pidfd_spawn returns a close-on-exec pidfd above stderr with the child");
-		ok &= Expect(ExitCode(spawned.pid, std::move(spawned.pidfd)) == 7,
-		             "the child is reaped with its exit status");
+		ok &= Expect(SpawnState().calls == calls_before + 1 && spawned.pidfd.Valid(),
+		             "pidfd_spawn returns a pidfd with the child");
 #else
-		(void)calls_before;
 		ok &= Expect(!spawned.pidfd.Valid(), "without pidfd_spawn the caller takes the pidfd");
-		int  error = 0;
-		auto taken = howdy::pam::runtime::TakeSpawnedChildPidfd(spawned.pid, &error);
-		ok &= Expect(ExitCode(spawned.pid, std::move(taken)) == 7,
-		             "the child is reaped with its exit status");
 #endif
+		ok &= Expect(ExitCode(std::move(spawned)) == 7,
+		             "a close-on-exec pidfd above stderr tracks the child through reap");
 		return ok;
 	}
 
 	auto TestFileActionsHonored() -> bool {
 		std::array<int, 2> pipe_fds{-1, -1};
-		bool               ok = Expect(pipe2(pipe_fds.data(), O_CLOEXEC) == 0, "create a pipe");
-		const ScopedFd     read_end(pipe_fds.at(0));
-		const ScopedFd     write_end(pipe_fds.at(1));
+		if (!Expect(pipe2(pipe_fds.data(), O_CLOEXEC) == 0, "create a pipe")) {
+			return false;
+		}
+		const ScopedFd             read_end(pipe_fds.at(0));
+		const ScopedFd             write_end(pipe_fds.at(1));
 		posix_spawn_file_actions_t actions;
-		ok &=
-		    Expect(posix_spawn_file_actions_init(&actions) == 0 &&
-			           posix_spawn_file_actions_adddup2(&actions, write_end.Get(), kCheckedFd) == 0,
-			       "build spawn file actions");
+		if (!Expect(posix_spawn_file_actions_init(&actions) == 0, "initialize spawn actions")) {
+			return false;
+		}
+		if (!Expect(posix_spawn_file_actions_adddup2(&actions, write_end.Get(), kCheckedFd) == 0,
+		            "build spawn file actions")) {
+			(void)posix_spawn_file_actions_destroy(&actions);
+			return false;
+		}
 		auto spawned = SpawnSelf("--check-fd", std::to_string(kCheckedFd), &actions);
-		(void)posix_spawn_file_actions_destroy(&actions);
-		ok &= Expect(spawned.result == 0 && ExitCode(spawned.pid, std::move(spawned.pidfd)) == 0,
+		bool ok = Expect(posix_spawn_file_actions_destroy(&actions) == 0, "destroy spawn actions");
+		ok &= Expect(ExitCode(std::move(spawned)) == 0,
 		             "the child gets the descriptors the file actions place");
 		return ok;
 	}
@@ -192,14 +214,14 @@ namespace {
 #ifdef HOWDY_HAVE_PIDFD_SPAWN
 	// Without clone3 (ENOSYS), the child comes from posix_spawn and the caller takes the pidfd.
 	auto TestEnosysFallsBack() -> bool {
+		const int calls_before    = SpawnState().calls;
 		SpawnState().force_enosys = true;
-		const auto spawned        = SpawnSelf("--exit", "3");
+		auto spawned              = SpawnSelf("--exit", "3");
 		SpawnState().force_enosys = false;
-		bool ok    = Expect(spawned.result == 0 && spawned.pid > 0 && !spawned.pidfd.Valid(),
-		                    "ENOSYS from pidfd_spawn falls back to posix_spawn");
-		int  error = 0;
-		auto taken = howdy::pam::runtime::TakeSpawnedChildPidfd(spawned.pid, &error);
-		ok &= Expect(taken.Valid() && ExitCode(spawned.pid, std::move(taken)) == 3,
+		bool ok = Expect(SpawnState().calls == calls_before + 1 && spawned.result == 0 &&
+		                     spawned.pid > 0 && !spawned.pidfd.Valid(),
+		                 "ENOSYS from pidfd_spawn falls back to posix_spawn");
+		ok &= Expect(ExitCode(std::move(spawned)) == 3,
 		             "the fallback child is taken and reaped as before");
 		return ok;
 	}
@@ -208,15 +230,15 @@ namespace {
 	// before pidfd_spawn, and the caller takes the pidfd.
 	auto TestGetpidUnavailableFallsBack() -> bool {
 		const int calls_before    = SpawnState().calls;
+		const int errors_before   = SpawnState().injected_getpid_errors;
 		SpawnState().getpid_error = EACCES;
-		const auto spawned        = SpawnSelf("--exit", "4");
+		auto spawned              = SpawnSelf("--exit", "4");
 		SpawnState().getpid_error = 0;
-		bool ok    = Expect(spawned.result == 0 && spawned.pid > 0 && !spawned.pidfd.Valid() &&
-		                        SpawnState().calls == calls_before,
-		                    "where pidfd_getpid does not work, SpawnChild uses posix_spawn");
-		int  error = 0;
-		auto taken = howdy::pam::runtime::TakeSpawnedChildPidfd(spawned.pid, &error);
-		ok &= Expect(taken.Valid() && ExitCode(spawned.pid, std::move(taken)) == 4,
+		bool ok = Expect(spawned.result == 0 && spawned.pid > 0 && !spawned.pidfd.Valid() &&
+		                     SpawnState().calls == calls_before &&
+		                     SpawnState().injected_getpid_errors == errors_before + 1,
+		                 "where pidfd_getpid does not work, SpawnChild uses posix_spawn");
+		ok &= Expect(ExitCode(std::move(spawned)) == 4,
 		             "the posix_spawn child is taken and reaped as before");
 		return ok;
 	}
@@ -224,13 +246,19 @@ namespace {
 	// A pidfd_getpid failure other than ESRCH says nothing about the child, which may still be
 	// running: SpawnChild stops and reaps it through the pidfd and fails the spawn.
 	auto TestGetpidFailureStopsChild() -> bool {
+		const int errors_before                 = SpawnState().injected_getpid_errors;
 		SpawnState().getpid_error               = EIO;
 		SpawnState().getpid_fails_children_only = true;
-		const auto spawned                      = SpawnSelf("--sleep", "30");
+		auto spawned                            = SpawnSelf("--sleep", "30");
 		SpawnState().getpid_error               = 0;
 		SpawnState().getpid_fails_children_only = false;
-		bool      ok = Expect(spawned.result == EIO && spawned.pid == -1 && !spawned.pidfd.Valid(),
-		                      "an unexpected pidfd_getpid failure fails the spawn");
+		bool ok = Expect(SpawnState().injected_getpid_errors == errors_before + 1 &&
+		                     spawned.result == EIO && spawned.pid == -1 && !spawned.pidfd.Valid(),
+		                 "an unexpected pidfd_getpid failure fails the spawn");
+		if (spawned.pid > 0 || spawned.pidfd.Valid()) {
+			TrackedChild child(spawned.pid, std::move(spawned.pidfd));
+			(void)howdy::pam::runtime::KillAndReap(child);
+		}
 		siginfo_t info{};
 		ok &= Expect(waitid(P_ALL, 0, &info, WEXITED | WNOHANG) == -1 && errno == ECHILD,
 		             "the running child is stopped and reaped before the spawn fails");
@@ -241,14 +269,14 @@ namespace {
 	auto TestPidfdAboveClosedStdio() -> bool {
 		const pid_t tester = fork();
 		if (tester == 0) {
-			(void)close(STDIN_FILENO);
-			(void)close(STDOUT_FILENO);
-			(void)close(STDERR_FILENO);
+			for (const int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
+				if (close(fd) != 0 && errno != EBADF) {
+					_exit(EXIT_FAILURE);
+				}
+			}
 			auto       spawned = SpawnSelf("--exit", "0");
-			const bool above   = spawned.result == 0 && spawned.pidfd.Get() > STDERR_FILENO &&
-			                     CloseOnExec(spawned.pidfd.Get());
-			_exit(above && ExitCode(spawned.pid, std::move(spawned.pidfd)) == 0 ? EXIT_SUCCESS
-			                                                                    : EXIT_FAILURE);
+			const bool direct  = spawned.pidfd.Valid();
+			_exit(ExitCode(std::move(spawned)) == 0 && direct ? EXIT_SUCCESS : EXIT_FAILURE);
 		}
 		int status = 0;
 		return Expect(tester > 0 && waitpid(tester, &status, 0) == tester && WIFEXITED(status) &&
@@ -260,16 +288,21 @@ namespace {
 	// Child modes: exit with a code, sleep for some seconds, or check that a descriptor is open.
 	// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 	auto RunChildMode(std::string_view mode, std::string_view argument) -> int {
-		if (mode == "--exit") {
-			return std::stoi(std::string(argument));
+		int         value  = 0;
+		const auto *end    = std::to_address(argument.end());
+		const auto  parsed = std::from_chars(std::to_address(argument.begin()), end, value);
+		if (parsed.ec != std::errc{} || parsed.ptr != end || value < 0) {
+			return EXIT_FAILURE;
+		}
+		if (mode == "--exit" && value <= 255) {
+			return value;
 		}
 		if (mode == "--sleep") {
-			(void)sleep(static_cast<unsigned int>(std::stoi(std::string(argument))));
+			(void)sleep(static_cast<unsigned int>(value));
 			return EXIT_SUCCESS;
 		}
 		if (mode == "--check-fd") {
-			return fcntl(std::stoi(std::string(argument)), F_GETFD) >= 0 ? EXIT_SUCCESS
-			                                                             : EXIT_FAILURE;
+			return fcntl(value, F_GETFD) >= 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 		}
 		return EXIT_FAILURE;
 	}
@@ -283,14 +316,27 @@ auto main(int argc, char **argv) -> int {
 		return RunChildMode(arguments.subspan(1).front(), arguments.back());
 	}
 	bool ok = true;
-	ok &= TestSpawnTakesPidfd();
+	if (arguments.size() == 2 && std::string_view(arguments.back()) == "--pidfd-spawn") {
+		if (const int status = howdy::test::CheckPidfdSpawn(); status != 0) {
+			return status;
+		}
+#ifdef HOWDY_HAVE_PIDFD_SPAWN
+		ok &= TestSpawnTakesPidfd();
+		ok &= TestGetpidFailureStopsChild();
+		ok &= TestPidfdAboveClosedStdio();
+#endif
+		return ok ? 0 : 1;
+	}
+	if (arguments.size() != 1) {
+		return 1;
+	}
 	ok &= TestFileActionsHonored();
 	ok &= TestMissingPath();
 #ifdef HOWDY_HAVE_PIDFD_SPAWN
 	ok &= TestEnosysFallsBack();
 	ok &= TestGetpidUnavailableFallsBack();
-	ok &= TestGetpidFailureStopsChild();
-	ok &= TestPidfdAboveClosedStdio();
+#else
+	ok &= TestSpawnTakesPidfd();
 #endif
 	return ok ? 0 : 1;
 }

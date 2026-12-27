@@ -11,12 +11,13 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 
 #include <fcntl.h>
@@ -48,6 +49,7 @@ namespace {
 		std::filesystem::path              model_file;
 		uid_t                              effective_uid  = 1000;
 		bool                               open_succeeds  = true;
+		bool                               fixture_opened = false;
 		ModelState                         model_state    = ModelState::kReady;
 		int                                config_flags   = O_RDONLY | O_CLOEXEC;
 		bool                               send_model     = true;
@@ -65,12 +67,16 @@ namespace {
 		if (!fake.open_succeeds) {
 			return false;
 		}
-		descriptors->config      = ScopedFd(open(fake.config_file.c_str(), fake.config_flags));
+		if (!fake.config_file.empty()) {
+			descriptors->config = ScopedFd(open(fake.config_file.c_str(), fake.config_flags));
+		}
 		descriptors->model_state = fake.model_state;
 		if (fake.send_model) {
 			descriptors->model = ScopedFd(open(fake.model_file.c_str(), O_RDONLY | O_CLOEXEC));
 		}
-		return true;
+		fake.fixture_opened = (fake.config_file.empty() || descriptors->config.Valid()) &&
+		                      (!fake.send_model || descriptors->model.Valid());
+		return fake.fixture_opened;
 	}
 
 	auto OpenInProcess(void *context, std::string_view username, const RuntimeSessionPaths &paths,
@@ -130,14 +136,13 @@ namespace {
 	class Fixture {
 	public:
 		Fixture() {
-			std::error_code error;
-			std::filesystem::create_directories(root_, error);
-			fake_.config_file = root_ / "config.ini";
-			fake_.model_file  = root_ / "alice.dat";
-			(void)howdy::test::WriteFile(fake_.config_file, "[core]\n");
-			(void)howdy::test::WriteFile(fake_.model_file, "[]");
-			(void)chmod(fake_.config_file.c_str(), 0644);
-			(void)chmod(fake_.model_file.c_str(), 0600);
+			fake_.config_file = root_.Path() / "config.ini";
+			fake_.model_file  = root_.Path() / "alice.dat";
+			howdy::test::Require(howdy::test::WriteFile(fake_.config_file, "[core]\n") &&
+			                         howdy::test::WriteFile(fake_.model_file, "[]") &&
+			                         chmod(fake_.config_file.c_str(), 0644) == 0 &&
+			                         chmod(fake_.model_file.c_str(), 0600) == 0,
+			                     "create runtime session fixture files");
 		}
 
 		Fixture(const Fixture &)                     = delete;
@@ -145,10 +150,7 @@ namespace {
 		Fixture(Fixture &&)                          = delete;
 		auto operator=(Fixture &&) -> Fixture &      = delete;
 
-		~Fixture() {
-			std::error_code error;
-			std::filesystem::remove_all(root_, error);
-		}
+		~Fixture() = default;
 
 		[[nodiscard]] auto Fake() -> FakeContext & {
 			return fake_;
@@ -164,9 +166,16 @@ namespace {
 		}
 
 	private:
-		std::filesystem::path root_ = std::filesystem::current_path() /
-		                              ("howdy-runtime-session-test-" + std::to_string(getpid()));
-		FakeContext           fake_;
+		static auto CreateRoot() -> std::filesystem::path {
+			auto root = howdy::test::CreateTempDirectory("howdy-runtime-session-test-");
+			if (!root) {
+				throw std::runtime_error("cannot create runtime session fixture directory");
+			}
+			return std::move(*root);
+		}
+
+		howdy::test::TemporaryDirectory root_{CreateRoot()};
+		FakeContext                     fake_;
 	};
 
 	auto TestHelperForNonRoot() -> bool {
@@ -245,6 +254,8 @@ namespace {
 			configure(fixture);
 			auto       session = fixture.Session(static_cast<uid_t>(geteuid() + owner_offset));
 			const auto result  = session.LoadForUser("alice");
+			ok &= Expect(fixture.Fake().fixture_opened,
+			             std::string(label) + ": prepare descriptor fixture");
 			ok &= Expect(result.status == RuntimeSessionLoadStatus::kOpenFailed &&
 			                 !result.error_message.empty() && fixture.Fake().load_calls == 0 &&
 			                 session.ConfigFd() < 0,
@@ -252,7 +263,7 @@ namespace {
 		};
 		rejects(
 		    [](Fixture &fixture) -> void {
-			    fixture.Fake().config_file = "/nonexistent/config";
+			    fixture.Fake().config_file.clear();
 		    },
 		    0, "a missing config descriptor");
 		rejects(
@@ -277,7 +288,8 @@ namespace {
 		    0, "a writable config descriptor");
 		rejects(
 		    [](Fixture &fixture) -> void {
-			    (void)chmod(fixture.Fake().model_file.c_str(), 0666);
+			    howdy::test::Require(chmod(fixture.Fake().model_file.c_str(), 0666) == 0,
+				                     "make model world writable");
 		    },
 		    0, "a world-writable model");
 		rejects([](Fixture &) -> void {}, 1, "descriptors with another owner");
@@ -285,19 +297,22 @@ namespace {
 	}
 
 	auto TestOneShot() -> bool {
-		Fixture fixture;
-		auto    session = fixture.Session(geteuid());
-		(void)session.LoadForUser("alice");
+		Fixture    fixture;
+		auto       session = fixture.Session(geteuid());
+		bool       ok = Expect(session.LoadForUser("alice").status == RuntimeSessionLoadStatus::kOk,
+		                       "first session load succeeds");
 		const int  config_fd = session.ConfigFd();
 		const auto second    = session.LoadForUser("alice");
-		bool ok = Expect(second.status == RuntimeSessionLoadStatus::kAlreadyLoaded &&
-		                     fixture.Fake().through_helper == 1 && session.ConfigFd() == config_fd,
-		                 "a second load is rejected and keeps the first result");
+		ok &= Expect(second.status == RuntimeSessionLoadStatus::kAlreadyLoaded &&
+		                 fixture.Fake().through_helper == 1 && session.ConfigFd() == config_fd,
+		             "a second load is rejected and keeps the first result");
 
 		Fixture failing;
 		failing.Fake().open_succeeds = false;
 		auto failed_session          = failing.Session(geteuid());
-		(void)failed_session.LoadForUser("alice");
+		ok &= Expect(failed_session.LoadForUser("alice").status ==
+		                 RuntimeSessionLoadStatus::kOpenFailed,
+		             "first failing load reaches open failure");
 		ok &= Expect(failed_session.LoadForUser("alice").status ==
 		                     RuntimeSessionLoadStatus::kAlreadyLoaded &&
 		                 failing.Fake().through_helper == 1,
@@ -474,7 +489,7 @@ auto RunFakeHelper(std::string_view variant) -> int {
 	return variant == "silent" ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
-auto main(int argc, char **argv) -> int {
+auto main(int argc, char **argv) -> int try {
 	const auto arguments =
 	    std::span(argv, argc > 0 ? static_cast<std::size_t>(argc) : std::size_t{0});
 	if (arguments.size() == 3) {
@@ -490,6 +505,9 @@ auto main(int argc, char **argv) -> int {
 		}
 	}
 
+	if (arguments.size() != 1) {
+		return EXIT_FAILURE;
+	}
 	bool ok = true;
 	ok &= TestHelperForNonRoot();
 	ok &= TestInProcessForRoot();
@@ -503,4 +521,7 @@ auto main(int argc, char **argv) -> int {
 	ok &= RunRuntimeSessionSpawnTests();
 	ok &= RunRuntimeSessionDeadlineTests();
 	return ok ? 0 : 1;
+} catch (const std::exception &error) {
+	(void)howdy::test::Expect(false, error.what());
+	return 1;
 }

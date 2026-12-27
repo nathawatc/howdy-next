@@ -11,7 +11,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
-#include <system_error>
 
 #include <fcntl.h>
 #include <signal.h>
@@ -20,9 +19,11 @@
 // Child mode: a helper that ignores SIGTERM and never answers, so only the kill ends it. It
 // creates `marker_path` once it is past setting that up.
 auto RunStalledHelper(const char *marker_path) -> int {
-	(void)signal(SIGTERM, SIG_IGN);
+	if (signal(SIGTERM, SIG_IGN) == SIG_ERR) {
+		return EXIT_FAILURE;
+	}
 	const howdy::native::ScopedFd marker(
-	    open(marker_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
+	    open(marker_path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600));
 	if (!marker.Valid()) {
 		return EXIT_FAILURE;
 	}
@@ -41,9 +42,11 @@ namespace {
 	// The deadline covers the whole exchange: a helper that never sends is stopped (it ignores
 	// SIGTERM, so this takes the kill) and reaped.
 	auto TestStalledHelper(const char *label, bool block_signals) -> bool {
-		const auto      marker = howdy::test::runtime_session::MarkerPath("stalled");
-		std::error_code error;
-		std::filesystem::remove(marker, error);
+		const auto marker = howdy::test::runtime_session::MarkerPath("stalled");
+		if (!Expect(!std::filesystem::exists(std::filesystem::symlink_status(marker)),
+		            "stalled helper marker initially absent")) {
+			return false;
+		}
 		SelfExecContext context;
 		context.mode = {"--stalled-helper", marker.string()};
 
@@ -52,13 +55,17 @@ namespace {
 		const auto                       started = std::chrono::steady_clock::now();
 		{
 			const howdy::test::process::ScopedSignalBlock blocked(block_signals ? SIGCHLD : 0);
+			if (block_signals && !Expect(blocked.Valid(), "block SIGCHLD for stalled helper")) {
+				return false;
+			}
 			opened = howdy::pam::auth_helper_process::OpenRuntimeDescriptors(
 			    "alice", &descriptors, SelfExecOperations(&context),
 			    started + std::chrono::milliseconds(500));
 		}
 		const auto elapsed = std::chrono::steady_clock::now() - started;
-		const bool marked  = std::filesystem::exists(marker, error);
-		std::filesystem::remove(marker, error);
+		const bool marked =
+		    std::filesystem::is_regular_file(std::filesystem::symlink_status(marker)) &&
+		    std::filesystem::remove(marker);
 		return Expect(!opened && Logged(context, "timed out"),
 		              std::string(label) + ": a silent helper times out") &&
 		       Expect(marked, std::string(label) + ": the stalled helper was running") &&

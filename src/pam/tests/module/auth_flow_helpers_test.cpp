@@ -2,6 +2,7 @@
 #include "module/auth_flow.hpp"
 #include "pam_test/module/auth_flow_test_groups.hpp"
 #include "pam_test/module/auth_flow_test_support.hpp"
+#include "pam_test/support/locale.hpp"
 #include "pam_testing/caller_thread.hpp"
 #include "prompt/pam_conversation.hpp"
 #include "protocol/compare_exit.hpp"
@@ -10,8 +11,11 @@
 
 #include <csignal>
 #include <cstdlib>
+#include <span>
 #include <string>
+#include <string_view>
 
+#include <locale.h>
 #include <signal.h>
 
 #include <sys/wait.h>
@@ -268,7 +272,19 @@ namespace {
 
 }  // namespace
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int {
+	if (argc != 1) {
+		if (argc != 2 || std::string_view(std::span(argv, 2U).back()) != "--utf8") {
+			return 1;
+		}
+		const char *locale = nullptr;
+		if (const int status =
+		        howdy::test::SelectLocale({"C.UTF-8", "C.utf8"}, LC_ALL_MASK, locale);
+		    status != 0) {
+			return status;
+		}
+		return ExpectAuthenticationPreservesHostLocaleState(locale) ? 0 : 1;
+	}
 	bool ok = true;
 
 	ok &= ExpectConversationHelpers();
