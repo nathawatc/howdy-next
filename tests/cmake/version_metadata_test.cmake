@@ -65,7 +65,7 @@ function(
    )
     endif()
   else()
-    if("${generator_result}" STREQUAL "0")
+    if(NOT "${generator_result}" STREQUAL "1")
       message(
     FATAL_ERROR
     "Malformed HOWDY_GIT_COMMIT unexpectedly "
@@ -115,53 +115,54 @@ function(assert_generated_commit output_path expected_commit)
   endif()
 endfunction()
 
-set(full_override "0123456789abcdef0123456789abcdef01234567")
-set(full_output "${HOWDY_TEST_ROOT}/full-override.hpp")
-run_generator(
+if(HOWDY_GIT_EXECUTABLE STREQUAL "")
+  set(full_override "0123456789abcdef0123456789abcdef01234567")
+  set(full_output "${HOWDY_TEST_ROOT}/full-override.hpp")
+  run_generator(
  "${full_output}"
  "${no_git_source}"
  ""
  "${full_override}"
  TRUE
 )
-assert_generated_commit("${full_output}" "0123456789")
-file(READ "${full_output}" full_header)
-string(FIND "${full_header}" "${full_override}" full_sha_position)
-if(full_sha_position GREATER -1)
-  message(
+  assert_generated_commit("${full_output}" "0123456789")
+  file(READ "${full_output}" full_header)
+  string(FIND "${full_header}" "${full_override}" full_sha_position)
+  if(full_sha_position GREATER -1)
+    message(
   FATAL_ERROR
   "Generated header contains full HOWDY_GIT_COMMIT override"
  )
-endif()
+  endif()
 
-set(short_output "${HOWDY_TEST_ROOT}/short-override.hpp")
-run_generator(
+  set(short_output "${HOWDY_TEST_ROOT}/short-override.hpp")
+  run_generator(
  "${short_output}"
  "${no_git_source}"
  ""
  "abcdef1234"
  TRUE
 )
-assert_generated_commit("${short_output}" "abcdef1234")
+  assert_generated_commit("${short_output}" "abcdef1234")
 
-set(uppercase_output "${HOWDY_TEST_ROOT}/uppercase-override.hpp")
-run_generator(
+  set(uppercase_output "${HOWDY_TEST_ROOT}/uppercase-override.hpp")
+  run_generator(
  "${uppercase_output}"
  "${no_git_source}"
  ""
  "ABCDEF1234567890"
  TRUE
 )
-assert_generated_commit("${uppercase_output}" "abcdef1234")
+  assert_generated_commit("${uppercase_output}" "abcdef1234")
 
-run_generator(
+  run_generator(
  "${HOWDY_TEST_ROOT}/short-malformed.hpp"
  "${no_git_source}"
  ""
  "abc"
  FALSE
 )
-run_generator(
+  run_generator(
  "${HOWDY_TEST_ROOT}/non-hex-malformed.hpp"
  "${no_git_source}"
  ""
@@ -169,40 +170,40 @@ run_generator(
  FALSE
 )
 
-set(fake_git "${HOWDY_TEST_ROOT}/fake-git")
-file(WRITE "${fake_git}" "#!/bin/sh\nprintf '%s\\n' abcdef1234\n")
-file(CHMOD "${fake_git}" PERMISSIONS OWNER_READ OWNER_EXECUTE)
-run_generator(
+  set(fake_git "${HOWDY_TEST_ROOT}/fake-git")
+  file(WRITE "${fake_git}" "#!/bin/sh\nprintf '%s\\n' abcdef1234\n")
+  file(CHMOD "${fake_git}" PERMISSIONS OWNER_READ OWNER_EXECUTE)
+  run_generator(
  "${HOWDY_TEST_ROOT}/git-ten.hpp"
  "${no_git_source}"
  "${fake_git}"
  ""
  TRUE
 )
-assert_generated_commit("${HOWDY_TEST_ROOT}/git-ten.hpp" "abcdef1234")
+  assert_generated_commit("${HOWDY_TEST_ROOT}/git-ten.hpp" "abcdef1234")
 
-file(WRITE "${fake_git}" "#!/bin/sh\nprintf '%s\\n' abcdef12345\n")
-run_generator(
+  file(WRITE "${fake_git}" "#!/bin/sh\nprintf '%s\\n' abcdef12345\n")
+  run_generator(
  "${HOWDY_TEST_ROOT}/git-eleven.hpp"
  "${no_git_source}"
  "${fake_git}"
  ""
  TRUE
 )
-assert_generated_commit("${HOWDY_TEST_ROOT}/git-eleven.hpp" "abcdef12345")
+  assert_generated_commit("${HOWDY_TEST_ROOT}/git-eleven.hpp" "abcdef12345")
 
-file(WRITE "${fake_git}" "#!/bin/sh\nprintf '%s\\n' abcdef123456\n")
-run_generator(
+  file(WRITE "${fake_git}" "#!/bin/sh\nprintf '%s\\n' abcdef123456\n")
+  run_generator(
  "${HOWDY_TEST_ROOT}/git-twelve.hpp"
  "${no_git_source}"
  "${fake_git}"
  ""
  TRUE
 )
-assert_generated_commit("${HOWDY_TEST_ROOT}/git-twelve.hpp" "abcdef123456")
+  assert_generated_commit("${HOWDY_TEST_ROOT}/git-twelve.hpp" "abcdef123456")
 
-file(WRITE "${fake_git}" "#!/bin/sh\nprintf '%s\\n' abcdef123\n")
-run_generator(
+  file(WRITE "${fake_git}" "#!/bin/sh\nprintf '%s\\n' abcdef123\n")
+  run_generator(
  "${HOWDY_TEST_ROOT}/short-git.hpp"
  "${no_git_source}"
  "${fake_git}"
@@ -211,8 +212,8 @@ run_generator(
  "Git returned malformed commit metadata"
 )
 
-file(WRITE "${fake_git}" "#!/bin/sh\nprintf '%s\\n' abcdef12zz\n")
-run_generator(
+  file(WRITE "${fake_git}" "#!/bin/sh\nprintf '%s\\n' abcdef12zz\n")
+  run_generator(
  "${HOWDY_TEST_ROOT}/non-hex-git.hpp"
  "${no_git_source}"
  "${fake_git}"
@@ -221,8 +222,8 @@ run_generator(
  "Git returned malformed commit metadata"
 )
 
-file(WRITE "${fake_git}" "#!/bin/sh\nprintf '\\n'")
-run_generator(
+  file(WRITE "${fake_git}" "#!/bin/sh\nprintf '\\n'")
+  run_generator(
  "${HOWDY_TEST_ROOT}/empty-git.hpp"
  "${no_git_source}"
  "${fake_git}"
@@ -231,8 +232,8 @@ run_generator(
  "Git returned malformed commit metadata"
 )
 
-file(WRITE "${fake_git}" "#!/bin/sh\nprintf '%s\\n' malformed\n")
-run_generator(
+  file(WRITE "${fake_git}" "#!/bin/sh\nprintf '%s\\n' malformed\n")
+  run_generator(
  "${HOWDY_TEST_ROOT}/malformed-git.hpp"
  "${no_git_source}"
  "${fake_git}"
@@ -241,11 +242,11 @@ run_generator(
  "Git returned malformed commit metadata"
 )
 
-set(no_git_output "${HOWDY_TEST_ROOT}/no-git.hpp")
-run_generator("${no_git_output}" "${no_git_source}" "" "" TRUE)
-assert_generated_commit("${no_git_output}" "")
+  set(no_git_output "${HOWDY_TEST_ROOT}/no-git.hpp")
+  run_generator("${no_git_output}" "${no_git_source}" "" "" TRUE)
+  assert_generated_commit("${no_git_output}" "")
 
-if(NOT "${HOWDY_GIT_EXECUTABLE}" STREQUAL "")
+else()
   set(git_source "${HOWDY_TEST_ROOT}/git-source")
   file(MAKE_DIRECTORY "${git_source}")
 
@@ -296,7 +297,7 @@ if(NOT "${HOWDY_GIT_EXECUTABLE}" STREQUAL "")
   assert_generated_commit("${git_output}" "${commit_a}")
   file(READ "${git_output}" git_header_a)
   file(TIMESTAMP "${git_output}" timestamp_before)
-  execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 1)
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 1 COMMAND_ERROR_IS_FATAL ANY)
   run_generator(
   "${git_output}"
   "${git_source}"

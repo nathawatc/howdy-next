@@ -181,7 +181,7 @@ execute_process(
  OUTPUT_VARIABLE missing_source_output
  ERROR_VARIABLE missing_source_error
 )
-if(missing_source_result EQUAL 0)
+if(NOT missing_source_result STREQUAL "1")
   message(FATAL_ERROR
           "A changed source absent from the compile database was not rejected:\n"
           "${missing_source_output}\n${missing_source_error}")
@@ -233,7 +233,7 @@ execute_process(
  OUTPUT_VARIABLE failure_output
  ERROR_VARIABLE failure_error
 )
-if(failure_result EQUAL 0)
+if(NOT failure_result STREQUAL "1")
   message(
   FATAL_ERROR
   "run-clang-tidy failure was not propagated:\n"
@@ -254,7 +254,7 @@ execute_process(
 )
 string(FIND "${scan_failure_output}\n${scan_failure_error}"
        "clang-scan-deps failed" scan_failure_message)
-if(scan_failure_result EQUAL 0 OR scan_failure_message EQUAL -1)
+if(NOT scan_failure_result STREQUAL "1" OR scan_failure_message EQUAL -1)
   message(
   FATAL_ERROR
   "clang-scan-deps failure was not propagated:\n"
@@ -273,7 +273,7 @@ execute_process(
 )
 string(FIND "${missing_db_output}\n${missing_db_error}"
        "compile_commands.json" missing_db_message)
-if(missing_db_result EQUAL 0 OR missing_db_message EQUAL -1)
+if(NOT missing_db_result STREQUAL "1" OR missing_db_message EQUAL -1)
   message(
   FATAL_ERROR
   "Missing compile database was not rejected:\n"
@@ -291,7 +291,7 @@ execute_process(
  ERROR_VARIABLE git_failure_error
 )
 set(ENV{PATH} "${old_path}")
-if(git_failure_result EQUAL 0)
+if(NOT git_failure_result STREQUAL "1")
   message(
   FATAL_ERROR
   "git failure was not propagated:\n"

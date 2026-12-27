@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.31)
 set(howdy_source_dir "${CMAKE_CURRENT_LIST_DIR}/../..")
 include("${howdy_source_dir}/cmake/howdy_fuzzing.cmake")
 
-if(DEFINED ENV{HOWDY_FUZZING_TEST_CASE})
+if(HOWDY_PARSE_FUZZING_CASE)
   set(test_build_testing ON)
   if(DEFINED ENV{HOWDY_FUZZING_BUILD_TESTING})
     set(test_build_testing "$ENV{HOWDY_FUZZING_BUILD_TESTING}")
@@ -65,12 +65,12 @@ function(expect_rejected raw_value build_testing expected_message)
     -E env
     "HOWDY_FUZZING_TEST_CASE=${raw_value}"
     "HOWDY_FUZZING_BUILD_TESTING=${build_testing}"
-    "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_LIST_FILE}"
+    "${CMAKE_COMMAND}" -DHOWDY_PARSE_FUZZING_CASE=ON -P "${CMAKE_CURRENT_LIST_FILE}"
    RESULT_VARIABLE parse_result
    OUTPUT_VARIABLE parse_output
    ERROR_VARIABLE parse_error
   )
-  if(parse_result EQUAL 0)
+  if(NOT parse_result STREQUAL "1")
     message(
      FATAL_ERROR
      "HOWDY_ENABLE_FUZZING='${raw_value}' (BUILD_TESTING=${build_testing}) "

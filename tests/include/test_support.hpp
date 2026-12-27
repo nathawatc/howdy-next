@@ -212,20 +212,25 @@ namespace howdy::test {
 		}
 
 		~ScopedEnvironmentVariable() noexcept {
-			if (original_.has_value()) {
-				setenv(name_.c_str(), original_->c_str(), 1);
-			} else {
-				unsetenv(name_.c_str());
+			const int result =
+			    original_ ? setenv(name_.c_str(), original_->c_str(), 1) : unsetenv(name_.c_str());
+			if (!Expect(result == 0, "restore fixture environment")) {
+				std::terminate();
 			}
 		}
 
 		void Set(std::string_view value) {
 			const std::string storage(value);
-			setenv(name_.c_str(), storage.c_str(), 1);
+			if (!Expect(setenv(name_.c_str(), storage.c_str(), 1) == 0,
+			            "set fixture environment")) {
+				std::terminate();
+			}
 		}
 
 		void Unset() {
-			unsetenv(name_.c_str());
+			if (!Expect(unsetenv(name_.c_str()) == 0, "unset fixture environment")) {
+				std::terminate();
+			}
 		}
 
 	private:
@@ -252,6 +257,10 @@ namespace howdy::test {
 		~TemporaryDirectory() noexcept {
 			std::error_code ec;
 			std::filesystem::remove_all(path_, ec);
+			if (ec) {
+				(void)Expect(false, "remove fixture " + path_.string() + ": " + ec.message());
+				std::terminate();
+			}
 		}
 
 		[[nodiscard]] auto Path() const -> const std::filesystem::path & {
