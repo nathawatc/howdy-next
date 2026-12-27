@@ -36,7 +36,7 @@ Read only the references that match the change or requested check:
 - Portability, shared headers, optimization, hardening, memory, lifetime, or undefined behavior:
   select [optional compiler and sanitizer builds](references/compiler-matrix.md) as needed.
 - Protocol decoder, INI reader/editor, or shared fuzzing changes: [fuzzing](references/fuzzing.md).
-- Vision, OpenCV, model assets, or downloader:
+- Vision, OpenCV, model assets, downloader, or Arch CI image and fixture changes:
   [pinned ONNX inference](references/model-inference.md).
 - Installed PAM/setuid boundary: [privileged E2E](references/privileged-e2e.md). Run the privileged
   suite only with explicit user authorization.

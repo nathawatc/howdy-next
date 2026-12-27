@@ -62,7 +62,7 @@ jobs:
             preset: asan
     env:
       CCACHE_MAXSIZE: 200M
-      HOWDY_FACE_MODEL_FIXTURE_DIR: /tmp/howdy-face-models
+      HOWDY_FACE_MODEL_FIXTURE_DIR: /opt/howdy-test-models
       MATRIX_ID: ${{ matrix.id }}
       MATRIX_CC: ${{ matrix.cc }}
       MATRIX_CXX: ${{ matrix.cxx }}
@@ -91,13 +91,6 @@ jobs:
           restore-keys: |
             ccache-v1-arch-x86_64-${{ matrix.id }}-${{ steps.env.outputs.toolchain_hash }}-
 
-      - name: Restore pinned face models
-        id: models
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.HOWDY_FACE_MODEL_FIXTURE_DIR }}
-          key: face-models-v1-${{ hashFiles('src/model_assets/include/model_assets/opencv_model_manifest.hpp') }}
-
       - name: Prepare non-root build environment
         id: prep
         run: |
@@ -108,10 +101,9 @@ jobs:
           install -d -m 0755 -o "$ci_uid" -g "$ci_gid" \
             "$GITHUB_WORKSPACE/build" \
             "$CCACHE_DIR" \
-            "$HOWDY_FACE_MODEL_FIXTURE_DIR" \
             "$HOWDY_CI_ARTIFACTS/$MATRIX_ID"
           install -d -m 0700 -o "$ci_uid" -g "$ci_gid" "$HOWDY_CI_HOME"
-          chown -R "$ci_uid:$ci_gid" "$CCACHE_DIR" "$HOWDY_FACE_MODEL_FIXTURE_DIR"
+          chown -R "$ci_uid:$ci_gid" "$CCACHE_DIR"
           git config --system --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Show toolchain and versions
@@ -143,13 +135,15 @@ jobs:
             cmake --build --preset "$MATRIX_PRESET" --parallel "$(nproc)" \
             2>&1 | tee "$HOWDY_CI_ARTIFACTS/$MATRIX_ID/build.log"
 
-      - name: Prepare and verify pinned face models as non-root
+      - name: Verify pinned face models offline as non-root
         run: |
           setpriv --reuid="$HOWDY_CI_UID" --regid="$HOWDY_CI_GID" --init-groups \
             env HOME="$HOWDY_CI_HOME" \
             "build/$MATRIX_PRESET/src/cli/tests/howdy_download_models_test" \
-            ${{ steps.models.outputs.cache-hit == 'true' && '--verify-fixtures' || '--download-fixtures' }} \
-            "$HOWDY_FACE_MODEL_FIXTURE_DIR"
+            --verify-fixtures "$HOWDY_FACE_MODEL_FIXTURE_DIR" || {
+              echo "::error::Missing or invalid models in $HOWDY_FACE_MODEL_FIXTURE_DIR. Rebuild the Arch Linux CI image against the current manifest."
+              exit 1
+            }
 
       - name: Test ${{ matrix.name }} as non-root
         run: |
@@ -187,13 +181,6 @@ jobs:
           if-no-files-found: warn
           overwrite: true
           retention-days: 7
-
-      - name: Save pinned face models on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && strategy.job-index == 0 && steps.models.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.HOWDY_FACE_MODEL_FIXTURE_DIR }}
-          key: ${{ steps.models.outputs.cache-primary-key }}
 
       - name: Save ccache on main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true'

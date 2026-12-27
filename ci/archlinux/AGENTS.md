@@ -20,8 +20,10 @@ Covers `ci/archlinux/` and `.github/workflows/ci.yml`.
   fuzz (100 MB) jobs use separate ccache namespaces keyed by architecture, matrix/target ID, and a
   runtime fingerprint of installed container package versions. Pull requests restore only;
   successful `push` runs on `main` save when the exact key missed.
-- All native matrix entries must run pinned ONNX inference. Share one manifest-keyed model cache
-  across compilers and verify hits offline with the CLI downloader before CTest (INV-MODEL-001).
+- Bake root-owned fixtures into `/opt/howdy-test-models` in a separate image layer. Use
+  `OfficialOpencvModels()` for all pins and verify size and SHA-256 before installation.
+  Every native job must run `--verify-fixtures` offline as `nobody` before CTest and require
+  real inference in JUnit (INV-MODEL-001). Rebuild stale images; never repair fixtures in CI.
 - Normal native and fuzz builds/tests run as `nobody` via `setpriv` (with only `build/` and
   external scratch/cache directories owned by `nobody`, mode `0755`, never world-writable) and fail
   when the CTest preset selects no tests. Validate both reports with
