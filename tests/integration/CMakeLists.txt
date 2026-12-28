@@ -9,6 +9,9 @@ add_test(NAME native-ci-report
          COMMAND bash tests/integration/ci_report_test.sh bash ci/test.sh check
          WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 set_tests_properties(native-ci-report PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME native-ci-runner
+         COMMAND bash tests/integration/ci_runner_test.sh
+         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 add_test(NAME native-howdy-help COMMAND howdy --help)
 add_test(NAME native-howdy-version COMMAND howdy version)
 howdy_assert_binary_result_nonroot(native-howdy-nonroot-path howdy 1
