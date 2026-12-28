@@ -4,6 +4,7 @@
 #include "pam_testing/caller_thread.hpp"
 #include "prompt/native_prompt_conversation.hpp"
 #include "support/eintr.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
 #include <array>
@@ -11,7 +12,6 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
-#include <iostream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -53,7 +53,7 @@ namespace {
 		ScopedFd                tty_fd(open(path, O_RDWR | O_CLOEXEC | O_NOCTTY | O_NONBLOCK));
 		if (setpgid(0, 0) != 0 || sigemptyset(&action.sa_mask) != 0 ||
 		    sigaction(SIGTTOU, &action, nullptr) != 0 || signal(SIGALRM, SIG_DFL) == SIG_ERR ||
-		    !tty_fd.Valid() || !OpenPipe(&abort_pipe) || tcgetpgrp(tty_fd.Get()) == getpgrp()) {
+		    !tty_fd.Valid() || !OpenPipe(&abort_pipe) || tcgetpgrp(tty_fd.Get()) != getppid()) {
 			_exit(kBackgroundSetupFailure);
 		}
 		auto const               conversation = CreateConversation({
@@ -90,6 +90,53 @@ namespace {
 		_exit(WIFEXITED(status) ? WEXITSTATUS(status) : kBackgroundPromptFailure);
 	}
 }  // namespace
+
+auto CheckTerminalPrerequisite(bool require_alias) -> int {
+	ScopedFd master;
+	ScopedFd slave;
+	static_assert(TerminalDeviceUnavailable(ENOENT) && TerminalDeviceUnavailable(EACCES) &&
+	              !TerminalDeviceUnavailable(EMFILE) && !TerminalDeviceUnavailable(ENOSPC) &&
+	              !TerminalDeviceUnavailable(EIO) && !TerminalDeviceUnavailable(EINVAL));
+	if (const auto result = TryOpenPtyPair(&master, &slave); result.error != 0) {
+		const auto reason = std::string("open PTY pair: ") + std::strerror(result.error);
+		if (result.unavailable) {
+			return howdy::test::Skip(reason).exit_code;
+		}
+		(void)Expect(false, reason);
+		return 1;
+	}
+	if (!require_alias) {
+		return 0;
+	}
+	const pid_t child = fork();
+	if (child == 0) {
+		const char *path = ptsname(master.Get());
+		if (path == nullptr || setsid() < 0) {
+			_exit(EXIT_FAILURE);
+		}
+		const ScopedFd terminal(open(path, O_RDWR | O_CLOEXEC));
+		if (!terminal.Valid() || tcgetpgrp(terminal.Get()) != getpgrp()) {
+			_exit(EXIT_FAILURE);
+		}
+		const ScopedFd alias(open("/dev/tty", O_RDWR | O_CLOEXEC | O_NOCTTY));
+		if (!alias.Valid() && TerminalDeviceUnavailable(errno)) {
+			_exit(howdy::test::kSkip);
+		}
+		_exit(alias.Valid() && tcgetpgrp(alias.Get()) == getpgrp() ? EXIT_SUCCESS : EXIT_FAILURE);
+	}
+	int status = 0;
+	if (!Expect(child > 0 && howdy::native::RetryOnEintr([&] -> pid_t {
+		                         return waitpid(child, &status, 0);
+	                         }) == child &&
+	                WIFEXITED(status),
+	            "run /dev/tty prerequisite probe")) {
+		return 1;
+	}
+	if (WEXITSTATUS(status) == howdy::test::kSkip) {
+		return howdy::test::Skip("/dev/tty unavailable in controlling PTY session").exit_code;
+	}
+	return Expect(WEXITSTATUS(status) == EXIT_SUCCESS, "verify controlling terminal alias") ? 0 : 1;
+}
 
 auto ExpectBackgroundTerminalSetupDoesNotSpin() -> bool {
 	ScopedFd master_fd;
@@ -200,6 +247,8 @@ auto ExpectNativeTerminalEligibility() -> bool {
 		ok &= Expect(WIFEXITED(terminal_status), "native eligibility child exits normally");
 		if (WIFEXITED(terminal_status)) {
 			const auto failures = static_cast<unsigned>(WEXITSTATUS(terminal_status));
+			ok &= Expect(failures < (1U << 6U),
+			             "native eligibility child returns a valid failure mask");
 			ok &=
 			    Expect((failures & (1U << 0U)) == 0, "all matching descriptors retain native mode");
 			ok &= Expect((failures & (1U << 1U)) == 0,
@@ -300,6 +349,7 @@ auto ExpectNativeTerminalAliases() -> bool {
 		return ok;
 	}
 	const auto failures = static_cast<unsigned>(WEXITSTATUS(status));
+	ok &= Expect(failures < (1U << 3U), "alias child returns a valid failure mask");
 	ok &= Expect((failures & (1U << 0U)) == 0, "/dev/pts target accepts /dev/tty stdio alias");
 	ok &= Expect((failures & (1U << 1U)) == 0, "/dev/tty target accepts underlying PTY stdio");
 	ok &= Expect((failures & (1U << 2U)) == 0, "different PTY in same process session is rejected");
@@ -343,10 +393,10 @@ auto ExpectInvalidPamTtyIsUnavailable() -> bool {
 		             "regular PAM_TTY test sets PAM item");
 		NativePromptConversation const conversation(howdy::pam::testing::TestThread(), pamh);
 		ok &= Expect(!conversation.Available(), "regular-file PAM_TTY disables native prompt");
-		close(regular_fd);
-		unlink(path_template.data());
+		ok &= Expect(close(regular_fd) == 0, "close regular PAM_TTY");
+		ok &= Expect(unlink(path_template.data()) == 0, "remove regular PAM_TTY");
 	}
-	pam_end(pamh, PAM_SUCCESS);
+	ok &= Expect(pam_end(pamh, PAM_SUCCESS) == PAM_SUCCESS, "end invalid PAM_TTY handle");
 	return ok;
 }
 
@@ -366,8 +416,6 @@ auto ExpectPamTtyResolution() -> bool {
 	             "dot-dot escaping /dev is rejected");
 	ok &=
 	    Expect(!ResolveNativePromptTty("/etc/passwd").has_value(), "path outside /dev is rejected");
-	ok &=
-	    Expect(!ResolveNativePromptTty("/dev/shm").has_value(), "directory under /dev is rejected");
 
 	{
 		howdy::test::TtySymlink into_dev;
@@ -382,35 +430,68 @@ auto ExpectPamTtyResolution() -> bool {
 		             "symlink resolving outside /dev is rejected");
 	}
 
-	{
-		ScopedFd master;
-		ScopedFd slave;
-		ok &= Expect(OpenPtyPair(&master, &slave), "PAM_TTY test opens pseudo-terminal");
-		std::array<char, 128> slave_name{};
-		ok &= Expect(ttyname_r(slave.Get(), slave_name.data(), slave_name.size()) == 0,
-		             "PAM_TTY test names pseudo-terminal slave");
-		const auto  target = ResolveNativePromptTty(slave_name.data());
-		struct stat slave_metadata{};
-		ok &= Expect(target.has_value() && target->path == slave_name.data() &&
-		                 fstat(slave.Get(), &slave_metadata) == 0 &&
-		                 target->rdevice == slave_metadata.st_rdev,
-		             "pseudo-terminal slave resolves to its character device");
-	}
+	return ok;
+}
 
-	// /dev/shm is world-writable and starts with /dev/; a FIFO there must not be opened.
-	const std::string fifo_path = "/dev/shm/howdy-pam-tty-fifo-" + std::to_string(getpid());
-	unlink(fifo_path.c_str());
-	if (mkfifo(fifo_path.c_str(), 0600) == 0) {
-		ok &= Expect(!ResolveNativePromptTty(fifo_path).has_value(),
+auto ExpectPtyResolution() -> bool {
+	ScopedFd master;
+	ScopedFd slave;
+	if (!Expect(OpenPtyPair(&master, &slave), "PAM_TTY test opens pseudo-terminal")) {
+		return false;
+	}
+	bool                  ok = true;
+	std::array<char, 128> slave_name{};
+	ok &= Expect(ttyname_r(slave.Get(), slave_name.data(), slave_name.size()) == 0,
+	             "PAM_TTY test names pseudo-terminal slave");
+	const auto  target = ResolveNativePromptTty(slave_name.data());
+	struct stat slave_metadata{};
+	ok &= Expect(target.has_value() && target->path == slave_name.data() &&
+	                 fstat(slave.Get(), &slave_metadata) == 0 &&
+	                 target->rdevice == slave_metadata.st_rdev,
+	             "pseudo-terminal slave resolves to its character device");
+	return ok;
+}
+
+auto TestPamTtyFifo() -> int {
+	struct stat metadata{};
+	if (lstat("/dev/shm", &metadata) != 0) {
+		if (errno == ENOENT || errno == EACCES) {
+			return howdy::test::Skip("/dev/shm unavailable for PAM_TTY FIFO").exit_code;
+		}
+		(void)Expect(false, "inspect /dev/shm for PAM_TTY FIFO");
+		return 1;
+	}
+	if (!Expect(S_ISDIR(metadata.st_mode), "/dev/shm must be a directory") ||
+	    !Expect(!ResolveNativePromptTty("/dev/shm").has_value(),
+	            "directory under /dev is rejected")) {
+		return 1;
+	}
+	std::string directory = "/dev/shm/howdy-pam-tty-XXXXXX";
+	if (mkdtemp(directory.data()) == nullptr) {
+		const int  error  = errno;
+		const auto reason = std::string("create /dev/shm FIFO directory: ") + std::strerror(error);
+		if (error == EACCES || error == EROFS) {
+			return howdy::test::Skip(reason).exit_code;
+		}
+		(void)Expect(false, reason);
+		return 1;
+	}
+	bool       ok   = true;
+	const auto fifo = directory + "/tty";
+	if (mkfifo(fifo.c_str(), 0600) == 0) {
+		ok &= Expect(!ResolveNativePromptTty(fifo).has_value(),
 		             "non-character node under /dev is rejected");
-		unlink(fifo_path.c_str());
+		ok &= Expect(unlink(fifo.c_str()) == 0, "remove PAM_TTY FIFO");
 	} else {
 		const int error = errno;
-		ok &= Expect(error == ENOENT || error == EACCES || error == EROFS,
-		             "PAM_TTY FIFO setup fails only when /dev/shm is unavailable");
-		std::cerr << "SKIP: /dev/shm FIFO PAM_TTY case (" << std::strerror(error) << ")\n";
+		if (error == EOPNOTSUPP) {
+			ok &= Expect(rmdir(directory.c_str()) == 0, "remove FIFO directory");
+			return howdy::test::Skip("/dev/shm does not support FIFOs", ok).exit_code;
+		}
+		ok &= Expect(false, std::string("create PAM_TTY FIFO: ") + std::strerror(error));
 	}
-	return ok;
+	ok &= Expect(rmdir(directory.c_str()) == 0, "remove FIFO directory");
+	return ok ? 0 : 1;
 }
 
 namespace {
@@ -509,7 +590,7 @@ namespace {
 			const auto first_target = ResolveNativePromptTty(first_path);
 			const auto alias_target = ResolveNativePromptTty("/dev/tty");
 			if (setpgid(0, 0) != 0 || terminal_fd < 0 || !first_target.has_value() ||
-			    !alias_target.has_value() || tcgetpgrp(terminal_fd) == getpgrp()) {
+			    !alias_target.has_value() || tcgetpgrp(terminal_fd) != getppid()) {
 				_exit(EXIT_FAILURE);
 			}
 			const NativeStdioDescriptors bg_stdio{
@@ -567,8 +648,7 @@ namespace {
 		                check_available(fixture.second_path.c_str(), false) &&
 		                check_available(fixture.first_path.c_str(), true) &&
 		                check_available("/dev/tty", true);
-		pam_end(pamh, PAM_SUCCESS);
-		_exit(ok ? EXIT_SUCCESS : EXIT_FAILURE);
+		_exit(pam_end(pamh, PAM_SUCCESS) == PAM_SUCCESS && ok ? EXIT_SUCCESS : EXIT_FAILURE);
 	}
 
 }  // namespace

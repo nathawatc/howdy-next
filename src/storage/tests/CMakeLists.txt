@@ -11,6 +11,11 @@ target_link_libraries(howdy_user_models_test PRIVATE howdy_storage howdy_storage
   howdy_base howdy_storage_readiness howdy_support
 )
 
+add_test(NAME native-user-models-permissions COMMAND howdy_user_models_test --permissions)
+add_test(NAME native-user-models-production COMMAND howdy_user_models_test --production)
+set_tests_properties(native-user-models-permissions native-user-models-production
+                     PROPERTIES SKIP_RETURN_CODE 77)
+
 howdy_add_native_test(
  howdy_user_model_codec_test
  native-user-model-codec

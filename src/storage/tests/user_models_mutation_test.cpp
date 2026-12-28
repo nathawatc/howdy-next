@@ -230,28 +230,6 @@ namespace howdy::test::user_models {
 			}
 			restore("removed-model append check");
 
-			WhenSupported(
-			    geteuid() != 0,
-			    [&] -> void {
-				    {
-					    const auto hooked_store = WithTestHooks(
-					        store_config,
-					        {
-					            .before_lock = [&](const fs::path &path) -> void {
-						            ok &= Expect(chmod(path.c_str(), 0) == 0,
-									             "make the model unreadable before the open");
-					            },
-					        });
-					    const auto outcome = append_mutation(hooked_store);
-					    ok &=
-					        Expect(outcome.status == UserModelStatus::kLockFailed &&
-							           outcome.message.contains("Failed to open user model file") &&
-							           outcome.message.contains(model_path.string()),
-							       "an unexpected open failure names the model file and errno");
-				    }
-				    restore("unreadable-model check");
-			    },
-			    "open permission failure while running as root");
 			return ok;
 		}
 

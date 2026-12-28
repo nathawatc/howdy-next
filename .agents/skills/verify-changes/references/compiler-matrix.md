@@ -15,5 +15,5 @@ cc=clang cxx=clang++ preset=asan
 dir="build/$cc-$preset"
 CC="$cc" CXX="$cxx" cmake --preset "$preset" -B "$dir" -DHOWDY_WARNINGS_AS_ERRORS=ON
 cmake --build "$dir" --parallel "$(nproc)"
-ctest --preset "$preset" --test-dir "$dir" --no-tests=error
+ctest --preset "$preset" --test-dir "$dir"
 ```

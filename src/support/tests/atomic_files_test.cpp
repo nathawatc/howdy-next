@@ -3,13 +3,14 @@
 #include "support/atomic_files.hpp"
 #include "support/fd_io.hpp"
 #include "support/scoped_fd.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
 #include <array>
-#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -41,7 +42,6 @@ namespace {
 	}
 
 	auto ExpectNonEnoentLstatFailsClosed(const std::filesystem::path &temp_root) -> bool {
-		namespace fs = std::filesystem;
 		using howdy::native::StagedFileMetadataPolicy;
 		using howdy::native::StagedFileParentPolicy;
 		bool ok = true;
@@ -70,53 +70,36 @@ namespace {
 		ok &= Expect(CountFilesWithPrefix(temp_root, ".howdy-atomic-") == 0,
 		             "WriteAtomicFile creates no staged file on non-ENOENT lstat failure");
 
-		// An unsearchable (0400) parent allows open(O_DIRECTORY) under kRequireExisting while
-		// lstat(parent/leaf) fails with EACCES for non-root callers.
-		if (geteuid() != 0) {
-			const auto      unsearchable_parent = temp_root / "unsearchable-parent";
-			std::error_code ec;
-			fs::create_directory(unsearchable_parent, ec);
-			ok &= Expect(!ec && chmod(unsearchable_parent.c_str(), 0400) == 0,
-			             "prepare unsearchable parent directory");
-			const auto staged = howdy::native::PrepareStagedFile(
-			    unsearchable_parent / "target", ".howdy-eacces-",
-			    howdy::native::kDefaultAtomicFileMode, StagedFileMetadataPolicy::kPreserveExisting,
-			    StagedFileParentPolicy::kRequireExisting);
-			ok &= Expect(!staged.has_value(),
-			             "PrepareStagedFile rejects EACCES lstat failure under unsearchable dir");
-			(void)chmod(unsearchable_parent.c_str(), 0700);
-			ok &= Expect(CountFilesWithPrefix(unsearchable_parent, ".howdy-eacces-") == 0,
-			             "EACCES lstat failure creates no staged file");
-			fs::remove_all(unsearchable_parent, ec);
-		}
 		return ok;
 	}
 
-	class ScopedTmpdirEnv {
-	public:
-		explicit ScopedTmpdirEnv(std::string_view value) {
-			if (const char *existing = std::getenv("TMPDIR"); existing != nullptr) {
-				previous_ = existing;
-			}
-			(void)setenv("TMPDIR", std::string(value).c_str(), 1);
+	auto TestPermissions() -> int {
+		namespace fs = std::filesystem;
+		using howdy::native::StagedFileMetadataPolicy;
+		using howdy::native::StagedFileParentPolicy;
+		if (geteuid() == 0) {
+			return howdy::test::Skip("unsearchable staged-file parent requires a non-root user")
+			    .exit_code;
 		}
-
-		~ScopedTmpdirEnv() {
-			if (previous_.has_value()) {
-				(void)setenv("TMPDIR", previous_->c_str(), 1);
-			} else {
-				(void)unsetenv("TMPDIR");
-			}
+		// Mode 0400 allows open(O_DIRECTORY) but denies lstat(parent/leaf).
+		auto root = (fs::current_path() / "howdy-atomic-files-permissions-XXXXXX").string();
+		if (!Expect(mkdtemp(root.data()) != nullptr, "create staged-file permissions fixture")) {
+			return 1;
 		}
-
-		ScopedTmpdirEnv(const ScopedTmpdirEnv &)                     = delete;
-		auto operator=(const ScopedTmpdirEnv &) -> ScopedTmpdirEnv & = delete;
-		ScopedTmpdirEnv(ScopedTmpdirEnv &&)                          = delete;
-		auto operator=(ScopedTmpdirEnv &&) -> ScopedTmpdirEnv &      = delete;
-
-	private:
-		std::optional<std::string> previous_;
-	};
+		const TemporaryDirectory temp_guard(root);
+		const auto              &unsearchable_parent = temp_guard.Path();
+		bool                     ok     = Expect(chmod(unsearchable_parent.c_str(), 0400) == 0,
+		                                         "prepare unsearchable parent directory");
+		const auto               staged = howdy::native::PrepareStagedFile(
+		    unsearchable_parent / "target", ".howdy-eacces-", howdy::native::kDefaultAtomicFileMode,
+		    StagedFileMetadataPolicy::kPreserveExisting, StagedFileParentPolicy::kRequireExisting);
+		ok &= Expect(!staged.has_value(),
+		             "PrepareStagedFile rejects EACCES lstat failure under unsearchable dir");
+		ok &= Expect(chmod(unsearchable_parent.c_str(), 0700) == 0, "restore parent permissions");
+		ok &= Expect(CountFilesWithPrefix(unsearchable_parent, ".howdy-eacces-") == 0,
+		             "EACCES lstat failure creates no staged file");
+		return ok ? 0 : 1;
+	}
 
 	auto ExpectTemporaryStagedFileTmpdirMatrix(const std::filesystem::path &temp_root) -> bool {
 		namespace fs              = std::filesystem;
@@ -169,7 +152,7 @@ namespace {
 		});
 
 		for (const auto &entry : cases) {
-			const ScopedTmpdirEnv env_guard(entry.value);
+			const howdy::test::ScopedEnvironmentVariable env_guard("TMPDIR", entry.value);
 			auto staged = howdy::native::CreateTemporaryStagedFile(*prefix, std::nullopt);
 			ok &= Expect(staged.has_value() == entry.expected_success,
 			             std::string("CreateTemporaryStagedFile handles ") +
@@ -351,7 +334,12 @@ namespace {
 
 }  // namespace
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int {
+	if (argc != 1) {
+		return argc == 2 && std::string_view(std::span(argv, 2U).back()) == "--permissions"
+		           ? TestPermissions()
+				   : 1;
+	}
 	namespace fs              = std::filesystem;
 	bool            ok        = true;
 	const auto      temp_root = fs::current_path() / "howdy-atomic-files-test";
@@ -618,7 +606,7 @@ auto main() -> int {
 	    Expect(!CommitIsDurable(howdy::native::WriteAtomicFile(atomic_dangling, "must not write")),
 		       "atomic writer rejects dangling symlink destination");
 	ok &= Expect(fs::is_symlink(atomic_dangling, ec) && !ec &&
-	                 !fs::exists(temp_root / "atomic-missing-target", ec),
+	                 !fs::exists(temp_root / "atomic-missing-target"),
 	             "atomic writer leaves dangling symlink unchanged");
 
 	const auto atomic_blocked_parent = temp_root / "atomic-blocked-parent";
@@ -637,18 +625,15 @@ auto main() -> int {
 	ok &= Expect(WriteFile(atomic_write_failure_path, "original content"),
 	             "create atomic writer write-failure target");
 	howdy::test::FileSizeLimitGuard file_size_limit_guard;
-	ok &= Expect(file_size_limit_guard.Ready(), "prepare file-size limit for failed atomic write");
-	bool atomic_write_failed = false;
-	if (file_size_limit_guard.Ready()) {
-		const bool limited_file_size = file_size_limit_guard.SetZero();
-		ok &= Expect(limited_file_size, "limit file size for failed atomic write");
-		if (limited_file_size) {
-			atomic_write_failed = !CommitIsDurable(
-			    howdy::native::WriteAtomicFile(atomic_write_failure_path, "replacement"));
-			ok &= Expect(file_size_limit_guard.Restore(), "restore file-size resource limit");
-		}
+	if (!Expect(file_size_limit_guard.Ready(), "prepare file-size limit for failed atomic write") ||
+	    !Expect(file_size_limit_guard.SetZero(), "limit file size for failed atomic write")) {
+		return 1;
 	}
-	ok &= Expect(atomic_write_failed, "atomic writer reports staged content write failure");
+	const auto failed_write =
+	    howdy::native::WriteAtomicFile(atomic_write_failure_path, "replacement");
+	ok &= Expect(file_size_limit_guard.Restore(), "restore file-size resource limit");
+	ok &= Expect(failed_write == howdy::native::AtomicFileCommitResult::kNotCommitted,
+	             "atomic writer reports staged content write failure");
 	ok &= Expect(ReadFile(atomic_write_failure_path) == "original content",
 	             "failed atomic write preserves existing target");
 	ok &=

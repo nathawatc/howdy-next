@@ -23,6 +23,15 @@ if(NOT CMAKE_CROSSCOMPILING)
    "-DHOWDY_CMAKE_GENERATOR=${CMAKE_GENERATOR}"
    -P "${PROJECT_SOURCE_DIR}/tests/cmake/timeout_defaults_test.cmake"
  )
+  add_executable(howdy_test_outcome_probe test_outcome_probe.cpp)
+  howdy_configure_test_target(howdy_test_outcome_probe)
+  add_dependencies(howdy_test_outcome_probe howdy_docs_integration_test)
+  add_test(NAME native-test-outcomes COMMAND "${CMAKE_COMMAND}"
+    "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+    "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/test-outcomes"
+    "-DPROBE=$<TARGET_FILE:howdy_test_outcome_probe>"
+    "-DDOCS_TEST=$<TARGET_FILE:howdy_docs_integration_test>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/test_outcomes_test.cmake")
   if(NOT HOWDY_GIT_EXECUTABLE STREQUAL "")
     add_test(
      NAME native-tidy-incremental
@@ -35,7 +44,7 @@ if(NOT CMAKE_CROSSCOMPILING)
     )
   else()
     # Report this test as skipped on builds without git.
-    add_test(NAME native-tidy-incremental COMMAND sh -c "echo 'SKIP: git unavailable'; exit 77")
+    add_test(NAME native-tidy-incremental COMMAND sh -c "echo 'SKIP: git unavailable' && exit 77")
     set_tests_properties(native-tidy-incremental PROPERTIES SKIP_RETURN_CODE 77)
   endif()
   add_test(
@@ -129,20 +138,21 @@ set_tests_properties(
   PROPERTIES
    TIMEOUT 120
 )
-add_test(
- NAME native-version-metadata
- COMMAND
-  "${CMAKE_COMMAND}"
-  "-DHOWDY_VERSION_GENERATOR=${HOWDY_VERSION_GENERATOR}"
-  "-DHOWDY_VERSION_TEMPLATE=${HOWDY_VERSION_TEMPLATE}"
-  "-DHOWDY_PROJECT_VERSION=${PROJECT_VERSION}"
-  "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
-  "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/version-metadata-test"
-  "-DHOWDY_GIT_EXECUTABLE=${HOWDY_GIT_EXECUTABLE}"
-  -P "${PROJECT_SOURCE_DIR}/tests/cmake/version_metadata_test.cmake"
- )
-set_tests_properties(
- native-version-metadata
- PROPERTIES
-  TIMEOUT 60
-)
+function(add_version_test test git_executable)
+  add_test(NAME ${test} COMMAND "${CMAKE_COMMAND}"
+      "-DHOWDY_VERSION_GENERATOR=${HOWDY_VERSION_GENERATOR}"
+      "-DHOWDY_VERSION_TEMPLATE=${HOWDY_VERSION_TEMPLATE}"
+      "-DHOWDY_PROJECT_VERSION=${PROJECT_VERSION}"
+      "-DHOWDY_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+      "-DHOWDY_TEST_ROOT=${PROJECT_BINARY_DIR}/${test}"
+      "-DHOWDY_GIT_EXECUTABLE=${git_executable}"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/version_metadata_test.cmake")
+  set_tests_properties(${test} PROPERTIES TIMEOUT 60)
+endfunction()
+add_version_test(native-version-metadata "")
+if(HOWDY_GIT_EXECUTABLE STREQUAL "")
+  add_test(NAME native-version-metadata-git COMMAND sh -c "echo 'SKIP: git unavailable' && exit 77")
+  set_tests_properties(native-version-metadata-git PROPERTIES SKIP_RETURN_CODE 77)
+else()
+  add_version_test(native-version-metadata-git "${HOWDY_GIT_EXECUTABLE}")
+endif()

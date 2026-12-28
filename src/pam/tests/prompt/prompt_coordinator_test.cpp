@@ -486,7 +486,7 @@ namespace {
 		                              Timeout());
 		const auto        result =
 		    coordinator.Run(howdy::pam::testing::TestThread(), MakeCompareRequest());
-		pam_end(pamh, result.pam_status);
+		howdy::test::PamEndForTest(pamh, result.pam_status);
 
 		return Expect(result.decision == PromptCoordinatorDecision::kPamResult,
 		              "thread-affinity password wins") &&
@@ -552,7 +552,7 @@ namespace {
 		}
 		context.token_condition.notify_all();
 		run_thread.join();
-		pam_end(pamh, result.pam_status);
+		howdy::test::PamEndForTest(pamh, result.pam_status);
 
 		return ok &&
 		       Expect(state.original_called, "original secret conversation receives prompt") &&
@@ -615,7 +615,7 @@ namespace {
 		}
 		context.token_condition.notify_all();
 		run_thread.join();
-		pam_end(pamh, result.pam_status);
+		howdy::test::PamEndForTest(pamh, result.pam_status);
 
 		return ok &&
 		       Expect(context.prompt_submissions == 0,
@@ -715,7 +715,7 @@ namespace {
 		ok &= Expect(wrapper.RestoreOriginal(howdy::pam::testing::TestThread()) ==
 		                 howdy::pam::ConversationRestoreResult::kOriginalRestored,
 		             "observed wrapper restores original conversation explicitly");
-		pam_end(pamh, PAM_SUCCESS);
+		howdy::test::PamEndForTest(pamh, PAM_SUCCESS);
 		return ok;
 	}
 

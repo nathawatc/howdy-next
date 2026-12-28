@@ -83,6 +83,9 @@ add_test(
 add_executable(howdy_docs_integration_test docs_test.cpp)
 target_link_libraries(howdy_docs_integration_test PRIVATE howdy_support)
 howdy_configure_test_target(howdy_docs_integration_test)
+add_test(NAME native-howdy-docs-render COMMAND howdy_docs_integration_test --render
+  "${HOWDY_MAN1_PATH}" "${HOWDY_MAN5_PATH}" "${HOWDY_MAN8_PATH}")
+set_tests_properties(native-howdy-docs-render PROPERTIES SKIP_RETURN_CODE 77)
 add_test(
  NAME native-howdy-docs
  COMMAND

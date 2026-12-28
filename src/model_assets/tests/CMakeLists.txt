@@ -3,6 +3,8 @@ howdy_add_native_test(
  native-model-file
  model_file_test.cpp
 )
+add_test(NAME native-model-file-permissions COMMAND howdy_model_file_test --permissions)
+set_tests_properties(native-model-file-permissions PROPERTIES SKIP_RETURN_CODE 77)
 target_link_libraries(howdy_model_file_test PRIVATE
  howdy_model_assets howdy_opencv
   howdy_support

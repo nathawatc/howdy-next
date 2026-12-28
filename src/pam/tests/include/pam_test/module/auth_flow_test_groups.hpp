@@ -23,4 +23,5 @@ namespace howdy::test::auth_flow {
 
 }  // namespace howdy::test::auth_flow
 
+auto ExpectAuthenticationPreservesHostLocaleState(const char *environment_locale) -> bool;
 auto RunAuthFlowIntegrationTests() -> bool;

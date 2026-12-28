@@ -138,8 +138,8 @@ auto main() -> int {
 	             "null authentication callback restores host thread locale");
 
 	{
-		ScopedEnvironment invalid_locale("LC_ALL");
-		invalid_locale.Set("howdy-invalid-locale");
+		const ScopedEnvironment invalid_locale("LC_ALL");
+		ok &= Expect(setenv("LC_ALL", "howdy-invalid-locale", 1) == 0, "set invalid locale");
 		call = {};
 		ok &= Expect(RunAuthenticationEntrypoint(nullptr, {}, true, DependenciesFor(call)) ==
 		                 PAM_SUCCESS,

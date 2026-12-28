@@ -7,6 +7,7 @@
 #include "runtime/compare_process.hpp"
 #include "support/process_status.hpp"
 #include "support/scoped_fd.hpp"
+#include "test_support.hpp"
 
 #include <cerrno>
 #include <chrono>
@@ -230,6 +231,11 @@ namespace howdy::test::prompt_coordinator {
 	// Kept strictly above STDERR_FILENO so tests that close host stdio never alias them.
 	class CompareRequestFiles {
 	public:
+		CompareRequestFiles() {
+			howdy::test::Require(config_.Valid() && model_.Valid(),
+			                     "create compare request descriptors");
+		}
+
 		[[nodiscard]] auto Request(const std::string &username = "alice") const
 		    -> howdy::pam::CompareLaunchRequest {
 			return {.username = username, .config_fd = config_.Get(), .model_fd = model_.Get()};

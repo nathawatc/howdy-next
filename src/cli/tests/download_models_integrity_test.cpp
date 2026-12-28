@@ -393,7 +393,7 @@ namespace howdy::test::download_models {
 			    howdy::native::download_models_internal::DownloadModelsWriteCallback(
 			        payload.data(), overflow_size, overflow_count, &write_context);
 			ok &= Expect(result == 0, "overflowing write callback returns 0");
-			ok &= Expect(ReadFile(overflow_staged->Path()).empty(),
+			ok &= Expect(fs::file_size(overflow_staged->Path()) == 0,
 			             "overflowing write callback leaves staged file empty");
 			overflow_staged->Cleanup();
 		}

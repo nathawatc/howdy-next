@@ -94,7 +94,7 @@ namespace {
 	auto TestNativePromptSetupExceptionFallback(bool unknown, const std::string &label) -> bool {
 		FakeContext      context;
 		NativePamFixture fixture(&context);
-		if (!Expect(fixture.Start(false), label + " starts PAM handle")) {
+		if (!Expect(fixture.Start(), label + " starts PAM handle")) {
 			return false;
 		}
 		context.throw_native_prompt         = !unknown;
@@ -313,7 +313,7 @@ namespace {
 	                                         const std::string &label) -> bool {
 		FakeContext      context;
 		NativePamFixture fixture(&context);
-		if (!Expect(fixture.Start(false), label + " starts PAM handle")) {
+		if (!Expect(fixture.Start(), label + " starts PAM handle")) {
 			return false;
 		}
 		context.native_available      = available_result;
@@ -345,7 +345,7 @@ namespace {
 	auto TestNativeInputSuccessUsesNativePath() -> bool {
 		FakeContext      context;
 		NativePamFixture fixture(&context);
-		if (!Expect(fixture.Start(false), "native-input success starts PAM handle")) {
+		if (!Expect(fixture.Start(), "native-input success starts PAM handle")) {
 			return false;
 		}
 		const pid_t child_pid = SpawnBlockedChild();
@@ -382,7 +382,7 @@ namespace {
 		    .token_result = PAM_SUCCESS,
 		};
 		NativePamFixture fixture(&context);
-		if (!Expect(fixture.Start(false), label + " starts PAM handle")) {
+		if (!Expect(fixture.Start(), label + " starts PAM handle")) {
 			return false;
 		}
 		context.native_available      = available_result;
@@ -418,7 +418,7 @@ namespace {
 		};
 		context.run_thread = std::this_thread::get_id();
 		NativePamFixture fixture(&context);
-		if (!Expect(fixture.Start(true), "blocked native prompt starts PAM PTY")) {
+		if (!Expect(fixture.Start(), "blocked native prompt starts PAM handle")) {
 			return false;
 		}
 		const pid_t child_pid = SpawnChild(EXIT_SUCCESS);
@@ -473,7 +473,7 @@ namespace {
 		    .complete_native_prompt = true,
 		};
 		NativePamFixture fixture(&context);
-		if (!Expect(fixture.Start(true), "native PAM winner starts PAM PTY")) {
+		if (!Expect(fixture.Start(), "native PAM winner starts PAM handle")) {
 			return false;
 		}
 		const pid_t child_pid = SpawnBlockedChild();
@@ -529,7 +529,7 @@ namespace {
 		    .native_terminal_restore_failure_on_abort = true,
 		};
 		NativePamFixture fixture(&context);
-		if (!Expect(fixture.Start(true), "native terminal restore failure starts PAM PTY")) {
+		if (!Expect(fixture.Start(), "native terminal restore failure starts PAM handle")) {
 			return false;
 		}
 		const pid_t child_pid = SpawnChild(EXIT_SUCCESS);
@@ -567,7 +567,7 @@ namespace {
 		    .native_restore_result  = restore_result,
 		};
 		NativePamFixture fixture(&context);
-		if (!Expect(fixture.Start(true), message + ": starts PAM PTY")) {
+		if (!Expect(fixture.Start(), message + ": starts PAM handle")) {
 			return false;
 		}
 		const pid_t child_pid = SpawnBlockedChild();

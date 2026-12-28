@@ -1,19 +1,20 @@
 #include "base/bit_flags.hpp"
 #include "support/file_security.hpp"
 #include "support/file_security/validation_root.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
 #include <array>
 #include <cerrno>
-#include <cstring>
 #include <filesystem>
-#include <iostream>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 
 #include <fcntl.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #include <sys/stat.h>
@@ -447,9 +448,52 @@ namespace {
 		return ok;
 	}
 
+	auto TestPermissions() -> int {
+		namespace fs = std::filesystem;
+		if (geteuid() == 0) {
+			return howdy::test::Skip("directory search and creation denial require a non-root user")
+			    .exit_code;
+		}
+		auto root = (fs::current_path() / "howdy-file-security-permissions-XXXXXX").string();
+		if (!Expect(mkdtemp(root.data()) != nullptr, "create file permissions fixture")) {
+			return 1;
+		}
+		const howdy::test::TemporaryDirectory                       temp_guard(root);
+		const auto                                                 &temp_root = temp_guard.Path();
+		bool                                                        ok        = true;
+		const howdy::native::file_security_internal::ValidationRoot boundary{temp_root};
+		const auto closed_parent = temp_root / "closed-parent";
+		const auto closed_file   = closed_parent / "closed-file";
+		fs::create_directory(closed_parent);
+		ok &= Expect(WriteFile(closed_file, "content"), "write file under closed parent");
+		ok &= Expect(chmod(closed_parent.c_str(), 0000) == 0, "remove parent search permission");
+		const auto closed_result = howdy::native::CheckSecureRootOwnedFileWithDirectory(
+		    closed_file, {.directory = "Test parent directory", .file = "Test file"}, std::nullopt,
+		    boundary);
+		ok &= Expect(!closed_result.ok && closed_result.error_code == EACCES,
+		             "checks fail closed on denied search");
+		ok &= Expect(chmod(closed_parent.c_str(), 0755) == 0, "restore closed parent mode");
+
+		const auto readonly_parent = temp_root / "readonly-create-parent";
+		fs::create_directory(readonly_parent);
+		ok &= Expect(chmod(readonly_parent.c_str(), 0500) == 0,
+		             "create read-only parent for mkdirat errno check");
+		const auto mkdir_result = CreateSecureDirectoryTree(
+		    readonly_parent / "child", "Readonly child directory", 0750, 0700, geteuid(), boundary);
+		ok &= Expect(!mkdir_result.ok && mkdir_result.error_code == EACCES,
+		             "CreateSecureDirectoryTree preserves EACCES when mkdirat fails");
+		ok &= Expect(chmod(readonly_parent.c_str(), 0700) == 0, "restore read-only parent mode");
+		return ok ? 0 : 1;
+	}
+
 }  // namespace
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int {
+	if (argc != 1) {
+		return argc == 2 && std::string_view(std::span(argv, 2U).back()) == "--permissions"
+		           ? TestPermissions()
+				   : 1;
+	}
 	namespace fs = std::filesystem;
 
 	bool            ok        = true;
@@ -538,11 +582,8 @@ auto main() -> int {
 	const auto symlink_path = temp_root / "file-symlink";
 	fs::remove(symlink_path, ec);
 	ec.clear();
-	if (symlink(safe_file.c_str(), symlink_path.c_str()) == 0) {
-		ok &= Expect(!SecureFile(symlink_path).ok, "symlink is rejected");
-	} else {
-		std::cerr << "SKIP: symlink creation failed: " << std::strerror(errno) << "\n";
-	}
+	fs::create_symlink(safe_file, symlink_path);
+	ok &= Expect(!SecureFile(symlink_path).ok, "symlink is rejected");
 
 	const auto hardlink_path = temp_root / "file-hardlink";
 	fs::remove(hardlink_path, ec);
@@ -590,26 +631,9 @@ auto main() -> int {
 	ok &= Expect(WriteFile(real_file, "content"), "write symlink target child file");
 	fs::remove(symlink_dir, ec);
 	ec.clear();
-	if (symlink(real_dir.c_str(), symlink_dir.c_str()) == 0) {
-		ok &= Expect(!SecureFileWithDirectory(linked_child).ok,
-		             "directory traversal through symlink is rejected");
-	} else {
-		std::cerr << "SKIP: directory symlink creation failed: " << std::strerror(errno) << "\n";
-	}
-
-	const auto closed_parent = temp_root / "closed-parent";
-	const auto closed_file   = closed_parent / "closed-file";
-	fs::create_directory(closed_parent, ec);
-	ok &= Expect(!ec, "create closed parent");
-	ok &= Expect(WriteFile(closed_file, "content"), "write file under closed parent");
-	if (geteuid() != 0) {
-		ok &= Expect(chmod(closed_parent.c_str(), 0000) == 0, "remove parent search permission");
-		const auto closed_result = SecureFileWithDirectory(closed_file);
-		ok &= Expect(!closed_result.ok, "checks fail closed on lstat failure");
-		ok &= Expect(chmod(closed_parent.c_str(), 0755) == 0, "restore closed parent mode");
-	} else {
-		std::cerr << "SKIP: lstat failure permission check while running as root\n";
-	}
+	fs::create_directory_symlink(real_dir, symlink_dir);
+	ok &= Expect(!SecureFileWithDirectory(linked_child).ok,
+	             "directory traversal through symlink is rejected");
 
 	const auto create_root = temp_root / "create-tree";
 	const auto create_leaf = create_root / "sub" / "leaf";
@@ -646,7 +670,7 @@ auto main() -> int {
 	                                        create_boundary)
 	                  .ok,
 	             "CreateSecureDirectoryTree rejects existing symlink component");
-	ok &= Expect(!fs::exists(real_dir / "leaf", ec), "symlinked component is not populated");
+	ok &= Expect(!fs::exists(real_dir / "leaf"), "symlinked component is not populated");
 
 	ok &= Expect(chmod((create_root / "sub").c_str(), 0777) == 0, "make intermediate insecure");
 	ok &= Expect(!CreateSecureDirectoryTree(create_leaf, "Bad directory", 0750, 0700, geteuid(),
@@ -685,19 +709,6 @@ auto main() -> int {
 	    howdy::native::file_security_internal::ValidationRoot{missing_root});
 	ok &= Expect(!missing_root_result.ok && missing_root_result.error_code == ENOENT,
 	             "CreateSecureDirectoryTree preserves ENOENT when boundary root cannot be opened");
-
-	if (geteuid() != 0) {
-		const auto readonly_parent = temp_root / "readonly-create-parent";
-		fs::create_directory(readonly_parent, ec);
-		ok &= Expect(!ec && chmod(readonly_parent.c_str(), 0500) == 0,
-		             "create read-only parent for mkdirat errno check");
-		const auto mkdir_result = howdy::native::CreateSecureDirectoryTree(
-		    readonly_parent / "child", "Readonly child directory", 0750, 0700, geteuid(),
-		    create_boundary);
-		ok &= Expect(!mkdir_result.ok && mkdir_result.error_code == EACCES,
-		             "CreateSecureDirectoryTree preserves EACCES when mkdirat fails");
-		ok &= Expect(chmod(readonly_parent.c_str(), 0700) == 0, "restore read-only parent mode");
-	}
 
 	fs::remove_all(temp_root, ec);
 

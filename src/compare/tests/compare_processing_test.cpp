@@ -497,10 +497,11 @@ namespace {
 		}
 		{
 			FakeContext context;
-			context.read_throws = true;
-			context.block_warm  = true;
+			context.read_throws    = true;
+			context.block_warm     = true;
+			bool         read_seen = false;
 			std::jthread release_worker([&] -> void {
-				(void)context.first_read_seen.try_acquire_for(std::chrono::seconds(2));
+				read_seen = context.first_read_seen.try_acquire_for(std::chrono::seconds(2));
 				context.allow_warm_finish.release();
 			});
 			bool         caught = false;
@@ -510,16 +511,17 @@ namespace {
 				caught = std::string_view(error.what()) == "first read threw";
 			}
 			release_worker.join();
-			ok &= Expect(caught && context.warm_finished,
+			ok &= Expect(read_seen && caught && context.warm_finished,
 			             "throwing first read joins warm worker before exception propagates");
 		}
 		{
 			FakeContext context;
-			context.loop_throws     = true;
-			context.simulate_encode = false;
-			context.block_warm      = true;
+			context.loop_throws         = true;
+			context.simulate_encode     = false;
+			context.block_warm          = true;
+			bool         inference_seen = false;
 			std::jthread release_worker([&] -> void {
-				(void)context.inference_started.try_acquire_for(std::chrono::seconds(2));
+				inference_seen = context.inference_started.try_acquire_for(std::chrono::seconds(2));
 				context.allow_warm_finish.release();
 			});
 			bool         caught = false;
@@ -529,7 +531,7 @@ namespace {
 				caught = std::string_view(error.what()) == "frame loop threw";
 			}
 			release_worker.join();
-			ok &= Expect(caught && context.warm_finished,
+			ok &= Expect(inference_seen && caught && context.warm_finished,
 			             "throwing frame loop joins warm worker before exception propagates");
 		}
 		return ok;

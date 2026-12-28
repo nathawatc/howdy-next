@@ -85,56 +85,22 @@ namespace {
 	class ScopedWrapperEnv final {
 	public:
 		explicit ScopedWrapperEnv(std::optional<uid_t> pkexec_uid) {
-			Save(howdy::native::kSudoUserEnvironmentVariable, saved_sudo_user_);
-			Save(howdy::native::kSudoUidEnvironmentVariable, saved_sudo_uid_);
-			Save(howdy::native::kSudoGidEnvironmentVariable, saved_sudo_gid_);
-			Save(howdy::native::kDoasUserEnvironmentVariable, saved_doas_user_);
-			Save(howdy::native::kPkexecUidEnvironmentVariable, saved_pkexec_uid_);
-			(void)unsetenv(howdy::native::kSudoUserEnvironmentVariable);
-			(void)unsetenv(howdy::native::kSudoUidEnvironmentVariable);
-			(void)unsetenv(howdy::native::kSudoGidEnvironmentVariable);
-			(void)unsetenv(howdy::native::kDoasUserEnvironmentVariable);
-			if (pkexec_uid.has_value()) {
-				const auto value = std::to_string(*pkexec_uid);
-				(void)setenv(howdy::native::kPkexecUidEnvironmentVariable, value.c_str(), 1);
-			} else {
-				(void)unsetenv(howdy::native::kPkexecUidEnvironmentVariable);
+			if (pkexec_uid) {
+				pkexec_uid_.Set(std::to_string(*pkexec_uid));
 			}
-		}
-
-		ScopedWrapperEnv(const ScopedWrapperEnv &)                     = delete;
-		auto operator=(const ScopedWrapperEnv &) -> ScopedWrapperEnv & = delete;
-		ScopedWrapperEnv(ScopedWrapperEnv &&)                          = delete;
-		auto operator=(ScopedWrapperEnv &&) -> ScopedWrapperEnv &      = delete;
-
-		~ScopedWrapperEnv() {
-			Restore(howdy::native::kSudoUserEnvironmentVariable, saved_sudo_user_);
-			Restore(howdy::native::kSudoUidEnvironmentVariable, saved_sudo_uid_);
-			Restore(howdy::native::kSudoGidEnvironmentVariable, saved_sudo_gid_);
-			Restore(howdy::native::kDoasUserEnvironmentVariable, saved_doas_user_);
-			Restore(howdy::native::kPkexecUidEnvironmentVariable, saved_pkexec_uid_);
 		}
 
 	private:
-		static void Save(const char *name, std::optional<std::string> &slot) {
-			if (const char *value = std::getenv(name); value != nullptr) {
-				slot = value;
-			}
-		}
-
-		static void Restore(const char *name, const std::optional<std::string> &slot) {
-			if (slot.has_value()) {
-				(void)setenv(name, slot->c_str(), 1);
-			} else {
-				(void)unsetenv(name);
-			}
-		}
-
-		std::optional<std::string> saved_sudo_user_;
-		std::optional<std::string> saved_sudo_uid_;
-		std::optional<std::string> saved_sudo_gid_;
-		std::optional<std::string> saved_doas_user_;
-		std::optional<std::string> saved_pkexec_uid_;
+		howdy::test::ScopedEnvironmentVariable sudo_user_{
+		    howdy::native::kSudoUserEnvironmentVariable};
+		howdy::test::ScopedEnvironmentVariable sudo_uid_{
+		    howdy::native::kSudoUidEnvironmentVariable};
+		howdy::test::ScopedEnvironmentVariable sudo_gid_{
+		    howdy::native::kSudoGidEnvironmentVariable};
+		howdy::test::ScopedEnvironmentVariable doas_user_{
+		    howdy::native::kDoasUserEnvironmentVariable};
+		howdy::test::ScopedEnvironmentVariable pkexec_uid_{
+		    howdy::native::kPkexecUidEnvironmentVariable};
 	};
 
 	auto Fail(int error_number) -> int {

@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <exception>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -139,7 +138,7 @@ namespace {
 		const auto installed_dir = valid / "lib/security";
 		fs::create_directories(installed_dir);
 		const auto installed_file = installed_dir / "pam_howdy.so";
-		std::ofstream(installed_file) << "fixture";
+		Require(howdy::test::WriteFile(installed_file, "fixture"), "create installed fixture");
 		Require(ValidateInstalled(valid, "file", installed_file) == installed_file,
 		        "installed file rejected");
 		Require(ValidateInstalled(valid, "directory", installed_dir) == installed_dir,
@@ -155,7 +154,8 @@ namespace {
 		        "file accepted as directory");
 		Require(!ValidateInstalled(valid, "file", installed_dir), "directory accepted as file");
 		Require(!ValidateInstalled(valid, "socket", installed_file), "unknown type accepted");
-		std::ofstream(other / "pam_howdy.so") << "outside";
+		Require(howdy::test::WriteFile(other / "pam_howdy.so", "outside"),
+		        "create outside fixture");
 		fs::create_directory_symlink(other, valid / "lib/escape");
 		Require(!ValidateInstalled(valid, "file", valid / "lib/escape/pam_howdy.so"),
 		        "file behind escaping parent symlink accepted");

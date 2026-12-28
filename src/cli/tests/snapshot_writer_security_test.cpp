@@ -355,7 +355,7 @@ namespace howdy::test::snapshot_writer {
 			ok &= Expect(!fs::exists(log_root),
 			             "extensionless output intentionally skips directory setup");
 			ok &= Expect(!fs::exists(output), "extensionless output creates no destination");
-			ok &= Expect(CountStagedFiles(output.parent_path()) == 0,
+			ok &= Expect(CountStagedFiles(temp_root) == 0,
 			             "extensionless output creates no staged file");
 			return CleanupTempRoot(temp_root, ok);
 		}
@@ -431,9 +431,8 @@ namespace howdy::test::snapshot_writer {
 			const auto      target        = temp_root / "elsewhere";
 			const auto      output        = snapshots_dir / "test.jpg";
 			std::error_code ec;
-			fs::create_directories(log_root, ec);
-			fs::create_directories(target, ec);
-			ok &= Expect(!ec, "symlink fixture directories created");
+			fs::create_directories(log_root);
+			fs::create_directories(target);
 			ok &= Expect(chmod(log_root.c_str(), kSnapshotDirectoryMode) == 0, "log root secured");
 			ok &= Expect(chmod(target.c_str(), kSnapshotDirectoryMode) == 0,
 			             "symlink target secured");

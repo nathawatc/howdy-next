@@ -33,6 +33,16 @@
       howdyNextFor = system:
         let
           pkgs = pkgsFor system;
+          # Use the downloader's pins. Adjacent C++ string literals form one URL.
+          manifest = builtins.readFile ./src/model_assets/include/model_assets/opencv_model_manifest.hpp;
+          modelFields = builtins.filter builtins.isList (builtins.split
+            ''[.]url[[:space:]]*=[[:space:]]*([^,]+),[[:space:]]*[.]sha256[[:space:]]*=[[:space:]]*"([0-9a-f]+)"''
+            manifest);
+          modelFiles = assert builtins.length modelFields == 2; map (fields:
+            pkgs.fetchurl {
+              url = builtins.replaceStrings [ "\"" " " "\n" "\t" ] [ "" "" "" "" ] (builtins.head fields);
+              sha256 = builtins.elemAt fields 1;
+            }) modelFields;
         in
         pkgs.stdenv.mkDerivation {
           pname = "howdy-next";
@@ -81,12 +91,23 @@
           '';
 
           doCheck = true;
+          nativeCheckInputs = [ pkgs.gitMinimal pkgs.glibcLocales pkgs.mandoc pkgs.python3 ];
+          # Raw ONNX files are data, not stdenv setup hooks.
+          passthru.modelFiles = modelFiles;
           checkPhase = ''
             runHook preCheck
+            export LOCALE_ARCHIVE=${pkgs.glibcLocales}/lib/locale/locale-archive
+            export HOWDY_FACE_MODEL_FIXTURE_DIR="$TMPDIR/howdy-models"
+            mkdir -m 0755 "$HOWDY_FACE_MODEL_FIXTURE_DIR"
+            ${pkgs.lib.concatMapStringsSep "\n" (model: ''
+              install -m 0644 ${model} "$HOWDY_FACE_MODEL_FIXTURE_DIR/${model.name}"
+            '') modelFiles}
+            src/cli/tests/howdy_download_models_test --verify-fixtures "$HOWDY_FACE_MODEL_FIXTURE_DIR"
             testDir="$PWD"
             (
               cd ..
-              ctest --preset release --test-dir "$testDir"
+              ctest --preset release --test-dir "$testDir" --output-junit "$testDir/ctest.xml"
+              python3 ci/check_ctest.py --pinned "$testDir/ctest.xml"
             )
             runHook postCheck
           '';
@@ -124,7 +145,7 @@
             # Actions need Node, not npm or Corepack.
             paths = [ pkgs.nodejs-slim pkgs.jq ];
           };
-          inputs = (package.nativeBuildInputs or [ ]) ++ (package.buildInputs or [ ]);
+          inputs = package.nativeBuildInputs ++ package.buildInputs;
         in
         {
           default = package;
@@ -134,7 +155,7 @@
           # after image garbage collection without prebuilding Howdy itself.
           ci-dependencies =
             pkgs.writeText "howdy-ci-dependencies" (pkgs.lib.concatMapStringsSep "\n" toString (
-              [ nixpkgs.outPath ciRuntime package.stdenv ]
+              [ nixpkgs.outPath ciRuntime package.stdenv ] ++ package.modelFiles
               ++ pkgs.lib.concatMap (input: [ input (pkgs.lib.getDev input) ]) inputs
             ));
         });

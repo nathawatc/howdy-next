@@ -18,7 +18,7 @@ replays before fuzzing.
    ```sh
    cmake --build --preset fuzz --parallel "$(nproc)" --target \
      howdy_runtime_descriptor_message_fuzzer howdy_runtime_descriptor_message_fuzz_replay
-   ctest --preset fuzz --no-tests=error -R '^native-runtime-descriptor-message-fuzz-replay$'
+   ctest --preset fuzz -R '^native-runtime-descriptor-message-fuzz-replay$'
    ```
 
    INI reader/editor:
@@ -26,7 +26,7 @@ replays before fuzzing.
    ```sh
    cmake --build --preset fuzz --parallel "$(nproc)" --target \
      howdy_config_key_file_fuzzer howdy_config_key_file_fuzz_replay
-   ctest --preset fuzz --no-tests=error -R '^native-config-key-file-fuzz-replay$'
+   ctest --preset fuzz -R '^native-config-key-file-fuzz-replay$'
    ```
 
 3. **Fuzz** once per selected pair. Set `target` to its `*_fuzzer` build target from step 2:

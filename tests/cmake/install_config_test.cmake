@@ -66,8 +66,8 @@ function(run_install_script case_dir)
     endif()
     return()
   endif()
-  if(run_result EQUAL 0)
-    message(FATAL_ERROR "Expected failure in ${case_dir}, but succeeded:\n${combined}")
+  if(NOT run_result STREQUAL "1")
+    message(FATAL_ERROR "Expected failure in ${case_dir}, got ${run_result}:\n${combined}")
   endif()
   string(FIND "${combined}" "${arg_EXPECT_FAILURE}" fragment_pos)
   if(fragment_pos EQUAL -1)
@@ -330,11 +330,13 @@ expect_mode("${case_writable}/root/var/lib/howdy" 775)
 
 # 18. Reinstall with an empty PATH still inspects config.ini through the fixed
 #     stat(1) fallback locations instead of misreporting it.
+set(case_empty_path "${test_root}/empty-path")
+prepare_packaged("${case_empty_path}")
+run_install_script("${case_empty_path}")
 if(EXISTS "/usr/bin/stat" OR EXISTS "/bin/stat")
-  set(case_empty_path "${test_root}/empty-path")
-  prepare_packaged("${case_empty_path}")
-  run_install_script("${case_empty_path}")
   run_install_script("${case_empty_path}" EMPTY_PATH)
+else()
+  run_install_script("${case_empty_path}" EMPTY_PATH EXPECT_FAILURE "stat(1) is required")
 endif()
 
 # 19. A pre-existing group-writable config.ini is kept but reported.

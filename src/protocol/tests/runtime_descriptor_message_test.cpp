@@ -1,20 +1,26 @@
 #include "base/bit_flags.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
+#include "support/eintr.hpp"
 #include "support/scoped_fd.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
 #include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstring>
+#include <exception>
 #include <filesystem>
+#include <iostream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
 
 #include <fcntl.h>
+#include <sched.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -40,19 +46,18 @@ namespace {
 
 	auto MakeSocketPair() -> SocketPair {
 		std::array<int, 2> fds{-1, -1};
-		if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, fds.data()) != 0) {
-			return {};
-		}
+		howdy::test::Require(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, fds.data()) == 0,
+		                     "create descriptor message socket pair");
 		return {.sender = ScopedFd(fds.at(0)), .receiver = ScopedFd(fds.at(1))};
 	}
 
 	auto OpenDescriptorCount() -> std::size_t {
-		std::size_t     count = 0;
-		std::error_code error;
-		for (const auto &entry : fs::directory_iterator("/proc/self/fd", error)) {
+		std::size_t count = 0;
+		for (const auto &entry : fs::directory_iterator("/proc/self/fd")) {
 			(void)entry;
 			++count;
 		}
+		howdy::test::Require(count > 0, "nonempty /proc/self/fd listing");
 		return count;
 	}
 
@@ -156,7 +161,7 @@ namespace {
 		return ok;
 	}
 
-	auto TestRejections(const ScopedFd &config, const ScopedFd &model) -> bool {
+	auto TestRejections(const ScopedFd &config, const ScopedFd &model, bool check_leaks) -> bool {
 		bool       ok     = true;
 		const int  cfg    = config.Get();
 		const int  mdl    = model.Get();
@@ -164,15 +169,20 @@ namespace {
 			const auto pair = MakeSocketPair();
 			if (raw.credentials) {
 				const int enable = 1;
-				(void)setsockopt(pair.receiver.Get(), SOL_SOCKET, SO_PASSCRED, &enable,
-				                 sizeof(enable));
+				if (!Expect(setsockopt(pair.receiver.Get(), SOL_SOCKET, SO_PASSCRED, &enable,
+				                       sizeof(enable)) == 0,
+				            "enable credentials for rejection fixture")) {
+					return false;
+				}
 			}
-			const std::size_t before = OpenDescriptorCount();
+			const std::size_t before = check_leaks ? OpenDescriptorCount() : 0;
 			bool              local  = Expect(SendRaw(pair.sender.Get(), raw), label);
 			const auto        status = message::ReceiveMessage(pair.receiver.Get()).status;
 			local &= Expect(status == ReceiveStatus::kInvalid, label);
-			local &= Expect(OpenDescriptorCount() == before,
-			                std::string(label) + " leaves no received descriptor open");
+			if (check_leaks) {
+				local &= Expect(OpenDescriptorCount() == before,
+				                std::string(label) + " leaves no received descriptor open");
+			}
 			return local;
 		};
 		ok &= reject({.payload = "XR", .rights = {{cfg, mdl}}}, "wrong marker is invalid");
@@ -192,6 +202,25 @@ namespace {
 		ok &= reject({.payload = "", .rights = {{cfg}}},
 		             "zero-byte packet with descriptors is invalid");
 		return ok;
+	}
+
+	auto TestDescriptorLeaks() -> int {
+		const ScopedFd config(open("/dev/null", O_RDONLY | O_CLOEXEC));
+		const ScopedFd model(open("/dev/null", O_RDONLY | O_CLOEXEC));
+		if (!Expect(config.Valid() && model.Valid(), "open descriptor leak fixtures")) {
+			return 1;
+		}
+		std::error_code              error;
+		const fs::directory_iterator entries("/proc/self/fd", error);
+		if (error == std::errc::no_such_file_or_directory ||
+		    error == std::errc::permission_denied || error == std::errc::operation_not_permitted) {
+			return howdy::test::Skip("cannot inspect /proc/self/fd for descriptor leaks").exit_code;
+		}
+		if (!Expect(!error && entries != fs::directory_iterator{},
+		            "inspect open descriptor list")) {
+			return 1;
+		}
+		return TestRejections(config, model, true) ? 0 : 1;
 	}
 
 	auto ExhaustDescriptorsAndReceive(int receiver_fd) -> int {
@@ -243,8 +272,10 @@ namespace {
 				_exit(ExhaustDescriptorsAndReceive(pair.receiver.Get()));
 			}
 			int status = 0;
-			ok &= Expect(child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) &&
-			                 WEXITSTATUS(status) == EXIT_SUCCESS,
+			ok &= Expect(child > 0 && howdy::native::RetryOnEintr([&] -> pid_t {
+				                          return waitpid(child, &status, 0);
+			                          }) == child &&
+			                 WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS,
 			             label);
 		}
 		return ok;
@@ -328,7 +359,12 @@ namespace {
 
 }  // namespace
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int try {
+	if (argc != 1) {
+		return argc == 2 && std::string_view(std::span(argv, 2U).back()) == "--leaks"
+		           ? TestDescriptorLeaks()
+				   : 1;
+	}
 	const auto     config_path = fs::current_path() / "howdy-runtime-descriptor-message-config";
 	const auto     model_path  = fs::current_path() / "howdy-runtime-descriptor-message-model";
 	bool           ok          = Expect(howdy::test::WriteFile(config_path, "config") &&
@@ -340,13 +376,16 @@ auto main() -> int {
 
 	ok &= TestRoundTrips(config, model);
 	ok &= TestSendRefusesBrokenMessages(config, model);
-	ok &= TestRejections(config, model);
+	ok &= TestRejections(config, model, false);
 	ok &= TestTruncatedZeroBytePacketIsInvalid(config);
 	ok &= TestEmptyAndClosed();
 	ok &= TestDecoderBounds();
 
 	std::error_code error;
-	fs::remove(config_path, error);
-	fs::remove(model_path, error);
+	ok &= Expect(fs::remove(config_path, error), "remove config fixture");
+	ok &= Expect(fs::remove(model_path, error), "remove model fixture");
 	return ok ? 0 : 1;
+} catch (const std::exception &error) {
+	std::cerr << "FAIL: " << error.what() << '\n';
+	return 1;
 }

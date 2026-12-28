@@ -11,6 +11,14 @@ target_link_libraries(howdy_config_utils_test PRIVATE howdy_config
   howdy_base howdy_config_file howdy_config_schema howdy_support
 )
 
+add_test(NAME native-config-utils-dutch COMMAND howdy_config_utils_test --dutch)
+add_test(NAME native-config-utils-permissions COMMAND howdy_config_utils_test --permissions)
+add_test(NAME native-config-utils-proc-locks COMMAND howdy_config_utils_test --proc-locks)
+set_tests_properties(
+  native-config-utils-dutch native-config-utils-permissions native-config-utils-proc-locks
+  PROPERTIES SKIP_RETURN_CODE 77
+)
+
 # The fuzz entry, run over fixed inputs so every build exercises it.
 howdy_add_native_test(
  howdy_config_key_file_fuzz_replay
@@ -90,6 +98,9 @@ target_link_libraries(
   howdy_config_reader_test PRIVATE
     howdy_config PkgConfig::INIREADER howdy_base howdy_config_schema howdy_support
 )
+
+add_test(NAME native-config-reader-dutch COMMAND howdy_config_reader_test --dutch)
+set_tests_properties(native-config-reader-dutch PROPERTIES SKIP_RETURN_CODE 77)
 
 howdy_add_native_test(
  howdy_config_fault_matrix_test

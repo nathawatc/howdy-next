@@ -15,7 +15,6 @@
 #include <string>
 #include <utility>
 
-#include <stdlib.h>
 
 #include <opencv2/core/cvstd_wrapper.hpp>
 #include <opencv2/core/types.hpp>
@@ -148,8 +147,7 @@ namespace howdy::test::face_model {
 		                           const std::string &conflicting_engine) -> bool {
 			bool ok = true;
 			for (const bool preconfigure : {false, true}) {
-				const ScopedEnvironment environment(kDnnEngineEnv);
-				setenv(kDnnEngineEnv, conflicting_engine.c_str(), 1);
+				const ScopedEnvironment environment(kDnnEngineEnv, conflicting_engine);
 				if (preconfigure) {
 					ok &= Expect(howdy::native::ConfigureFaceModelEnvironment(),
 					             "DNN engine can be configured before parallel initialization");

@@ -5,17 +5,21 @@
 #include "support/file_security.hpp"
 #include "support/secure_open.hpp"
 #include "support/trust_policy.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>
 #include <array>
 #include <expected>
 #include <filesystem>
+#include <iostream>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 
+#include <stdlib.h>
 #include <unistd.h>
 
 #include <opencv2/core/exception.hpp>
@@ -181,11 +185,43 @@ namespace {
 		return ok;
 	}
 
+	auto TestUnreadableModel() -> int {
+		namespace fs = std::filesystem;
+		using howdy::native::OpenCvModelStatus;
+		if (geteuid() == 0) {
+			return howdy::test::Skip("unreadable model check requires a non-root user").exit_code;
+		}
+		auto root = (fs::current_path() / "howdy-model-permissions-XXXXXX").string();
+		if (!Expect(mkdtemp(root.data()) != nullptr, "create model permission fixture")) {
+			return 1;
+		}
+		const howdy::test::TemporaryDirectory cleanup(root);
+		const auto                            unreadable = cleanup.Path() / "unreadable.onnx";
+		const auto path = howdy::native::AbsolutePath::Parse(unreadable.native());
+		if (!path || !WriteFile(unreadable, kNonPlaceholderFixture) ||
+		    chmod(unreadable.c_str(), 0) != 0) {
+			std::cerr << "FAIL: create unreadable model fixture\n";
+			return 1;
+		}
+		const auto result = howdy::native::CheckOpencvModelReadiness(*path, "Model file", geteuid(),
+		                                                             {cleanup.Path()});
+		return Expect(result.status == OpenCvModelStatus::kInsecure &&
+		                  result.error_message.contains("Failed to open"),
+		              "unreadable model fails at open")
+		           ? 0
+				   : 1;
+	}
 }  // namespace
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int {
 	namespace fs = std::filesystem;
 	using howdy::native::OpenCvModelStatus;
+	if (argc == 2 && std::string_view(std::span(argv, 2U).back()) == "--permissions") {
+		return TestUnreadableModel();
+	}
+	if (argc != 1) {
+		return 2;
+	}
 
 	bool            ok        = true;
 	const auto      temp_root = fs::current_path() / "howdy-model-file-test";
@@ -287,17 +323,6 @@ auto main() -> int {
 	                 world_writable_readiness.error_message.contains("world-writable"),
 	             "world-writable-only model remains insecure");
 	ok &= Expect(chmod(insecure.c_str(), 0644) == 0, "restore insecure model mode");
-
-	const auto unreadable = temp_root / "unreadable.onnx";
-	ok &= Expect(WriteFile(unreadable, kNonPlaceholderFixture), "write unreadable model");
-	ok &= Expect(chmod(unreadable.c_str(), 0000) == 0, "make model unreadable");
-	if (geteuid() != 0) {
-		const auto unreadable_readiness = Readiness(unreadable);
-		ok &= Expect(unreadable_readiness.status == OpenCvModelStatus::kInsecure &&
-		                 unreadable_readiness.error_message.contains("Failed to open"),
-		             "unreadable model fails at open");
-	}
-	ok &= Expect(chmod(unreadable.c_str(), 0644) == 0, "restore unreadable model mode");
 
 	const auto directory = temp_root / "directory.onnx";
 	fs::create_directory(directory, ec);

@@ -189,88 +189,81 @@ namespace {
 		return ok;
 	}
 
-	auto ExpectAuthenticationPreservesHostLocaleState() -> bool {
-		EligibilityFlowFixture fixture;
-		auto                   dependencies = MakeEligibilityFlowDependencies(&fixture);
+}  // namespace
 
-		ConversationState     state;
-		struct pam_conv const conversation{
-		    .conv        = TestConversation,
-		    .appdata_ptr = &state,
-		};
-		ScopedPamHandle pam_handle;
-		bool            ok = true;
-		ok &=
-		    Expect(pam_handle.Start(&conversation) == PAM_SUCCESS, "locale test starts PAM handle");
-		if (pam_handle.Get() == nullptr) {
-			return false;
-		}
+auto ExpectAuthenticationPreservesHostLocaleState(const char *environment_locale) -> bool {
+	EligibilityFlowFixture fixture;
+	auto                   dependencies = MakeEligibilityFlowDependencies(&fixture);
 
-		ScopedEnv const   lc_all("LC_ALL");
-		const char       *initial_locale_ptr = std::setlocale(LC_ALL, nullptr);
-		const std::string initial_locale = initial_locale_ptr == nullptr ? "" : initial_locale_ptr;
-		const char       *initial_domain_ptr = textdomain(nullptr);
-		const std::string initial_domain = initial_domain_ptr == nullptr ? "" : initial_domain_ptr;
-		const char       *host_environment_locale = "C.UTF-8";
-		if (std::setlocale(LC_ALL, host_environment_locale) == nullptr) {
-			host_environment_locale = "C.utf8";
-		}
-		const bool locale_available = std::setlocale(LC_ALL, host_environment_locale) != nullptr;
-		if (locale_available) {
-			setenv("LC_ALL", host_environment_locale, 1);
-		}
-		ok &= Expect(std::setlocale(LC_ALL, "C") != nullptr, "locale integration enters C locale");
-		textdomain("pam-host-test-domain");
-		const std::string host_locale = std::setlocale(LC_ALL, nullptr);
-		const std::string host_domain = textdomain(nullptr);
-
-		const auto expect_host_state = [&](const char *scenario) -> void {
-			if (locale_available) {
-				ok &= Expect(std::string(std::setlocale(LC_ALL, nullptr)) == host_locale,
-				             std::string(scenario) + ": authentication restores host locale");
-			}
-			ok &= Expect(std::string(textdomain(nullptr)) == host_domain,
-			             std::string(scenario) + ": authentication restores host gettext domain");
-		};
-
-		ok &= Expect(RunAuthenticationEntrypoint(pam_handle.Get(), {}, true,
-		                                         {
-		                                             .context      = &dependencies,
-		                                             .authenticate = IdentifyForTest,
-		                                         }) == PAM_SUCCESS,
-		             "successful authentication enters locale test flow");
-		expect_host_state("successful authentication");
-
-		fixture.runtime.disabled = true;
-		ok &= Expect(RunAuthenticationEntrypoint(
-		                 pam_handle.Get(), {}, true,
-		                 {.context = &dependencies, .authenticate = IdentifyForTest}) ==
-		                 PAM_AUTHINFO_UNAVAIL,
-		             "disabled early return preserves PAM behavior in locale test");
-		expect_host_state("disabled early return");
-
-		fixture.runtime.disabled      = false;
-		fixture.eligibility.readiness = {
-		    .status        = howdy::native::UserModelStatus::kInsecurePath,
-		    .error_message = "locale test model failure",
-		};
-		ok &= Expect(RunAuthenticationEntrypoint(
-		                 pam_handle.Get(), {}, true,
-		                 {.context = &dependencies, .authenticate = IdentifyForTest}) ==
-		                 PAM_AUTHINFO_UNAVAIL,
-		             "model failure returns through locale test flow");
-		expect_host_state("model failure");
-
-		if (!initial_domain.empty()) {
-			textdomain(initial_domain.c_str());
-		}
-		if (!initial_locale.empty()) {
-			ok &= Expect(std::setlocale(LC_ALL, initial_locale.c_str()) != nullptr,
-			             "locale integration restores initial locale");
-		}
-		return ok;
+	ConversationState     state;
+	struct pam_conv const conversation{
+	    .conv        = TestConversation,
+	    .appdata_ptr = &state,
+	};
+	ScopedPamHandle pam_handle;
+	bool            ok = true;
+	ok &= Expect(pam_handle.Start(&conversation) == PAM_SUCCESS, "locale test starts PAM handle");
+	if (pam_handle.Get() == nullptr) {
+		return false;
 	}
 
+	ScopedEnv const   lc_all("LC_ALL");
+	const char       *initial_locale_ptr = std::setlocale(LC_ALL, nullptr);
+	const std::string initial_locale     = initial_locale_ptr == nullptr ? "" : initial_locale_ptr;
+	const char       *initial_domain_ptr = textdomain(nullptr);
+	const std::string initial_domain     = initial_domain_ptr == nullptr ? "" : initial_domain_ptr;
+	if (!Expect(!initial_locale.empty() && !initial_domain.empty() &&
+	                setenv("LC_ALL", environment_locale, 1) == 0 &&
+	                std::setlocale(LC_ALL, "C") != nullptr &&
+	                textdomain("pam-host-test-domain") != nullptr,
+	            "set authentication locale and domain")) {
+		return false;
+	}
+	const std::string host_locale = std::setlocale(LC_ALL, nullptr);
+	const std::string host_domain = textdomain(nullptr);
+
+	const auto expect_host_state = [&](const char *scenario) -> void {
+		ok &= Expect(std::string(std::setlocale(LC_ALL, nullptr)) == host_locale,
+		             std::string(scenario) + ": authentication restores host locale");
+		ok &= Expect(std::string(textdomain(nullptr)) == host_domain,
+		             std::string(scenario) + ": authentication restores host gettext domain");
+	};
+
+	ok &= Expect(RunAuthenticationEntrypoint(pam_handle.Get(), {}, true,
+	                                         {
+	                                             .context      = &dependencies,
+	                                             .authenticate = IdentifyForTest,
+	                                         }) == PAM_SUCCESS,
+	             "successful authentication enters locale test flow");
+	expect_host_state("successful authentication");
+
+	fixture.runtime.disabled = true;
+	ok &= Expect(
+	    RunAuthenticationEntrypoint(pam_handle.Get(), {}, true,
+		                            {.context = &dependencies, .authenticate = IdentifyForTest}) ==
+	        PAM_AUTHINFO_UNAVAIL,
+	    "disabled early return preserves PAM behavior in locale test");
+	expect_host_state("disabled early return");
+
+	fixture.runtime.disabled      = false;
+	fixture.eligibility.readiness = {
+	    .status        = howdy::native::UserModelStatus::kInsecurePath,
+	    .error_message = "locale test model failure",
+	};
+	ok &= Expect(
+	    RunAuthenticationEntrypoint(pam_handle.Get(), {}, true,
+		                            {.context = &dependencies, .authenticate = IdentifyForTest}) ==
+	        PAM_AUTHINFO_UNAVAIL,
+	    "model failure returns through locale test flow");
+	expect_host_state("model failure");
+
+	ok &= Expect(textdomain(initial_domain.c_str()) != nullptr, "restore host domain");
+	ok &= Expect(std::setlocale(LC_ALL, initial_locale.c_str()) != nullptr,
+	             "locale integration restores initial locale");
+	return ok;
+}
+
+namespace {
 	auto ExpectAuthenticationEligibilityIntegration() -> bool {
 		EligibilityFlowFixture fixture;
 		auto                   dependencies = MakeEligibilityFlowDependencies(&fixture);
@@ -845,7 +838,7 @@ auto RunAuthFlowIntegrationTests() -> bool {
 	ok &= ExpectRuntimeLoadFailurePaths();
 	ok &= ExpectPromptResultMapping();
 	ok &= ExpectProductionPromptComposition();
-	ok &= ExpectAuthenticationPreservesHostLocaleState();
+	ok &= ExpectAuthenticationPreservesHostLocaleState("C");
 	ok &= ExpectAuthenticationEligibilityIntegration();
 	return ok;
 }

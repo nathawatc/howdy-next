@@ -109,10 +109,10 @@ function(run_configure name)
   )
 
   if(ARG_EXPECT_FAILURE)
-    if(result EQUAL 0)
+    if(NOT result STREQUAL "1")
       message(
         FATAL_ERROR
-        "Case '${name}' expected configure failure, but succeeded:\n"
+        "Case '${name}' expected configure failure, got ${result}:\n"
         "${output}\n${error}"
       )
     endif()

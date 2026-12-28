@@ -20,7 +20,8 @@ target_compile_definitions(
  PRIVATE HOWDY_TEST_LOCALEDIR="${PROJECT_BINARY_DIR}/src/pam/po"
 )
 add_dependencies(pam_status_mapping_test howdy-gmo)
-set_tests_properties(pam-status-mapping PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME pam-status-mapping-thai COMMAND pam_status_mapping_test --thai)
+set_tests_properties(pam-status-mapping-thai PROPERTIES SKIP_RETURN_CODE 77)
 
 howdy_add_pam_test(
  pam_confirmation_message_test
@@ -47,6 +48,8 @@ howdy_add_pam_test(
  module/auth_flow_helpers_test.cpp
  module/auth_flow_integration_test.cpp
 )
+add_test(NAME pam-auth-flow-helpers-utf8 COMMAND pam_auth_flow_helpers_test --utf8)
+set_tests_properties(pam-auth-flow-helpers-utf8 PROPERTIES SKIP_RETURN_CODE 77)
 # Lets auth-flow tests simulate module-context PAM_AUTHTOK items via pam_get_item.
 target_link_options(
  pam_auth_flow_helpers_test
@@ -58,6 +61,8 @@ howdy_add_pam_test(
  pam-message-locale
  runtime/message_locale_test.cpp
 )
+add_test(NAME pam-message-locale-utf8 COMMAND pam_message_locale_test --utf8)
+set_tests_properties(pam-message-locale-utf8 PROPERTIES SKIP_RETURN_CODE 77)
 
 howdy_add_pam_test(
  pam_environment_test
@@ -82,6 +87,8 @@ howdy_add_pam_test(
  pam-child-spawn
  runtime/child_spawn_test.cpp
 )
+add_test(NAME pam-child-spawn-pidfd COMMAND pam_child_spawn_test --pidfd-spawn)
+set_tests_properties(pam-child-spawn-pidfd PROPERTIES SKIP_RETURN_CODE 77)
 # Lets the test stand in for a kernel without clone3 or a pidfd_getpid that fails; harmless
 # where glibc has no pidfd_spawn.
 target_link_options(
@@ -110,6 +117,9 @@ howdy_add_pam_test(
  pam-compare-process-runtime
  runtime/compare_process_runtime_test.cpp
 )
+add_test(NAME pam-compare-process-runtime-pidfd
+         COMMAND pam_compare_process_runtime_test --pidfd-spawn)
+set_tests_properties(pam-compare-process-runtime-pidfd PROPERTIES SKIP_RETURN_CODE 77)
 target_link_options(
  pam_compare_process_runtime_test
  PRIVATE
@@ -143,6 +153,10 @@ howdy_add_pam_test(
  prompt/native_prompt_input_test.cpp
  prompt/native_prompt_pty_test.cpp
 )
+foreach(mode IN ITEMS fifo pty terminal tty-alias)
+  add_test(NAME pam-native-prompt-${mode} COMMAND pam_native_prompt_conversation_test --${mode})
+  set_tests_properties(pam-native-prompt-${mode} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
 
 howdy_add_pam_test(
  pam_observed_prompt_conversation_test

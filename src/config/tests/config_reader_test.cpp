@@ -1,26 +1,70 @@
 #include "base/face_metric.hpp"
 #include "config_reader/internal.hpp"
 #include "config_schema/config_schema.hpp"
+#include "config_test/dutch_locale.hpp"
 #include "config_validation/internal.hpp"
 #include "runtime_config_loader/internal.hpp"
 #include "support/capture_device_path.hpp"
 #include "test_support.hpp"
 
-#include <clocale>
-#include <iostream>
-#include <optional>
+#include <cstddef>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
 
 	using howdy::test::Expect;
 	using howdy::test::ExpectNear;
-	using howdy::test::ScopedEnvironmentVariable;
+
+	auto ExpectDefaultFloatConfig(const std::string &label) -> bool {
+		using howdy::native::config_schema::OptionId;
+		const std::string default_floats_ini = "[video]\n"
+		                                       "clahe_clip_limit = 1.25\n"
+		                                       "[face]\n"
+		                                       "yunet_score_threshold = 0.8845\n"
+		                                       "yunet_nms_threshold = 0.3\n"
+		                                       "sface_threshold = 0.6942\n";
+
+		bool                              defaults_ok = true;
+		howdy::native::ConfigReader const defaults(default_floats_ini);
+		defaults_ok &= Expect(defaults.Ok(), label + ": default float config parses");
+		defaults_ok &=
+		    ExpectNear(howdy::native::ParseConfigFloatStrict("1.25").value_or(0.0F), 1.25F, 0.0001F,
+			           label + ": strict float parser accepts dot decimal");
+		defaults_ok &= Expect(!howdy::native::ParseConfigFloatStrict("1,25").has_value(),
+		                      label + ": strict float parser rejects comma decimal");
+		defaults_ok &= Expect(!howdy::native::ValidateRuntimeConfig(defaults).has_value(),
+		                      label + ": default float config validates");
+		defaults_ok &=
+		    ExpectNear(howdy::native::ReadRuntimeFloat(defaults, OptionId::kVideoClaheClipLimit),
+			           1.25F, 0.0001F, label + ": clahe_clip_limit keeps dot decimal value");
+		defaults_ok &= ExpectNear(
+		    howdy::native::ReadRuntimeFloat(defaults, OptionId::kFaceYunetScoreThreshold), 0.8845F,
+		    0.0001F, label + ": yunet_score_threshold keeps dot decimal value");
+		defaults_ok &=
+		    ExpectNear(howdy::native::ReadRuntimeFloat(defaults, OptionId::kFaceYunetNmsThreshold),
+			           0.3F, 0.0001F, label + ": yunet_nms_threshold keeps dot decimal value");
+		defaults_ok &= ExpectNear(
+		    howdy::native::ReadSfaceThreshold(defaults, howdy::native::FaceMetric::kCosine),
+		    0.6942F, 0.0001F, label + ": sface_threshold keeps dot decimal value");
+		return defaults_ok;
+	}
 
 }  // namespace
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int {
+	if (argc != 1) {
+		if (!Expect(argc == 2 &&
+		                std::string_view(std::span(argv, static_cast<std::size_t>(argc)).back()) ==
+		                    "--dutch",
+		            "expected no argument or --dutch")) {
+			return 1;
+		}
+		return howdy::test::RunWithDutchNumericLocale(ExpectDefaultFloatConfig);
+	}
+
 	bool ok = true;
 	using howdy::native::config_schema::OptionId;
 
@@ -121,6 +165,7 @@ auto main() -> int {
 	                                              "detection_notice = true\n"
 	                                              "no_confirmation = false\n"
 	                                              "abort_if_ssh = invalid\n");
+	ok &= Expect(typed_bools.Ok(), "boolean fixture parses before typed reads");
 	ok &= Expect(howdy::native::ReadRuntimeBool(typed_bools, OptionId::kCoreDetectionNotice),
 	             "generic bool reader accepts true");
 	ok &= Expect(!howdy::native::ReadRuntimeBool(typed_bools, OptionId::kCoreNoConfirmation),
@@ -134,6 +179,7 @@ auto main() -> int {
 	                                                     "frame_height = 8192\n"
 	                                                     "exposure = -1\n"
 	                                                     "device_fps = 480\n");
+	ok &= Expect(integer_boundaries.Ok(), "integer boundary fixture parses");
 	ok &= Expect(howdy::native::ReadRuntimeInt(integer_boundaries, OptionId::kVideoTimeout) == 1,
 	             "generic int reader accepts minimum");
 	ok &= Expect(howdy::native::ReadRuntimeInt(integer_boundaries, OptionId::kVideoFrameHeight) ==
@@ -151,6 +197,7 @@ auto main() -> int {
 	howdy::native::ConfigReader const float_boundaries("[video]\n"
 	                                                   "dark_threshold = 0\n"
 	                                                   "max_height = 4096\n");
+	ok &= Expect(float_boundaries.Ok(), "float boundary fixture parses");
 	ok &=
 	    ExpectNear(howdy::native::ReadRuntimeFloat(float_boundaries, OptionId::kVideoDarkThreshold),
 		           0.0F, 0.0001F, "generic float reader accepts minimum");
@@ -160,6 +207,7 @@ auto main() -> int {
 
 	const auto &metric_option =
 	    howdy::native::config_schema::RuntimeConfigOption(OptionId::kFaceSfaceMetric);
+	ok &= Expect(!metric_option.choices.empty(), "metric schema provides choices to test");
 	for (const auto choice : metric_option.choices) {
 		howdy::native::ConfigReader const choice_reader(
 		    "[face]\nsface_metric = " + std::string(choice) + "\n");
@@ -177,6 +225,7 @@ auto main() -> int {
 	                 "l2norm",
 	             "generic string reader normalizes schema choice");
 	howdy::native::ConfigReader const invalid_metric("[face]\nsface_metric = invalid\n");
+	ok &= Expect(invalid_metric.Ok(), "invalid metric is syntactically valid INI");
 	ok &= Expect(howdy::native::ReadRuntimeString(invalid_metric, OptionId::kFaceSfaceMetric) ==
 	                 howdy::native::config_schema::RuntimeDefaultString(OptionId::kFaceSfaceMetric),
 	             "generic string reader falls back for invalid choice");
@@ -197,58 +246,7 @@ auto main() -> int {
 		             std::string("strict float parser rejects ") + value);
 	}
 
-	const std::string default_floats_ini = "[video]\n"
-	                                       "clahe_clip_limit = 1.25\n"
-	                                       "[face]\n"
-	                                       "yunet_score_threshold = 0.8845\n"
-	                                       "yunet_nms_threshold = 0.3\n"
-	                                       "sface_threshold = 0.6942\n";
-
-	auto const expect_default_float_config = [&](const std::string &label) -> bool {
-		bool                              defaults_ok = true;
-		howdy::native::ConfigReader const defaults(default_floats_ini);
-		defaults_ok &= Expect(defaults.Ok(), label + ": default float config parses");
-		defaults_ok &=
-		    ExpectNear(howdy::native::ParseConfigFloatStrict("1.25").value_or(0.0F), 1.25F, 0.0001F,
-			           label + ": strict float parser accepts dot decimal");
-		defaults_ok &= Expect(!howdy::native::ParseConfigFloatStrict("1,25").has_value(),
-		                      label + ": strict float parser rejects comma decimal");
-		defaults_ok &= Expect(!howdy::native::ValidateRuntimeConfig(defaults).has_value(),
-		                      label + ": default float config validates");
-		defaults_ok &=
-		    ExpectNear(howdy::native::ReadRuntimeFloat(defaults, OptionId::kVideoClaheClipLimit),
-			           1.25F, 0.0001F, label + ": clahe_clip_limit keeps dot decimal value");
-		defaults_ok &= ExpectNear(
-		    howdy::native::ReadRuntimeFloat(defaults, OptionId::kFaceYunetScoreThreshold), 0.8845F,
-		    0.0001F, label + ": yunet_score_threshold keeps dot decimal value");
-		defaults_ok &=
-		    ExpectNear(howdy::native::ReadRuntimeFloat(defaults, OptionId::kFaceYunetNmsThreshold),
-			           0.3F, 0.0001F, label + ": yunet_nms_threshold keeps dot decimal value");
-		defaults_ok &= ExpectNear(
-		    howdy::native::ReadSfaceThreshold(defaults, howdy::native::FaceMetric::kCosine),
-		    0.6942F, 0.0001F, label + ": sface_threshold keeps dot decimal value");
-		return defaults_ok;
-	};
-
-	ok &= expect_default_float_config("C locale");
-
-	const char *current_locale = std::setlocale(LC_ALL, nullptr);
-	const auto  previous_locale =
-	    current_locale == nullptr ? std::optional<std::string>() : std::string(current_locale);
-	{
-		const ScopedEnvironmentVariable lc_all("LC_ALL");
-		const ScopedEnvironmentVariable lang("LANG", "C");
-		const ScopedEnvironmentVariable lc_numeric("LC_NUMERIC", "nl_NL.UTF-8");
-		if (std::setlocale(LC_ALL, "") != nullptr) {
-			ok &= expect_default_float_config("LC_NUMERIC=nl_NL.UTF-8");
-		} else {
-			std::cerr << "SKIP: nl_NL.UTF-8 locale is not generated\n";
-		}
-	}
-	if (previous_locale.has_value()) {
-		ok &= Expect(std::setlocale(LC_ALL, previous_locale->c_str()) != nullptr,
-		             "restore original locale");
-	}
+	ok &= ExpectDefaultFloatConfig("C locale");
 
 	const std::vector<std::string> invalid_float_values = {
 	    "1,25", "1.25abc", "nan", "+inf", "-inf", "inf",
@@ -266,7 +264,7 @@ auto main() -> int {
 
 	howdy::native::ConfigReader const broken_syntax("[unterminated\n");
 	ok &= Expect(!broken_syntax.Ok(), "broken syntax config should fail parse");
-	ok &= Expect(broken_syntax.ParseError() != 0, "parse_error is non-zero for broken syntax");
+	ok &= Expect(broken_syntax.ParseError() == 1, "parse_error identifies the broken first line");
 
 	howdy::native::ConfigReader const invalid("[face]\n"
 	                                          "sface_metric = weird\n"
@@ -410,13 +408,14 @@ auto main() -> int {
 	             "ConfigReader::GetInt parses 08 as decimal 8");
 
 	const howdy::native::ConfigReader hex_int("[video]\ntimeout = 0x10\n");
-	ok &= Expect(howdy::native::ValidateRuntimeConfig(hex_int).has_value(),
+	ok &= Expect(hex_int.Ok() && howdy::native::ValidateRuntimeConfig(hex_int).has_value(),
 	             "hex integer literal fails validation");
 	ok &= Expect(hex_int.GetInt("video", "timeout", 4) == 4,
 	             "ConfigReader::GetInt rejects hex literal and returns fallback");
 
 	const howdy::native::ConfigReader double_sign_float("[video]\nclahe_clip_limit = +-0.0\n");
-	ok &= Expect(howdy::native::ValidateRuntimeConfig(double_sign_float).has_value(),
+	ok &= Expect(double_sign_float.Ok() &&
+	                 howdy::native::ValidateRuntimeConfig(double_sign_float).has_value(),
 	             "+-0.0 float fails strict validation");
 
 	return ok ? 0 : 1;

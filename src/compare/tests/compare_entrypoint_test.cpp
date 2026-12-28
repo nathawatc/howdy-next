@@ -6,12 +6,14 @@
 #include "protocol/compare_descriptors.hpp"
 #include "protocol/compare_exit.hpp"
 #include "protocol/compare_verdict.hpp"
+#include "support/eintr.hpp"
 #include "support/scoped_fd.hpp"
 #include "test_support.hpp"
 
 #include <array>
 #include <cerrno>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <sstream>
@@ -42,8 +44,7 @@ namespace {
 	auto PrepareFixture(const fs::path &root) -> bool {
 		std::error_code error;
 		fs::remove_all(root, error);
-		error.clear();
-		if (!fs::create_directories(root / "models", error) || error) {
+		if (error || !fs::create_directories(root / "models", error)) {
 			return false;
 		}
 		fs::copy_file(HOWDY_PACKAGED_CONFIG_PATH, root / "config.ini",
@@ -147,6 +148,16 @@ namespace {
 		return ok;
 	}
 
+	auto ReadOptionalVerdict(const howdy::native::ScopedFd &peer, int &verdict) -> bool {
+		unsigned char byte     = 0;
+		const auto    received = read(peer.Get(), &byte, 1);
+		if (received == 1) {
+			verdict = byte;
+			return true;
+		}
+		return howdy::test::Expect(received < 0 && errno == EAGAIN, "inspect verdict socket");
+	}
+
 	// PAM hands compare the config at fd 4 and the model at fd 5 next to the verdict socket at
 	// fd 3, all announced in the environment. Compare loads from them, closes them, reports its
 	// exit code on the verdict socket, and fails closed on any mix it does not expect.
@@ -190,15 +201,19 @@ namespace {
 		    config_arguments.at(3).data(),
 		};
 		// Decoys for the verdict descriptor: an ordinary file and a stream socket.
-		auto decoy_template = std::to_array("/tmp/howdy-verdict-decoy-XXXXXX");
-		const howdy::native::ScopedFd decoy(
-		    howdy::test::compare::RaiseAboveProtocol(mkstemp(decoy_template.data())).Release());
-		(void)unlink(decoy_template.data());
+		auto                    decoy_template = std::to_array("/tmp/howdy-verdict-decoy-XXXXXX");
+		howdy::native::ScopedFd temporary(mkstemp(decoy_template.data()));
+		if (!Expect(temporary.Valid() && unlink(decoy_template.data()) == 0,
+		            "create anonymous verdict decoy")) {
+			return false;
+		}
+		const auto         decoy = howdy::test::compare::RaiseAboveProtocol(temporary.Release());
 		std::array<int, 2> stream{-1, -1};
-		ok &=
-		    Expect(decoy.Valid() && socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK,
-			                                   0, stream.data()) == 0,
-			       "create verdict decoys");
+		if (!Expect(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0,
+		                       stream.data()) == 0,
+		            "create stream verdict decoy")) {
+			return false;
+		}
 		const auto stream_peer = howdy::test::compare::RaiseAboveProtocol(stream.at(0));
 		const auto stream_end  = howdy::test::compare::RaiseAboveProtocol(stream.at(1));
 
@@ -259,10 +274,7 @@ namespace {
 			outcome.diagnostics = errors.str();
 			outcome.config_open = DescriptorOpen(descriptors::kConfigFd);
 			outcome.model_open  = DescriptorOpen(descriptors::kModelFd);
-			unsigned char byte  = 0;
-			if (read(pair.pam_end.Get(), &byte, 1) == 1) {
-				outcome.verdict = byte;
-			}
+			ok &= ReadOptionalVerdict(pair.pam_end, outcome.verdict);
 			return outcome;
 		};
 		const auto aborted = [](const Outcome &outcome, std::string_view diagnostic) -> bool {
@@ -683,8 +695,11 @@ namespace {
 			if (child == 0) {
 				struct sigaction default_pipe{};
 				default_pipe.sa_handler = SIG_DFL;
-				sigemptyset(&default_pipe.sa_mask);
-				if (sigaction(SIGPIPE, &default_pipe, nullptr) != 0) {
+				sigset_t unblocked{};
+				if (sigemptyset(&default_pipe.sa_mask) != 0 ||
+				    sigaction(SIGPIPE, &default_pipe, nullptr) != 0 ||
+				    sigemptyset(&unblocked) != 0 || sigaddset(&unblocked, SIGPIPE) != 0 ||
+				    sigprocmask(SIG_UNBLOCK, &unblocked, nullptr) != 0) {
 					_exit(EXIT_FAILURE);
 				}
 				auto                      pair = howdy::test::compare::MakeVerdictPair();
@@ -698,18 +713,25 @@ namespace {
 				config_env.Set(descriptors::kConfigEnvironmentValue);
 				model_env.Set(descriptors::kModelEnvironmentValue);
 
-				pair.pam_end.Reset();
+				if (!pair.pam_end.Close()) {
+					_exit(EXIT_FAILURE);
+				}
 				const int status = howdy::native::RunCompareEntrypoint(
 				    static_cast<int>(argv.size()), argv.data(), owner);
 				struct sigaction after_pipe{};
+				sigset_t         after_mask{};
 				const bool       restored = sigaction(SIGPIPE, nullptr, &after_pipe) == 0 &&
-				                            after_pipe.sa_handler == SIG_DFL;
+				                            after_pipe.sa_handler == SIG_DFL &&
+				                            sigprocmask(SIG_SETMASK, nullptr, &after_mask) == 0 &&
+				                            sigismember(&after_mask, SIGPIPE) == 0;
 				_exit(status == static_cast<int>(CompareExit::kNoFaceModel) && restored
 				          ? EXIT_SUCCESS
 						  : EXIT_FAILURE);
 			}
 			int wait_status = 0;
-			ok &= Expect(child > 0 && waitpid(child, &wait_status, 0) == child &&
+			ok &= Expect(child > 0 && howdy::native::RetryOnEintr([&] -> pid_t {
+				                          return waitpid(child, &wait_status, 0);
+			                          }) == child &&
 			                 WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == EXIT_SUCCESS,
 			             "ReportVerdict handles closed verdict peer (EPIPE) without SIGPIPE death");
 		}
@@ -718,7 +740,7 @@ namespace {
 
 }  // namespace
 
-auto main() -> int {
+auto main() -> int try {
 	using howdy::test::Expect;
 
 	const fs::path root(HOWDY_COMPARE_NO_MODEL_ROOT);
@@ -735,4 +757,7 @@ auto main() -> int {
 	fs::remove_all(root, cleanup_error);
 	ok &= Expect(!cleanup_error, "clean compare no-model fixture");
 	return ok ? 0 : 1;
+} catch (const std::exception &error) {
+	std::cerr << "FAIL: " << error.what() << '\n';
+	return 1;
 }

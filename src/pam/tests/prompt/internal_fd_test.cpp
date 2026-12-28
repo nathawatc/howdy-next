@@ -576,7 +576,8 @@ namespace {
 		{
 			auto const invalid_pipe =
 			    howdy::pam::detail::CreateInternalPipe(O_CLOEXEC, &invalid_operations);
-			ok &= Expect(!howdy::pam::detail::InternalPipeValid(invalid_pipe),
+			ok &= Expect(invalid_context.raw_fds.front() > STDERR_FILENO &&
+			                 !howdy::pam::detail::InternalPipeValid(invalid_pipe),
 			             "invalid final pipe endpoint fails closed");
 		}
 		ok &= Expect(RecordedPipeDescriptorsAreClosed(invalid_context),
@@ -591,7 +592,8 @@ namespace {
 		{
 			auto const identical_pipe =
 			    howdy::pam::detail::CreateInternalPipe(O_CLOEXEC, &identical_operations);
-			ok &= Expect(!howdy::pam::detail::InternalPipeValid(identical_pipe) &&
+			ok &= Expect(identical_context.raw_fds.front() > STDERR_FILENO &&
+			                 !howdy::pam::detail::InternalPipeValid(identical_pipe) &&
 			                 identical_context.duplicate_calls == 0,
 			             "identical pipe endpoints fail closed before normalization");
 		}

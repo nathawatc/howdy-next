@@ -87,7 +87,8 @@
 				"outputOnFailure": true
 			},
 			"execution": {
-				"jobs": 0
+				"jobs": 0,
+				"noTestsAction": "error"
 			}
 		},
 		{
@@ -97,7 +98,8 @@
 				"outputOnFailure": true
 			},
 			"execution": {
-				"jobs": 0
+				"jobs": 0,
+				"noTestsAction": "error"
 			}
 		},
 		{
@@ -112,7 +114,8 @@
 				"outputOnFailure": true
 			},
 			"execution": {
-				"jobs": 1
+				"jobs": 1,
+				"noTestsAction": "error"
 			}
 		},
 		{
@@ -131,7 +134,8 @@
 				"outputOnFailure": true
 			},
 			"execution": {
-				"jobs": 0
+				"jobs": 0,
+				"noTestsAction": "error"
 			}
 		},
 		{
@@ -141,7 +145,8 @@
 				"outputOnFailure": true
 			},
 			"execution": {
-				"jobs": 0
+				"jobs": 0,
+				"noTestsAction": "error"
 			}
 		}
 	]

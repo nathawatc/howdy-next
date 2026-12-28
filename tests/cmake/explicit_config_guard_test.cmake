@@ -33,8 +33,8 @@ if(NOT plain_result EQUAL 0)
   message(FATAL_ERROR "The config defaults header must compile outside PAM:\n${plain_output}")
 endif()
 compile(pam_output pam_result -DHOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY)
-if(pam_result EQUAL 0)
-  message(FATAL_ERROR "The config defaults header compiled under "
+if(NOT pam_result STREQUAL "1")
+  message(FATAL_ERROR "Expected compiler rejection, got ${pam_result} under "
                       "HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY")
 endif()
 string(FIND "${pam_output}" "INV-PAM-CFG-001" position)

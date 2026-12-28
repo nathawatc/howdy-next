@@ -4,7 +4,7 @@
 #include "storage_readiness/user_model_status.hpp"
 #include "storage_readiness/user_model_types.hpp"
 #include "storage_test/user_models_test_support.hpp"
-#include "support/scoped_fd.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 #include "validated_test_values.hpp"
 
@@ -14,19 +14,19 @@
 #include <ctime>
 #include <filesystem>
 #include <functional>
-#include <iterator>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 
 #include <fcntl.h>
+#include <stdlib.h>
 #include <unistd.h>
 
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <sys/un.h>
 
 namespace howdy::test::user_models {
 
@@ -79,21 +79,21 @@ namespace howdy::test::user_models {
 		}
 
 		const auto model_path = models_dir / "alice.dat";
-		WhenSupported(
-		    mkfifo(model_path.c_str(), 0600) == 0,
-		    [&] -> void {
-			    const auto started = std::chrono::steady_clock::now();
-			    const auto result =
-			        store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
-			    const auto elapsed = std::chrono::steady_clock::now() - started;
-			    ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
-				             "FIFO model target is rejected");
-			    ok &= Expect(elapsed < std::chrono::seconds(1),
-				             "FIFO model target is rejected without blocking");
-			    ok &= Expect(fs::remove(model_path, ec), "remove FIFO model target");
-			    ec.clear();
-		    },
-		    "FIFO model target creation failed");
+		{
+			if (!Expect(mkfifo(model_path.c_str(), 0600) == 0, "create FIFO model target")) {
+				return false;
+			}
+			const auto started = std::chrono::steady_clock::now();
+			const auto result  = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
+			const auto elapsed = std::chrono::steady_clock::now() - started;
+			ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
+			             "FIFO model target is rejected");
+			ok &= Expect(elapsed < std::chrono::seconds(1),
+			             "FIFO model target is rejected without blocking");
+			if (!Expect(fs::remove(model_path), "remove FIFO model target")) {
+				return false;
+			}
+		}
 		ok &= Expect(WriteFile(model_path, "not-json"), "write malformed model file");
 		{
 			const auto result = store.InspectFile(howdy::test::RequireModelUser("alice"));
@@ -259,21 +259,18 @@ namespace howdy::test::user_models {
 		    "write symlink target model");
 		fs::remove(model_path, ec);
 		ec.clear();
-		WhenSupported(
-		    symlink(symlink_target.c_str(), model_path.c_str()) == 0,
-		    [&] -> void {
-			    const auto result =
-			        store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
-			    ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
-				             "symlinked model file is rejected");
-			    const auto inspect_result =
-			        store.InspectFile(howdy::test::RequireModelUser("alice"));
-			    ok &= Expect(inspect_result.status == howdy::native::UserModelStatus::kInsecurePath,
-				             "inspect rejects symlinked model file");
-			    ok &= Expect(fs::remove(model_path, ec), "remove symlinked model path");
-			    ec.clear();
-		    },
-		    "model symlink creation failed");
+		{
+			fs::create_symlink(symlink_target, model_path);
+			const auto result = store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
+			ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
+			             "symlinked model file is rejected");
+			const auto inspect_result = store.InspectFile(howdy::test::RequireModelUser("alice"));
+			ok &= Expect(inspect_result.status == howdy::native::UserModelStatus::kInsecurePath,
+			             "inspect rejects symlinked model file");
+			if (!Expect(fs::remove(model_path), "remove symlinked model path")) {
+				return false;
+			}
+		}
 		ok &= Expect(
 		    WriteFile(
 		        model_path,
@@ -282,18 +279,15 @@ namespace howdy::test::user_models {
 
 		fs::remove(model_path, ec);
 		ec.clear();
-		WhenSupported(
-		    symlink(model_path.c_str(), model_path.c_str()) == 0,
-		    [&] -> void {
-			    const auto result =
-			        store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
-			    ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
-				             "self-referential model symlink is rejected");
-			    ok &= Expect(unlink(model_path.c_str()) == 0,
-				             "remove self-referential model symlink");
-			    ec.clear();
-		    },
-		    "model symlink loop creation failed");
+		{
+			fs::create_symlink(model_path, model_path);
+			const auto result = store.ListEntries(howdy::test::RequireModelUser("alice"), backend);
+			ok &= Expect(result.status == howdy::native::UserModelStatus::kInsecurePath,
+			             "self-referential model symlink is rejected");
+			if (!Expect(fs::remove(model_path), "remove self-referential model symlink")) {
+				return false;
+			}
+		}
 		ok &= Expect(
 		    WriteFile(
 		        model_path,
@@ -328,18 +322,6 @@ namespace howdy::test::user_models {
 		}
 		ok &= Expect(fs::remove(hardlink_path, ec), "remove hard-linked model file");
 		ec.clear();
-
-		WhenSupported(
-		    geteuid() != 0,
-		    [&] -> void {
-			    ok &= Expect(chmod(model_path.c_str(), 0000) == 0, "make model file unreadable");
-			    const auto result =
-			        store.LoadModels(howdy::test::RequireModelUser("alice"), backend);
-			    ok &= Expect(result.status != howdy::native::UserModelStatus::kOk,
-				             "unreadable model file fails safely");
-			    ok &= Expect(chmod(model_path.c_str(), 0644) == 0, "restore unreadable model file");
-		    },
-		    "unreadable model file check while running as root");
 
 		ok &= Expect(chmod(models_dir.c_str(), 0775) == 0, "make models dir group-writable");
 		{
@@ -673,40 +655,110 @@ namespace howdy::test::user_models {
 
 		// Production() reads HOWDY_USER_MODELS_DIR (honoured while euid == uid) and requires owner
 		// UID 0; every other test builds an explicit store.
-		auto TestProductionStore() -> bool {
-			namespace fs = std::filesystem;
-			using howdy::native::UserModelStatus;
+		auto ListProduction(const std::filesystem::path &models_dir)
+		    -> howdy::native::UserModelListResult {
+			const howdy::test::ScopedEnvironmentVariable models_env("HOWDY_USER_MODELS_DIR",
+			                                                        models_dir.native());
+			return howdy::native::UserModelStore::Production().ListEntries(
+			    howdy::test::RequireModelUser("alice"), {});
+		}
 
-			bool            ok = true;
-			std::error_code ec;
-			const auto      list_production =
-			    [](const fs::path &models_dir) -> howdy::native::UserModelListResult {
-				const howdy::test::ScopedEnvironmentVariable models_env("HOWDY_USER_MODELS_DIR",
-				                                                        models_dir.native());
-				return howdy::native::UserModelStore::Production().ListEntries(
-				    howdy::test::RequireModelUser("alice"), {});
-			};
-
-			const auto missing = fs::path("/howdy-production-store-test-missing-models");
-			ok &= Expect(!fs::exists(missing, ec), "production test models dir is absent");
-			ok &= Expect(list_production(missing).status == UserModelStatus::kNoModelDirectory,
-			             "Production() resolves the models directory from HOWDY_USER_MODELS_DIR");
-
-			const auto temp_root  = fs::current_path() / "howdy-user-models-production-test";
-			const auto models_dir = temp_root / "models";
-			fs::remove_all(temp_root, ec);
-			fs::create_directories(models_dir, ec);
-			ok &=
-			    Expect(!ec && chmod(models_dir.c_str(), 0750) == 0, "create production models dir");
-			// A tree this process owns fails the UID 0 owner check unless the process is root.
-			if (geteuid() != 0) {
-				const auto result = list_production(models_dir);
-				ok &= Expect(result.status == UserModelStatus::kInsecurePath &&
-				                 result.error_message.contains("owned by UID 0"),
-				             "Production() requires models owned by UID 0");
+		auto TestProductionStore() -> int {
+			const std::filesystem::path missing("/howdy-production-store-test-missing-models");
+			struct stat                 root{};
+			if (!Expect(!std::filesystem::exists(std::filesystem::symlink_status(missing)),
+			            "production test models dir is absent") ||
+			    !Expect(stat("/", &root) == 0, "inspect production validation root")) {
+				return 1;
 			}
-			fs::remove_all(temp_root, ec);
-			return ok;
+			const auto result = ListProduction(missing);
+			if (root.st_uid != 0) {
+				return Skip("missing production directory lookup requires a root-owned /",
+				            Expect(result.status == native::UserModelStatus::kInsecurePath &&
+				                       result.error_message.contains("owned by UID 0"),
+				                   "reject untrusted production root"))
+				    .exit_code;
+			}
+			return Expect(result.status == native::UserModelStatus::kNoModelDirectory,
+			              "Production() resolves the models directory from HOWDY_USER_MODELS_DIR")
+			           ? 0
+					   : 1;
+		}
+
+		auto TestModelPermissions() -> int {
+			namespace fs = std::filesystem;
+			using native::UserModelStatus;
+			if (geteuid() == 0) {
+				return Skip("model ownership and access checks require a non-root user").exit_code;
+			}
+			auto root = (fs::current_path() / "howdy-user-models-permissions-XXXXXX").string();
+			if (!Expect(mkdtemp(root.data()) != nullptr, "create model permissions fixture")) {
+				return 1;
+			}
+			const TemporaryDirectory temp_guard(root);
+			const auto              &temp_root  = temp_guard.Path();
+			const auto               models_dir = temp_root / "models";
+			const auto               model_path = models_dir / "alice.dat";
+			fs::create_directory(models_dir);
+			bool ok = Expect(chmod(models_dir.c_str(), 0750) == 0, "create production models dir");
+			const auto result = ListProduction(models_dir);
+			ok &= Expect(result.status == UserModelStatus::kInsecurePath &&
+			                 result.error_message.contains("owned by UID 0"),
+			             "Production() requires models owned by UID 0");
+
+			const auto                user  = RequireModelUser("alice");
+			const auto                store = MakeTestStore(models_dir, temp_root);
+			native::NewUserModelEntry entry{
+			    .label     = "first",
+			    .backend   = "opencv_dnn_sface",
+			    .metric    = native::FaceMetric::kCosine,
+			    .model     = "sface.onnx",
+			    .encodings = {{0.1F, 0.2F}},
+			};
+			if (!Expect(store.AppendEntry(user, entry).status == UserModelStatus::kOk,
+			            "create model and namespace lock before permission checks")) {
+				return 1;
+			}
+			const auto before = ReadFile(model_path);
+			ok &= Expect(!before.empty() &&
+			                 store.LoadModels(user, entry.backend).status == UserModelStatus::kOk,
+			             "load model before permission checks");
+			ok &= Expect(chmod(model_path.c_str(), 0) == 0, "make model file unreadable");
+			ok &= Expect(store.LoadModels(user, entry.backend).status != UserModelStatus::kOk,
+			             "unreadable model file fails safely");
+			ok &= Expect(chmod(model_path.c_str(), 0600) == 0, "restore unreadable model file");
+
+			entry.label = "second";
+			const auto hooked =
+			    WithTestHooks(MakeTestStoreConfig(models_dir, temp_root),
+				              {
+			                      .before_lock = [&](const fs::path &path) -> void {
+				                      ok &= Expect(chmod(path.c_str(), 0) == 0,
+									               "make the model unreadable before the open");
+			                      },
+			                  });
+			const auto outcome = hooked.AppendEntry(user, entry);
+			ok &= Expect(outcome.status == UserModelStatus::kLockFailed &&
+			                 outcome.error_message.contains("Failed to open user model file") &&
+			                 outcome.error_message.contains(model_path.string()),
+			             "an unexpected open failure names the model file and errno");
+			ok &= Expect(chmod(model_path.c_str(), 0600) == 0, "restore model after open failure");
+			const auto snapshot = RequireSnapshot(store, "alice");
+			if (!snapshot) {
+				Expect(false, "inspect model before unwritable directory checks");
+				return 1;
+			}
+			ok &= Expect(chmod(models_dir.c_str(), 0555) == 0, "make models directory unwritable");
+			ok &= Expect(store.AppendEntry(user, entry).status == UserModelStatus::kWriteFailed,
+			             "append reports atomic write failure");
+			ok &= Expect(ReadFile(model_path) == before,
+			             "failed append write leaves model unchanged");
+			ok &= Expect(store.ClearEntriesIfUnchanged(user, *snapshot).status ==
+			                 UserModelStatus::kDeleteFailed,
+			             "clear reports failure when parent directory is unwritable");
+			ok &= Expect(ReadFile(model_path) == before, "failed clear leaves model unchanged");
+			ok &= Expect(chmod(models_dir.c_str(), 0750) == 0, "restore models directory");
+			return ok ? 0 : 1;
 		}
 
 	}  // namespace
@@ -804,7 +856,7 @@ namespace howdy::test::user_models {
 
 		auto TestReadOpenNonRegularRace() -> bool {
 			namespace fs = std::filesystem;
-			using howdy::native::ScopedFd;
+
 			using howdy::native::UserModelStatus;
 
 			bool            ok         = true;
@@ -879,28 +931,14 @@ namespace howdy::test::user_models {
 			    },
 			    UserModelStatus::kNoModel);
 
-			const auto relative_model = fs::relative(model_path, ec);
-			const auto relative_str   = relative_model.string();
-			if (!ec && relative_str.size() < sizeof(sockaddr_un{}.sun_path)) {
-				ScopedFd bound_socket;
-				check_all_readers(
-				    "post-walk unix socket swap (ENXIO)",
-				    [&](const fs::path &path) -> void {
-					    bound_socket.Reset();
-					    fs::remove(path, ec);
-					    ec.clear();
-					    bound_socket = ScopedFd(socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
-					    sockaddr_un addr{};
-					    addr.sun_family = AF_UNIX;
-					    std::ranges::copy(relative_str, std::begin(addr.sun_path));
-					    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-					    const auto *sock_addr = reinterpret_cast<const sockaddr *>(&addr);
-					    const bool  bound = bound_socket.Valid() &&
-						                    bind(bound_socket.Get(), sock_addr, sizeof(addr)) == 0;
-					    ok &= Expect(bound, "swap model path to unix socket");
-				    },
-				    UserModelStatus::kInsecurePath);
-			}
+			// open(2) needs only a socket inode, not a live endpoint or a short sun_path.
+			check_all_readers(
+			    "post-walk unix socket swap (ENXIO)",
+			    [&](const fs::path &path) -> void {
+				    ok &= Expect(fs::remove(path) && mknod(path.c_str(), S_IFSOCK | 0600, 0) == 0,
+					             "swap model path to unix socket");
+			    },
+			    UserModelStatus::kInsecurePath);
 
 			fs::remove_all(temp_root, ec);
 			return ok;
@@ -910,10 +948,18 @@ namespace howdy::test::user_models {
 
 }  // namespace howdy::test::user_models
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int {
+	if (argc == 2 && std::string_view(std::span(argv, 2U).back()) == "--production") {
+		return howdy::test::user_models::TestProductionStore();
+	}
+	if (argc != 1) {
+		return argc == 2 && std::string_view(std::span(argv, 2U).back()) == "--permissions"
+		           ? howdy::test::user_models::TestModelPermissions()
+				   : 1;
+	}
 	const std::array results = {
 	    howdy::test::user_models::TestUserModelStatusClassification(),
-	    howdy::test::user_models::TestProductionStore(),
+
 	    howdy::test::user_models::TestUserModelLoading(),
 	    howdy::test::user_models::TestReadOpenNonRegularRace(),
 	    howdy::test::user_models::TestUserModelDescriptorLoading(),

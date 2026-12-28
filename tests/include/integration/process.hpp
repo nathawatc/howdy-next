@@ -1,8 +1,11 @@
 #pragma once
 
+#include "support/eintr.hpp"
+
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <span>
 #include <stdexcept>
@@ -16,6 +19,11 @@
 #include <sys/wait.h>
 
 namespace howdy::test::integration {
+
+	enum class Capture : std::uint8_t {
+		kCombined,
+		kStdout,
+	};
 
 	struct ProcessResult {
 		int         status;
@@ -32,7 +40,8 @@ namespace howdy::test::integration {
 
 	inline auto RunProcess(std::vector<std::string>                                arguments,
 	                       const std::vector<std::pair<std::string, std::string>> &environment = {},
-	                       int close_fd = -1) -> ProcessResult {
+	                       int close_fd = -1, Capture capture = Capture::kCombined)
+	    -> ProcessResult {
 		std::array<int, 2> pipe_fds{};
 		if (pipe2(pipe_fds.data(), O_CLOEXEC) != 0) {
 			throw std::runtime_error("pipe failed");
@@ -51,7 +60,7 @@ namespace howdy::test::integration {
 				}
 			}
 			if (dup2(pipe_fds.at(1), STDOUT_FILENO) < 0 ||
-			    dup2(pipe_fds.at(1), STDERR_FILENO) < 0) {
+			    (capture == Capture::kCombined && dup2(pipe_fds.at(1), STDERR_FILENO) < 0)) {
 				_exit(126);
 			}
 			close(pipe_fds.at(1));
@@ -82,11 +91,12 @@ namespace howdy::test::integration {
 			}
 		}
 		close(pipe_fds.at(0));
-		int status = 0;
-		while (waitpid(child, &status, 0) < 0) {
-			if (errno != EINTR) {
-				throw std::runtime_error("waitpid failed");
-			}
+		int        status = 0;
+		const auto waited = howdy::native::RetryOnEintr([&] -> pid_t {
+			return waitpid(child, &status, 0);
+		});
+		if (waited != child) {
+			throw std::runtime_error("waitpid failed");
 		}
 		if (WIFEXITED(status)) {
 			return {.status = WEXITSTATUS(status), .output = std::move(output)};

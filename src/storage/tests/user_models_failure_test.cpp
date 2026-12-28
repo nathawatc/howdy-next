@@ -23,8 +23,6 @@
 #include <utility>
 #include <vector>
 
-#include <unistd.h>
-
 #include <sys/stat.h>
 
 namespace howdy::test::user_models {
@@ -266,44 +264,6 @@ namespace howdy::test::user_models {
 				ok &= Expect(WriteFile(model_path, original_content),
 				             "restore model after clear parent-sync failure test");
 			}
-			return ok;
-		}
-
-		auto ExpectUnwritableDirectoryFailures(const howdy::native::UserModelStore    &store,
-		                                       const std::filesystem::path            &model_path,
-		                                       const howdy::native::NewUserModelEntry &second_entry)
-		    -> bool {
-			bool ok = true;
-			WhenSupported(
-			    geteuid() != 0,
-			    [&] -> void {
-				    const auto models_dir           = model_path.parent_path();
-				    const auto before_failed_writes = ReadFile(model_path);
-				    const auto snapshot             = RequireSnapshot(store, "alice");
-				    ok &= Expect(snapshot.has_value(),
-					             "inspect model file before unwritable directory checks");
-				    ok &= Expect(chmod(models_dir.c_str(), 0555) == 0,
-					             "make models directory unwritable for failed-write checks");
-				    const auto append_result =
-				        store.AppendEntry(howdy::test::RequireModelUser("alice"), second_entry);
-				    ok &=
-				        Expect(append_result.status == howdy::native::UserModelStatus::kWriteFailed,
-						       "append reports atomic write failure");
-				    ok &= Expect(ReadFile(model_path) == before_failed_writes,
-					             "failed append write leaves model file unchanged");
-				    if (snapshot.has_value()) {
-					    const auto clear_result = store.ClearEntriesIfUnchanged(
-					        howdy::test::RequireModelUser("alice"), *snapshot);
-					    ok &= Expect(clear_result.status ==
-						                 howdy::native::UserModelStatus::kDeleteFailed,
-						             "clear reports failure when parent directory is unwritable");
-					    ok &= Expect(ReadFile(model_path) == before_failed_writes,
-						             "failed clear leaves model file unchanged");
-				    }
-				    ok &= Expect(chmod(models_dir.c_str(), 0755) == 0,
-					             "restore models directory after failed-write checks");
-			    },
-			    "atomic write failure checks while running as root");
 			return ok;
 		}
 
@@ -987,7 +947,6 @@ namespace howdy::test::user_models {
 		}
 		ok &= ExpectModelRemovedDuringCommit(store_config, model_path, second_entry);
 		ok &= ExpectClearMutationFailures(store_config, model_path, backend);
-		ok &= ExpectUnwritableDirectoryFailures(store, model_path, second_entry);
 
 		const auto first_enroll_dir = temp_root / "first-enrollment-failures";
 		fs::remove_all(first_enroll_dir, ec);

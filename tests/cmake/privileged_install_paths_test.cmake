@@ -110,10 +110,10 @@ else()
    OUTPUT_VARIABLE rejected_output
    ERROR_VARIABLE rejected_error
   )
-    if(rejected_result EQUAL 0)
+    if(NOT rejected_result STREQUAL "1")
       message(
     FATAL_ERROR
-    "Escaped install destination unexpectedly passed: "
+    "Expected escaped destination rejection, got ${rejected_result}: "
     "${rejected_case}=${rejected_path}"
    )
     endif()

@@ -16,14 +16,15 @@ suite with `run0`.
    suite also accepts a valid non-root `SUDO_USER` from privilege wrappers):
 
    ```sh
-   run0 --setenv=HOWDY_E2E_USER="$USER" ctest --preset e2e --no-tests=error
+   run0 --setenv=HOWDY_E2E_USER="$USER" ctest --preset e2e
    ```
 
    The suite temporarily installs under the dedicated prefix and removes the installation and
-   runtime staging on exit. On systems lacking `pam_start_confdir`, the tests exit 77 (`SKIP`).
+   runtime staging on exit. Only `installed-pam-setuid-e2e` needs `pam_start_confdir`.
 
 ## Done Criteria
 
 - `howdy-installed-e2e-artifacts` builds with `-DHOWDY_WARNINGS_AS_ERRORS=ON` and zero errors.
-- `installed-pam-setuid-e2e` and `installed-pam-setuid-install-environment` pass (not skipped) with
-  0 failures, and `/opt/howdy-installed-pam-e2e-local` is cleaned up afterward.
+- `installed-pam-setuid-e2e`, `installed-pam-setuid-install-environment`, `native-support-identity-root`
+  and `native-config-cli-owner-change` pass without skips. `/opt/howdy-installed-pam-e2e-local`
+  is cleaned up afterward.

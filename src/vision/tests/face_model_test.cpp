@@ -5,6 +5,7 @@
 #include "model_assets/validated_model_asset.hpp"
 #include "runtime_paths/runtime_paths.hpp"
 #include "support/environment.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 #include "vision/face_detection.hpp"
 #include "vision/face_encoding.hpp"
@@ -20,7 +21,9 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <opencv2/core.hpp>
@@ -370,13 +373,9 @@ namespace {
 		return ok;
 	}
 
-	auto TestPinnedModelBuffers() -> bool {
-		namespace native   = howdy::native;
-		const auto fixture = native::environment::GetEnv("HOWDY_FACE_MODEL_FIXTURE_DIR");
-		if (!fixture) {
-			return true;
-		}
-		const auto path = native::AbsolutePath::Parse(*fixture);
+	auto TestPinnedModelBuffers(std::string_view fixture) -> bool {
+		namespace native = howdy::native;
+		const auto path  = native::AbsolutePath::Parse(fixture);
 		if (!path) {
 			return Expect(false, "pinned model fixture path is absolute");
 		}
@@ -403,9 +402,25 @@ namespace {
 		return true;
 	}
 
+	auto RunPinnedInference(int argc, char **argv) -> int {
+		if (argc != 2 || std::string_view(std::span(argv, 2U).back()) != "--pinned") {
+			return 2;
+		}
+		const auto fixture = howdy::native::environment::GetEnv("HOWDY_FACE_MODEL_FIXTURE_DIR");
+		if (!fixture) {
+			return howdy::test::Skip("HOWDY_FACE_MODEL_FIXTURE_DIR is unset; supply verified YuNet "
+			                         "and SFace models")
+			    .exit_code;
+		}
+		return TestPinnedModelBuffers(*fixture) ? 0 : 1;
+	}
+
 }  // namespace
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int {
+	if (argc != 1) {
+		return RunPinnedInference(argc, argv);
+	}
 	bool ok = true;
 	ok &= Expect(
 	    howdy::native::FaceModel::kYunetModel == howdy::native::kYunetModelDescriptor.filename &&
@@ -796,7 +811,6 @@ auto main() -> int {
 		}
 	}
 
-	ok &= TestPinnedModelBuffers();
 	ok &= TestFaceModelInferenceOperations();
 	ok &= TestRecognizerWarmUp();
 	ok &= TestFaceModelMoveSemantics();

@@ -1,15 +1,20 @@
 #include "integration/process.hpp"
+#include "support/environment.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
+#include <array>
 #include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <ranges>
 #include <regex>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -65,33 +70,58 @@ namespace {
 		return match.str(1);
 	}
 
-	auto CheckSyntax(const fs::path &man1, const fs::path &man5, const fs::path &man8) -> void {
-		for (const auto &path : {man1, man5, man8}) {
-			auto result =
-			    howdy::test::integration::RunProcess({"mandoc", "-T", "utf8", path.string()});
-			if (result.status == 127) {
-				result = howdy::test::integration::RunProcess(
-				    {"groff", "-man", "-Tutf8", path.string()});
-			}
-			if (result.status == 127) {
-				std::cout << "Man syntax check skipped: no mandoc or groff available\n";
-				return;
-			}
-			Require(result.status == 0,
-			        "man syntax check failed: " + path.string() + ": " + result.output);
+	auto CheckSyntax(const fs::path &man1, const fs::path &man5, const fs::path &man8) -> int {
+		const std::array pages{
+		    std::pair{man1, "HOWDY(1)"},
+		    std::pair{man5, "HOWDY.INI(5)"},
+		    std::pair{man8, "PAM_HOWDY(8)"},
+		};
+		for (const auto &page : pages) {
+			RequireNonempty(page.first);
 		}
+		// A renderer can itself exit 127. Only absence on PATH permits fallback or skip.
+		const auto path = howdy::native::environment::GetEnv("PATH").value_or("/bin:/usr/bin");
+		for (const std::string_view tool : {"mandoc", "groff"}) {
+			for (const auto dir : path | std::views::split(':')) {
+				const auto binary = fs::absolute(fs::path(std::string_view(dir)) / tool);
+				if (!fs::exists(fs::symlink_status(binary))) {
+					continue;
+				}
+				for (const auto &[page, title] : pages) {
+					const auto result = howdy::test::integration::RunProcess(
+					    {
+					        binary.string(),
+					        tool == "mandoc" ? "-T" : "-man",
+					        tool == "mandoc" ? "utf8" : "-Tutf8",
+					        page.string(),
+					    },
+					    {}, -1, howdy::test::integration::Capture::kStdout);
+					Require(result.status == 0, binary.string() + " failed to render " +
+					                                page.string() + " with status " +
+					                                std::to_string(result.status));
+					Require(result.output.contains(title),
+					        binary.string() + " did not render " + title + " on stdout");
+				}
+				return 0;
+			}
+		}
+		return howdy::test::Skip("neither mandoc nor groff found on PATH").exit_code;
 	}
 
 }  // namespace
 
 auto main(int argc, char **argv) -> int {
-	if (argc != 11) {
-		std::cerr << "usage: docs_test BUILD SOURCE MAN1 MAN5 MAN8 CONFIG_DIR CONFIG_PATH "
-		             "MODELS_DIR USER_MODELS_DIR AUTH_HELPER\n";
-		return 2;
-	}
 	try {
-		const auto     args             = howdy::test::integration::CopyArguments(argc, argv);
+		const auto args = howdy::test::integration::CopyArguments(argc, argv);
+		if (argc == 5 && args.at(1) == "--render") {
+			return CheckSyntax(args.at(2), args.at(3), args.at(4));
+		}
+		if (argc != 11) {
+			std::cerr << "usage: docs_test BUILD SOURCE MAN1 MAN5 MAN8 CONFIG_DIR CONFIG_PATH "
+			             "MODELS_DIR USER_MODELS_DIR AUTH_HELPER\n";
+			return 2;
+		}
+
 		const fs::path build            = args.at(1);
 		const fs::path source           = args.at(2);
 		const fs::path man1             = args.at(3);
@@ -200,7 +230,6 @@ auto main(int argc, char **argv) -> int {
 		        "src/pam/README.md still contains workaround reference values");
 		Contains(pam_readme, "pam_howdy(8)", source / "src/pam/README.md");
 
-		CheckSyntax(man1, man5, man8);
 		return 0;
 	} catch (const std::exception &error) {
 		std::cerr << error.what() << '\n';

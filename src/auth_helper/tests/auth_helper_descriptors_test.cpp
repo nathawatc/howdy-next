@@ -150,11 +150,11 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 	bool            ok   = true;
 	const auto      root = temp_root / "descriptors";
 	std::error_code ec;
-	fs::remove_all(root, ec);
-	fs::create_directories(root / "models", ec);
-	ok &=
-	    Expect(!ec && chmod(root.c_str(), 0755) == 0 && chmod((root / "models").c_str(), 0755) == 0,
-		       "create descriptor opener fixture");
+	if (!Expect(fs::create_directories(root / "models", ec) && chmod(root.c_str(), 0755) == 0 &&
+	                chmod((root / "models").c_str(), 0755) == 0,
+	            "create descriptor opener fixture")) {
+		return false;
+	}
 	const auto config = root / "config.ini";
 	const auto model  = root / "models" / "alice.dat";
 	ok &=
@@ -248,6 +248,7 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 	}
 
 	fs::remove_all(root / "models", ec);
+	ok &= Expect(!ec, "remove model directory before missing-directory check");
 	{
 		const auto opened = open_for("alice");
 		ok &= Expect(opened.ok && opened.model_state == ModelState::kMissing,
@@ -300,7 +301,5 @@ auto RunAuthHelperDescriptorTests(const fs::path &temp_root) -> bool {
 		             "opener rejects a FIFO config without blocking");
 	}
 	ok &= ExpectConfigReopenRetryLoop(root, sources);
-
-	fs::remove_all(root, ec);
 	return ok;
 }

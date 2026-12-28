@@ -19,6 +19,10 @@ howdy_add_cli_test(
  config_cli_workflow_test.cpp
  config_cli_integration_test.cpp
 )
+foreach(scenario IN ITEMS editor-signals permissions)
+  add_test(NAME native-config-cli-${scenario} COMMAND howdy_config_cli_test --${scenario})
+  set_tests_properties(native-config-cli-${scenario} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
 target_link_options(howdy_config_cli_test PRIVATE "LINKER:--wrap=initgroups")
 target_link_libraries(
   howdy_config_cli_test PRIVATE

@@ -1,13 +1,15 @@
 #include "support/invoking_user.hpp"
 #include "support/invoking_user_env.hpp"
 #include "support_testing/forge_capability.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
 #include <array>
+#include <cerrno>
 #include <cstdlib>
-#include <cstring>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -44,55 +46,15 @@ namespace {
 		};
 	}
 
-	class ScopedWrapperEnvironment {
-	public:
-		ScopedWrapperEnvironment(ScopedWrapperEnvironment &&)                     = delete;
-		auto operator=(ScopedWrapperEnvironment &&) -> ScopedWrapperEnvironment & = delete;
-
-		ScopedWrapperEnvironment()
-		    : original_{} {
-			for (std::size_t index = 0; index < kNames.size(); ++index) {
-				if (const char *value = std::getenv(kNames.at(index)); value != nullptr) {
-					original_.at(index)     = value;
-					had_original_.at(index) = true;
-				}
-				(void)unsetenv(kNames.at(index));
-			}
-		}
-
-		ScopedWrapperEnvironment(const ScopedWrapperEnvironment &)                     = delete;
-		auto operator=(const ScopedWrapperEnvironment &) -> ScopedWrapperEnvironment & = delete;
-
-		~ScopedWrapperEnvironment() noexcept {
-			for (std::size_t index = 0; index < kNames.size(); ++index) {
-				if (had_original_.at(index)) {
-					(void)setenv(kNames.at(index), original_.at(index).c_str(), 1);
-				} else {
-					(void)unsetenv(kNames.at(index));
-				}
-			}
-		}
-
-		static void Clear() {
-			for (const char *name : kNames) {
-				(void)unsetenv(name);
-			}
-		}
-
-		static void Set(const char *name, const std::string &value) {
-			(void)setenv(name, value.c_str(), 1);
-		}
-
-	private:
-		static constexpr std::array kNames = {
-		    howdy::native::kSudoUserEnvironmentVariable,
-		    howdy::native::kSudoUidEnvironmentVariable,
-		    howdy::native::kSudoGidEnvironmentVariable,
-		    howdy::native::kDoasUserEnvironmentVariable,
-		    howdy::native::kPkexecUidEnvironmentVariable,
-		};
-		std::array<std::string, kNames.size()> original_;
-		std::array<bool, kNames.size()>        had_original_{};
+	struct ScopedWrapperEnvironment {
+		howdy::test::ScopedEnvironmentVariable sudo_user{
+		    howdy::native::kSudoUserEnvironmentVariable};
+		howdy::test::ScopedEnvironmentVariable sudo_uid{howdy::native::kSudoUidEnvironmentVariable};
+		howdy::test::ScopedEnvironmentVariable sudo_gid{howdy::native::kSudoGidEnvironmentVariable};
+		howdy::test::ScopedEnvironmentVariable doas_user{
+		    howdy::native::kDoasUserEnvironmentVariable};
+		howdy::test::ScopedEnvironmentVariable pkexec_uid{
+		    howdy::native::kPkexecUidEnvironmentVariable};
 	};
 
 	auto ExpectResolved(const howdy::native::InvokingIdentityResult &result,
@@ -111,62 +73,62 @@ namespace {
 			return Expect(false, "resolver obtains a passwd fixture");
 		}
 
-		ScopedWrapperEnvironment const environment;
-		bool                           ok   = true;
-		const auto                    &user = *fixture;
-
-		ScopedWrapperEnvironment::Clear();
-		const auto no_wrapper = howdy::native::ResolveInvokingIdentity();
+		ScopedWrapperEnvironment environment;
+		const auto               clear = [&environment] -> void {
+			environment.sudo_user.Unset();
+			environment.sudo_uid.Unset();
+			environment.sudo_gid.Unset();
+			environment.doas_user.Unset();
+			environment.pkexec_uid.Unset();
+		};
+		bool        ok         = true;
+		const auto &user       = *fixture;
+		const auto  no_wrapper = howdy::native::ResolveInvokingIdentity();
 		ok &=
 		    Expect(no_wrapper.status == howdy::native::InvokingIdentityStatus::kNoWrapperIdentity &&
 			           !no_wrapper.user.has_value(),
 			       "no wrapper metadata is represented explicitly");
 
-		ScopedWrapperEnvironment::Set(howdy::native::kDoasUserEnvironmentVariable, user.name);
+		environment.doas_user.Set(user.name);
 		ok &= ExpectResolved(howdy::native::ResolveInvokingIdentity(), user,
 		                     "valid doas identity resolves passwd fields");
 
-		ScopedWrapperEnvironment::Clear();
-		ScopedWrapperEnvironment::Set(howdy::native::kDoasUserEnvironmentVariable, user.name);
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoGidEnvironmentVariable, "0");
+		clear();
+		environment.doas_user.Set(user.name);
+		environment.sudo_gid.Set("0");
 		ok &= Expect(howdy::native::ResolveInvokingIdentity().status ==
 		                 howdy::native::InvokingIdentityStatus::kConflicting,
 		             "doas and sudo GID metadata conflicts");
 
-		ScopedWrapperEnvironment::Clear();
-		ScopedWrapperEnvironment::Set(howdy::native::kDoasUserEnvironmentVariable, user.name);
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoUserEnvironmentVariable, "forged-user");
+		clear();
+		environment.doas_user.Set(user.name);
+		environment.sudo_user.Set("forged-user");
 		ok &= Expect(howdy::native::ResolveInvokingIdentity().status ==
 		                 howdy::native::InvokingIdentityStatus::kConflicting,
 		             "doas and sudo username metadata conflicts");
 
-		ScopedWrapperEnvironment::Clear();
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoUserEnvironmentVariable, user.name);
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoUidEnvironmentVariable,
-		                              std::to_string(user.uid));
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoGidEnvironmentVariable,
-		                              std::to_string(user.gid));
+		clear();
+		environment.sudo_user.Set(user.name);
+		environment.sudo_uid.Set(std::to_string(user.uid));
+		environment.sudo_gid.Set(std::to_string(user.gid));
 		ok &= ExpectResolved(howdy::native::ResolveInvokingIdentity(), user,
 		                     "valid sudo tuple resolves passwd fields");
 
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoUserEnvironmentVariable, "forged-user");
+		environment.sudo_user.Set("forged-user");
 		ok &= Expect(howdy::native::ResolveInvokingIdentity().status ==
 		                 howdy::native::InvokingIdentityStatus::kInvalid,
 		             "mismatched sudo username is rejected");
 
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoUserEnvironmentVariable, user.name);
+		environment.sudo_user.Set(user.name);
 		const auto different_uid = user.uid == 0 ? static_cast<uid_t>(1) : static_cast<uid_t>(0);
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoUidEnvironmentVariable,
-		                              std::to_string(different_uid));
+		environment.sudo_uid.Set(std::to_string(different_uid));
 		ok &= Expect(howdy::native::ResolveInvokingIdentity().status ==
 		                 howdy::native::InvokingIdentityStatus::kInvalid,
 		             "mismatched sudo UID is rejected");
 
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoUidEnvironmentVariable,
-		                              std::to_string(user.uid));
+		environment.sudo_uid.Set(std::to_string(user.uid));
 		const auto different_gid = user.gid == 0 ? static_cast<gid_t>(1) : static_cast<gid_t>(0);
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoGidEnvironmentVariable,
-		                              std::to_string(different_gid));
+		environment.sudo_gid.Set(std::to_string(different_gid));
 		auto alternate_user = user;
 		alternate_user.gid  = different_gid;
 		ok &= ExpectResolved(howdy::native::ResolveInvokingIdentity(), alternate_user,
@@ -175,71 +137,63 @@ namespace {
 		const auto gid_overflow = std::to_string(std::numeric_limits<gid_t>::max()) + "0";
 		for (const auto &gid :
 		     std::array<std::string, 4>{"not-a-number", "-1", " 1", gid_overflow}) {
-			ScopedWrapperEnvironment::Set(howdy::native::kSudoGidEnvironmentVariable, gid);
+			environment.sudo_gid.Set(gid);
 			ok &= Expect(howdy::native::ResolveInvokingIdentity().status ==
 			                 howdy::native::InvokingIdentityStatus::kInvalid,
 			             "malformed sudo GID is rejected");
 		}
 
+		clear();
 		for (const auto &metadata : std::array<std::pair<const char *, std::string>, 4>{
 		         std::pair{howdy::native::kSudoUserEnvironmentVariable, user.name},
 		         std::pair{howdy::native::kSudoUidEnvironmentVariable, std::to_string(user.uid)},
 		         std::pair{howdy::native::kSudoGidEnvironmentVariable, std::to_string(user.gid)},
 		         std::pair{howdy::native::kSudoUidEnvironmentVariable, "not-a-number"},
 		     }) {
-			ScopedWrapperEnvironment::Clear();
-			ScopedWrapperEnvironment::Set(metadata.first, metadata.second);
+			const howdy::test::ScopedEnvironmentVariable variable(metadata.first, metadata.second);
 			ok &= Expect(howdy::native::ResolveInvokingIdentity().status ==
 			                 howdy::native::InvokingIdentityStatus::kInvalid,
 			             "partial or malformed sudo metadata is rejected");
 		}
 
-		ScopedWrapperEnvironment::Clear();
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoUserEnvironmentVariable, user.name);
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoUidEnvironmentVariable, "not-a-number");
-		ScopedWrapperEnvironment::Set(howdy::native::kDoasUserEnvironmentVariable, user.name);
+		environment.sudo_user.Set(user.name);
+		environment.sudo_uid.Set("not-a-number");
+		environment.doas_user.Set(user.name);
 		ok &= Expect(howdy::native::ResolveInvokingIdentity().status ==
 		                 howdy::native::InvokingIdentityStatus::kConflicting,
 		             "malformed sudo metadata never falls back to doas");
 
-		ScopedWrapperEnvironment::Clear();
-		ScopedWrapperEnvironment::Set(howdy::native::kPkexecUidEnvironmentVariable,
-		                              std::to_string(user.uid));
+		clear();
+		environment.pkexec_uid.Set(std::to_string(user.uid));
 		ok &= ExpectResolved(howdy::native::ResolveInvokingIdentity(), user,
 		                     "valid pkexec UID resolves passwd fields");
 
-		ScopedWrapperEnvironment::Set(howdy::native::kSudoUidEnvironmentVariable, "0");
+		environment.sudo_uid.Set("0");
 		ok &= Expect(howdy::native::ResolveInvokingIdentity().status ==
 		                 howdy::native::InvokingIdentityStatus::kConflicting,
 		             "pkexec and sudo metadata conflicts");
 
-		ScopedWrapperEnvironment::Clear();
-		ScopedWrapperEnvironment::Set(howdy::native::kDoasUserEnvironmentVariable, "");
+		clear();
+		environment.doas_user.Set("");
 		ok &= Expect(howdy::native::ResolveInvokingIdentity().status ==
 		                 howdy::native::InvokingIdentityStatus::kInvalid,
 		             "empty doas user is rejected");
 
-		ScopedWrapperEnvironment::Set(howdy::native::kDoasUserEnvironmentVariable,
-		                              "no-such-user-xyz");
+		environment.doas_user.Set("no-such-user-xyz");
 		ok &= Expect(howdy::native::ResolveInvokingIdentity().status ==
 		                 howdy::native::InvokingIdentityStatus::kInvalid,
 		             "unknown doas user is rejected");
 
-		ScopedWrapperEnvironment::Clear();
-		for (const auto &uid : std::array<std::string, 4>{
+		clear();
+		for (const auto &uid : std::array<std::string, 3>{
 		         "not-a-number",
 		         "-1",
 		         "999999999999999999999999",
-		         "4294967294",
 		     }) {
-			// The last value is only "unknown" if this host has no passwd entry for it.
-			if (uid == "4294967294" && getpwuid(4294967294U) != nullptr) {
-				continue;
-			}
-			ScopedWrapperEnvironment::Set(howdy::native::kPkexecUidEnvironmentVariable, uid);
+			environment.pkexec_uid.Set(uid);
 			ok &= Expect(howdy::native::ResolveInvokingIdentity().status ==
 			                 howdy::native::InvokingIdentityStatus::kInvalid,
-			             "malformed or unknown pkexec UID is rejected");
+			             "malformed pkexec UID is rejected");
 		}
 
 		ok &= Expect(!howdy::native::ParseUidEnv("+1").has_value(),
@@ -251,9 +205,32 @@ namespace {
 		return ok;
 	}
 
+	auto TestUnknownUid() -> int {
+		constexpr uid_t uid = std::numeric_limits<uid_t>::max() - 1;
+		errno               = 0;
+		if (getpwuid(uid) != nullptr) {
+			return howdy::test::Skip("the highest usable UID has a passwd entry").exit_code;
+		}
+		if (!Expect(errno == 0 || errno == ENOENT, "look up unmapped UID")) {
+			return 1;
+		}
+		ScopedWrapperEnvironment environment;
+		environment.pkexec_uid.Set(std::to_string(uid));
+		return Expect(howdy::native::ResolveInvokingIdentity().status ==
+		                  howdy::native::InvokingIdentityStatus::kInvalid,
+		              "unknown pkexec UID is rejected")
+		           ? 0
+				   : 1;
+	}
+
 }  // namespace
 
-auto main() -> int {
+auto main(int argc, char **argv) -> int {
+	if (argc != 1) {
+		return argc == 2 && std::string_view(std::span(argv, 2U).back()) == "--unknown-uid"
+		           ? TestUnknownUid()
+				   : 1;
+	}
 	bool ok = true;
 	ok &= RunInvokingIdentityTests();
 

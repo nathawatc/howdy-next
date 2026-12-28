@@ -21,8 +21,6 @@
 #include <thread>
 #include <utility>
 
-#include <stdlib.h>
-
 #include <sys/poll.h>
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -93,6 +91,8 @@ namespace howdy::test::download_models {
 				(void)state_changed_.wait_for(lock, timeout, [this] -> bool {
 					return connection_observed_ || worker_finished_;
 				});
+				Require(!worker_finished_ || connection_observed_,
+				        "loopback listener stopped before accepting a connection");
 				return connection_observed_;
 			}
 
@@ -273,62 +273,10 @@ namespace howdy::test::download_models {
 			std::string                     request_;
 		};
 
-		class ProxyEnvironmentGuard {
-		public:
-			ProxyEnvironmentGuard(ProxyEnvironmentGuard &&)                     = delete;
-			auto operator=(ProxyEnvironmentGuard &&) -> ProxyEnvironmentGuard & = delete;
-
-			ProxyEnvironmentGuard()
-			    : previous_{} {
-				for (std::size_t index = 0; index < kNames.size(); ++index) {
-					const char *value = std::getenv(kNames.at(index));
-					if (value != nullptr) {
-						previous_.at(index) = value;
-					}
-				}
-				clear_ok_ = Clear();
-			}
-
-			ProxyEnvironmentGuard(const ProxyEnvironmentGuard &)                     = delete;
-			auto operator=(const ProxyEnvironmentGuard &) -> ProxyEnvironmentGuard & = delete;
-
-			~ProxyEnvironmentGuard() {
-				for (std::size_t index = 0; index < kNames.size(); ++index) {
-					const auto &previous = previous_.at(index);
-					if (previous.has_value()) {
-						(void)setenv(kNames.at(index), previous->c_str(), 1);
-					} else {
-						(void)unsetenv(kNames.at(index));
-					}
-				}
-			}
-
-			[[nodiscard]] auto InitiallyClear() const -> bool {
-				return clear_ok_;
-			}
-
-			static auto Clear() -> bool {
-				bool ok = true;
-				for (const char *name : kNames) {
-					ok &= unsetenv(name) == 0;
-				}
-				return ok;
-			}
-
-			static auto Set(const char *name, const std::string &value) -> bool {
-				return setenv(name, value.c_str(), 1) == 0;
-			}
-
-		private:
-			static constexpr std::array kNames = {
-			    "http_proxy", "HTTP_PROXY",  "https_proxy", "HTTPS_PROXY", "ftp_proxy",
-			    "FTP_PROXY",  "sftp_proxy",  "SFTP_PROXY",  "all_proxy",   "ALL_PROXY",
-			    "no_proxy",   "NO_PROXY",    "ws_proxy",    "WS_PROXY",    "wss_proxy",
-			    "WSS_PROXY",  "socks_proxy", "SOCKS_PROXY",
-			};
-
-			std::array<std::optional<std::string>, kNames.size()> previous_;
-			bool                                                  clear_ok_ = false;
+		constexpr std::array kProxyVariables = {
+		    "http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "ftp_proxy",   "FTP_PROXY",
+		    "sftp_proxy", "SFTP_PROXY", "all_proxy",   "ALL_PROXY",   "no_proxy",    "NO_PROXY",
+		    "ws_proxy",   "WS_PROXY",   "wss_proxy",   "WSS_PROXY",   "socks_proxy", "SOCKS_PROXY",
 		};
 
 		auto TestSetoptLong(void * /*context*/, CURL *curl, CURLoption option, const CurlLong value)
@@ -398,8 +346,10 @@ namespace howdy::test::download_models {
 		auto RunProxyEnvironmentCase(const std::filesystem::path &temp_root,
 		                             std::string_view case_name, const char *proxy_variable,
 		                             const bool bypass_proxy) -> bool {
-			if (!ProxyEnvironmentGuard::Clear()) {
-				return Expect(false, "clear proxy environment between cases");
+			std::array<std::optional<ScopedEnvironmentVariable>, kProxyVariables.size()>
+			    environment;
+			for (std::size_t index = 0; index < kProxyVariables.size(); ++index) {
+				environment.at(index).emplace(kProxyVariables.at(index));
 			}
 			LoopbackProbe const proxy(ProbeKind::kProxy);
 			LoopbackProbe const origin(ProbeKind::kOrigin);
@@ -409,16 +359,11 @@ namespace howdy::test::download_models {
 
 			const auto origin_url =
 			    "https://127.0.0.1:" + std::to_string(origin.Port()) + "/test-model.onnx";
-			const auto proxy_url      = "http://127.0.0.1:" + std::to_string(proxy.Port());
-			bool       environment_ok = true;
+			const auto proxy_url = "http://127.0.0.1:" + std::to_string(proxy.Port());
+			const ScopedEnvironmentVariable          proxy_setting(proxy_variable, proxy_url);
+			std::optional<ScopedEnvironmentVariable> no_proxy;
 			if (bypass_proxy) {
-				environment_ok &= ProxyEnvironmentGuard::Set("HTTPS_PROXY", proxy_url);
-				environment_ok &= ProxyEnvironmentGuard::Set("NO_PROXY", "127.0.0.1");
-			} else {
-				environment_ok &= ProxyEnvironmentGuard::Set(proxy_variable, proxy_url);
-			}
-			if (!environment_ok) {
-				return Expect(false, "configure proxy environment");
+				no_proxy.emplace("NO_PROXY", "127.0.0.1");
 			}
 
 			const auto       model      = LocalModel(origin_url);
@@ -463,11 +408,9 @@ namespace howdy::test::download_models {
 			return Expect(false, "create proxy test temp root");
 		}
 
-		ProxyEnvironmentGuard const environment;
-		bool ok = Expect(environment.InitiallyClear(), "clear inherited proxy environment");
-		ok &= RunProxyEnvironmentCase(temp_root, "https-proxy", "HTTPS_PROXY", false);
+		bool ok = RunProxyEnvironmentCase(temp_root, "https-proxy", "HTTPS_PROXY", false);
 		ok &= RunProxyEnvironmentCase(temp_root, "all-proxy", "ALL_PROXY", false);
-		ok &= RunProxyEnvironmentCase(temp_root, "no-proxy", nullptr, true);
+		ok &= RunProxyEnvironmentCase(temp_root, "no-proxy", "HTTPS_PROXY", true);
 
 		fs::remove_all(temp_root, ec);
 		ok &= Expect(!ec, "remove proxy test temp root");

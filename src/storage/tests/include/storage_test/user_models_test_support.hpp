@@ -10,7 +10,6 @@
 
 #include <cstdio>
 #include <filesystem>
-#include <iostream>
 #include <optional>
 #include <string>
 
@@ -196,14 +195,10 @@ namespace howdy::test::user_models {
 		ok &= Expect(!ec, "create real readiness models directory");
 		ok &= Expect(chmod(real_models_dir.c_str(), 0755) == 0,
 		             "set real readiness models directory mode");
-		if (symlink(real_models_dir.c_str(), symlink_models_dir.c_str()) == 0) {
-			expect_insecure(readiness_store(symlink_models_dir),
-			                "readiness rejects symlinked models directory");
-			fs::remove(symlink_models_dir, ec);
-			ec.clear();
-		} else {
-			std::cerr << "SKIP: readiness models directory symlink creation failed\n";
-		}
+		fs::create_directory_symlink(real_models_dir, symlink_models_dir);
+		expect_insecure(readiness_store(symlink_models_dir),
+		                "readiness rejects symlinked models directory");
+		fs::remove(symlink_models_dir);
 		fs::remove_all(real_models_dir, ec);
 		ec.clear();
 
@@ -211,14 +206,10 @@ namespace howdy::test::user_models {
 		const auto missing_models_target = temp_root / "missing-readiness-target";
 		fs::remove(dangling_models_dir, ec);
 		ec.clear();
-		if (symlink(missing_models_target.c_str(), dangling_models_dir.c_str()) == 0) {
-			expect_insecure(readiness_store(dangling_models_dir),
-			                "readiness rejects dangling symlinked models directory");
-			fs::remove(dangling_models_dir, ec);
-			ec.clear();
-		} else {
-			std::cerr << "SKIP: dangling readiness models directory symlink creation failed\n";
-		}
+		fs::create_directory_symlink(missing_models_target, dangling_models_dir);
+		expect_insecure(readiness_store(dangling_models_dir),
+		                "readiness rejects dangling symlinked models directory");
+		fs::remove(dangling_models_dir);
 
 		fs::create_directories(models_dir, ec);
 		ok &= Expect(!ec, "create explicit readiness models directory");
@@ -262,32 +253,20 @@ namespace howdy::test::user_models {
 		ok &= Expect(WriteFile(symlink_target, "not-json"), "write readiness symlink target");
 		fs::remove(model_path, ec);
 		ec.clear();
-		if (symlink(symlink_target.c_str(), model_path.c_str()) == 0) {
-			expect_insecure(store, "readiness rejects symlinked model file");
-			ok &= Expect(fs::remove(model_path, ec), "remove readiness model symlink");
-			ec.clear();
-		} else {
-			std::cerr << "SKIP: readiness model symlink creation failed\n";
-		}
+		fs::create_symlink(symlink_target, model_path);
+		expect_insecure(store, "readiness rejects symlinked model file");
+		ok &= Expect(fs::remove(model_path), "remove readiness model symlink");
 
 		const auto missing_target = models_dir / "readiness-missing-target.dat";
-		if (symlink(missing_target.c_str(), model_path.c_str()) == 0) {
-			expect_insecure(store, "readiness rejects dangling model symlink");
-			ok &= Expect(fs::remove(model_path, ec), "remove dangling readiness model symlink");
-			ec.clear();
-		} else {
-			std::cerr << "SKIP: dangling readiness model symlink creation failed\n";
-		}
+		fs::create_symlink(missing_target, model_path);
+		expect_insecure(store, "readiness rejects dangling model symlink");
+		ok &= Expect(fs::remove(model_path), "remove dangling readiness model symlink");
 
 		ok &= Expect(WriteFile(model_path, "not-json"), "restore readiness model after symlink");
 		const auto hardlink_path = models_dir / "readiness-hardlink.dat";
-		if (link(model_path.c_str(), hardlink_path.c_str()) == 0) {
-			expect_insecure(store, "readiness rejects hard-linked model file");
-			ok &= Expect(fs::remove(hardlink_path, ec), "remove readiness hardlink");
-			ec.clear();
-		} else {
-			std::cerr << "SKIP: readiness model hardlink creation failed\n";
-		}
+		fs::create_hard_link(model_path, hardlink_path);
+		expect_insecure(store, "readiness rejects hard-linked model file");
+		ok &= Expect(fs::remove(hardlink_path), "remove readiness hardlink");
 
 		ok &= Expect(chmod(model_path.c_str(), 0664) == 0, "make readiness model group-writable");
 		expect_insecure(store, "readiness rejects group-writable model file");
@@ -318,15 +297,6 @@ namespace howdy::test::user_models {
 	void WithPresent(const std::optional<Value> &value, Callback callback) {
 		if (value.has_value()) {
 			callback();
-		}
-	}
-
-	template <typename Callback>
-	void WhenSupported(bool supported, Callback callback, std::string_view skip_message) {
-		if (supported) {
-			callback();
-		} else {
-			std::cerr << "SKIP: " << skip_message << "\n";
 		}
 	}
 

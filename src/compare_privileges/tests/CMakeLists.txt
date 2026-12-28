@@ -55,6 +55,11 @@ target_link_libraries(
     howdy_compare_privileges_testing howdy_compare_sandbox_testing howdy_support howdy_base
     howdy_compare_privileges howdy_compare_sandbox
 )
-# Both probes apply real address-space limits and can load a live seccomp filter.
+add_test(NAME native-compare-seccomp-live COMMAND howdy_compare_seccomp_test --live)
+add_test(NAME native-compare-seccomp-emulated COMMAND howdy_compare_seccomp_test --emulated)
+set_tests_properties(native-compare-seccomp-live native-compare-seccomp-emulated
+                     PROPERTIES SKIP_RETURN_CODE 77)
+# Keep the seccomp targets excluded: the probes install filters and apply real address-space limits.
 set_tests_properties(native-compare-seccomp native-compare-sandbox-unsupported-arch
+                     native-compare-seccomp-live native-compare-seccomp-emulated
                      PROPERTIES LABELS no-sanitizer)

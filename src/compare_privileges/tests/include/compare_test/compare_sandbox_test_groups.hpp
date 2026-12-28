@@ -12,5 +12,8 @@ namespace howdy::test::compare_sandbox {
 }  // namespace howdy::test::compare_sandbox
 
 auto RunCompareSandboxSeccompTests() -> bool;
-auto RunCompareSandboxSeccompExecTests() -> bool;
+auto CheckSeccompProbeBuild() -> int;
+auto TestUnsupportedSeccompInstall() -> bool;
+auto RunLiveSeccompTests() -> int;
+auto RunEmulatedSeccompTests() -> int;
 auto RunCompareSandboxSeccompProbe(std::string_view action) -> int;

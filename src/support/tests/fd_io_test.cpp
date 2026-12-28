@@ -143,7 +143,7 @@ namespace {
 		ok &= Expect(howdy::native::WriteAllToFd(file->fd.Get(), empty.data(), empty.size()),
 		             "empty write succeeds");
 		file->fd.Reset();
-		ok &= Expect(ReadFile(file->path).empty(), "empty write leaves file empty");
+		ok &= Expect(std::filesystem::file_size(file->path) == 0, "empty write leaves file empty");
 
 		return ok;
 	}
@@ -167,13 +167,16 @@ namespace {
 		const auto previous_handler = std::signal(SIGPIPE, SIG_IGN);
 		ok &= Expect(previous_handler != SIG_ERR, "ignore SIGPIPE for broken pipe write");
 		std::array<int, 2> raw_fds{{-1, -1}};
-		if (previous_handler != SIG_ERR && pipe2(raw_fds.data(), O_CLOEXEC) == 0) {
-			close(raw_fds.at(0));
-			const ScopedFd write_end(raw_fds.at(1));
-			ok &= Expect(!howdy::native::WriteAllToFd(write_end.Get(), "x"), "EPIPE write fails");
-		}
 		if (previous_handler != SIG_ERR) {
-			(void)std::signal(SIGPIPE, previous_handler);
+			const bool created = pipe2(raw_fds.data(), O_CLOEXEC) == 0;
+			ok &= Expect(created, "create pipe for EPIPE write");
+			if (created) {
+				ok &= Expect(close(raw_fds.at(0)) == 0, "close pipe reader");
+				const ScopedFd write_end(raw_fds.at(1));
+				ok &=
+				    Expect(!howdy::native::WriteAllToFd(write_end.Get(), "x"), "EPIPE write fails");
+			}
+			ok &= Expect(std::signal(SIGPIPE, previous_handler) != SIG_ERR, "restore SIGPIPE");
 		}
 		return ok;
 	}

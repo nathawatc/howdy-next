@@ -24,6 +24,8 @@ Prompt focus:
      unvalidated strings passed across internal helpers; repeated `lexically_normal()` or
      `parent_path()` calls; implicit precondition comments like *"safe now that X ran"*).
    - Unaudited sibling entry points sharing the modified boundary.
+   - For tests and subprocess harnesses, trace each conditional assertion through to CTest using
+     the [INV-TEST-002 review rules](../../../../tests/AGENTS.md#rules).
    - Missing table-driven negative tests covering the full malformed input/failure class when
      security or boundary logic changed.
    - Violations of target ownership, dependency isolation, or fail-closed contracts.

@@ -2,10 +2,10 @@
 #include "compare_test/compare_privileges_test_support.hpp"
 #include "privileges/dependencies.hpp"
 #include "protocol/compare_exit.hpp"
+#include "support/eintr.hpp"
 #include "test_support.hpp"
 
 #include <array>
-#include <cerrno>
 #include <cstdlib>
 
 #include <fcntl.h>
@@ -29,10 +29,10 @@ namespace {
 	}
 
 	void WriteMarker() {
-		if (MarkerFd() >= 0) {
-			const char    marker  = 'a';
-			const ssize_t written = write(MarkerFd(), &marker, 1);
-			(void)written;
+		if (howdy::native::RetryOnEintr([] -> ssize_t {
+			    return write(MarkerFd(), "x", 1);
+		    }) != 1) {
+			_exit(EXIT_FAILURE);
 		}
 	}
 
@@ -44,11 +44,7 @@ namespace {
 		auto operator=(DestructorMarker &&) -> DestructorMarker &      = delete;
 
 		~DestructorMarker() {
-			if (MarkerFd() >= 0) {
-				const char    marker  = 'd';
-				const ssize_t written = write(MarkerFd(), &marker, 1);
-				(void)written;
-			}
+			WriteMarker();
 		}
 	};
 
@@ -65,14 +61,20 @@ namespace {
 			return Expect(false, "fatal regression fork succeeds");
 		}
 		if (child == 0) {
-			close(pipe_fds.at(0));
+			if (close(pipe_fds.at(0)) != 0) {
+				_exit(EXIT_FAILURE);
+			}
 			MarkerFd() = pipe_fds.at(1);
-			(void)std::atexit(WriteMarker);
+			if (std::atexit(WriteMarker) != 0) {
+				_exit(EXIT_FAILURE);
+			}
 			DestructorMarker const marker;
 			const int              null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
-			if (null_fd >= 0) {
-				(void)dup2(null_fd, STDERR_FILENO);
-				close(null_fd);
+			if (null_fd < 0 || MarkerFd() == STDERR_FILENO || dup2(null_fd, STDERR_FILENO) < 0) {
+				_exit(EXIT_FAILURE);
+			}
+			if (null_fd != STDERR_FILENO && close(null_fd) != 0) {
+				_exit(EXIT_FAILURE);
 			}
 
 			FakePrivilegeContext context;
@@ -85,25 +87,21 @@ namespace {
 			_exit(99);
 		}
 
-		close(pipe_fds.at(1));
-		int status = 0;
-		while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+		bool ok     = Expect(close(pipe_fds.at(1)) == 0, "close parent marker writer");
+		int  status = 0;
+		if (howdy::native::RetryOnEintr([&] -> pid_t {
+			    return waitpid(child, &status, 0);
+		    }) != child) {
+			close(pipe_fds.at(0));
+			return Expect(false, "reap fatal child");
 		}
-		std::array<char, 8> markers{};
-		ssize_t             marker_count = 0;
-		while (true) {
-			const ssize_t count = read(pipe_fds.at(0), markers.data(), markers.size());
-			if (count < 0 && errno == EINTR) {
-				continue;
-			}
-			marker_count = count;
-			break;
-		}
-		close(pipe_fds.at(0));
-
-		bool ok = true;
-		ok &= Expect(WIFEXITED(status), "fatal child exits normally through _exit");
-		ok &= Expect(WEXITSTATUS(status) == static_cast<int>(CompareExit::kAbort),
+		char       marker       = 0;
+		const auto marker_count = howdy::native::RetryOnEintr([&] -> ssize_t {
+			return read(pipe_fds.at(0), &marker, 1);
+		});
+		ok &= Expect(close(pipe_fds.at(0)) == 0, "close parent marker reader");
+		ok &= Expect(WIFEXITED(status) &&
+		                 WEXITSTATUS(status) == static_cast<int>(CompareExit::kAbort),
 		             "fatal child exits with CompareExit::kAbort");
 		ok &= Expect(marker_count == 0, "fatal _exit skips destructor and atexit handlers");
 		return ok;

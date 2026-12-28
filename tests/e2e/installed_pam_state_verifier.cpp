@@ -1,30 +1,40 @@
 #include "base/bit_flags.hpp"
+#include "base/user_names.hpp"
 #include "integration/process.hpp"
 #include "model_assets/opencv_model_manifest.hpp"
 #include "protocol/runtime_descriptor_message.hpp"
 #include "support/scoped_fd.hpp"
+#include "test_outcome.hpp"
 #include "test_support.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <limits>
+#include <memory>
+#include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+
+#include <linux/prctl.h>
 
 namespace fs = std::filesystem;
 
@@ -34,10 +44,14 @@ namespace {
 	using howdy::test::Require;
 
 	auto ParseId(const std::string &value) -> unsigned {
-		std::size_t parsed = 0;
-		const auto  result = std::stoul(value, &parsed);
-		Require(parsed == value.size(), "invalid numeric identity: " + value);
-		return static_cast<unsigned>(result);
+		unsigned    result = 0;
+		const auto *end    = std::to_address(value.end());
+		const auto  parsed = std::from_chars(value.data(), end, result);
+		Require(parsed.ec == std::errc{} && parsed.ptr == end &&
+		            result != std::numeric_limits<unsigned>::max() &&
+		            std::to_string(result) == value,
+		        "invalid numeric identity: " + value);
+		return result;
 	}
 
 	auto Inspect(const fs::path &path, bool directory, unsigned mode) -> void {
@@ -167,7 +181,10 @@ namespace {
 			const ssize_t count = read(output_read.Get(), buffer.data(), buffer.size());
 			if (count > 0) {
 				run.output.append(buffer.data(), static_cast<std::size_t>(count));
-			} else if (count == 0 || errno != EINTR) {
+			} else if (count == 0) {
+				break;
+			} else if (errno != EINTR) {
+				output_read.Reset();
 				break;
 			}
 		}
@@ -175,6 +192,7 @@ namespace {
 		while (waitpid(child, &status, 0) < 0) {
 			Require(errno == EINTR, "cannot wait for helper probe");
 		}
+		Require(output_read.Valid(), "cannot read helper probe output");
 		run.status = WIFEXITED(status) ? WEXITSTATUS(status) : 128;  // NOLINT(misc-include-cleaner)
 		run.received = message::ReceiveMessage(pam_end.Get());
 		run.after    = message::ReceiveMessage(pam_end.Get()).status;
@@ -185,17 +203,26 @@ namespace {
 	auto VerifyHelperProbes(const fs::path &helper, const std::string &user, unsigned uid,
 	                        unsigned gid, const fs::path &config, const fs::path &model) -> int {
 		// NOLINTEND(bugprone-easily-swappable-parameters)
-		const auto invalid = RunAsUser(helper, {"open", "../invalid-e2e-user"}, uid, gid);
-		Require(invalid.status != 0, "invalid username unexpectedly succeeded");
-		if (invalid.output.contains("must be installed setuid root")) {
-			return 77;
+		Require(uid != 0 && howdy::native::IsValidModelUserName(user), "invalid helper probe user");
+		Inspect(helper, false, 04755);
+		Inspect(config, false, 0640);
+		Inspect(model, false, 0600);
+		const int restricted = prctl(PR_GET_NO_NEW_PRIVS, 0L, 0L, 0L, 0L);
+		Require(restricted == 0 || restricted == 1, "cannot inspect no_new_privs");
+		if (restricted == 1) {
+			return howdy::test::Skip("no_new_privs prevents setuid execution").exit_code;
 		}
-		Require(invalid.output.contains("Invalid user name"),
+		const auto invalid = RunAsUser(helper, {"open", "../invalid-e2e-user"}, uid, gid);
+		Require(invalid.status == 1 &&
+		            invalid.output == std::string(howdy::native::kInvalidUserNameMessage) + "\n",
 		        "setuid preflight did not reach username validation: " + invalid.output);
 		const auto wrong_user = RunAsUser(helper, {"open", "root"}, uid, gid);
-		Require(wrong_user.status != 0, "helper opened runtime files for a different username");
+		Require(wrong_user.status == 1 &&
+		            wrong_user.output ==
+		                "howdy-auth-helper can only open runtime files for the calling user\n",
+		        "wrong-user guard mismatch: " + wrong_user.output);
 		const auto missing_fd = RunAsUser(helper, {"open", user}, uid, gid, 3);
-		Require(missing_fd.status != 0, "direct helper open succeeded without descriptor 3");
+		Require(missing_fd.status == 1, "unexpected missing-fd helper exit status");
 		Require(missing_fd.output ==
 		            "howdy-auth-helper requires an inherited descriptor socket on descriptor 3\n",
 		        "direct helper missing-fd error mismatch: " + missing_fd.output);
@@ -216,6 +243,7 @@ namespace {
 	auto VerifyInstalled(const fs::path &helper, const fs::path &compare,
 	                     const fs::path &config_dir, const fs::path &config, const fs::path &models,
 	                     unsigned selected_uid, unsigned selected_gid) -> void {
+		Require(selected_uid != 0, "installed check needs a non-root user");
 		Inspect(helper, false, 04755);
 		Inspect(compare, false, 0755);
 		Inspect(config_dir, true, 0750);
@@ -280,7 +308,7 @@ namespace {
 		for (const auto &line : lines) {
 			output << line << '\n';
 		}
-		output.flush();
+		output.close();
 		Require(output.good(), "cannot write config: " + config.string());
 	}
 
@@ -292,13 +320,22 @@ namespace {
 		       << R"(,"label":"e2e","backend":"opencv_dnn_sface","metric":"cosine","model":")"
 		       << howdy::native::kSfaceModelDescriptor.filename << R"(","data":[[)" << first << ','
 		       << second << "]]}]\n";
-		output.flush();
+		output.close();
 		Require(output.good(), "cannot write source model: " + path.string());
 	}
 
 	// Checks this verifier's own descriptor plumbing without root: a file sent over a socket pair
 	// with the protocol's encoder arrives as a descriptor RequireDescriptorFor accepts.
 	auto SelfTest() -> void {
+		Require(ParseId("0") == 0 && ParseId("1000") == 1000, "valid numeric identity rejected");
+		for (const auto *value : {"", "-1", "+1", " 1", "01", "1x", "4294967295", "4294967296"}) {
+			try {
+				(void)ParseId(value);
+			} catch (const std::runtime_error &) {
+				continue;
+			}
+			Require(false, std::string("invalid numeric identity accepted: ") + value);
+		}
 		const auto created = howdy::test::CreateTempDirectory("howdy-e2e-state-verifier.");
 		if (!created.has_value()) {
 			Require(false, "cannot create state-verifier fixture");
@@ -307,7 +344,10 @@ namespace {
 		const fs::path                       &root = *created;
 		const howdy::test::TemporaryDirectory cleanup(root);
 		const auto                            file = root / "config.ini";
-		std::ofstream(file) << "[core]\ndisabled = true\n";
+		std::ofstream                         fixture(file);
+		fixture << "[core]\ndisabled = true\n";
+		fixture.close();
+		Require(fixture.good(), "cannot write self-test config");
 		std::array<int, 2> sockets{-1, -1};
 		Require(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sockets.data()) == 0,
 		        "cannot create self-test socket pair");
@@ -334,6 +374,10 @@ auto main(int argc, char **argv) -> int {
 	try {
 		if (args.size() == 2 && args.at(1) == "--self-test") {
 			SelfTest();
+		} else if (args.size() == 5 && args.at(1) == "--validate-user") {
+			Require(howdy::native::IsValidModelUserName(args.at(2)) && ParseId(args.at(3)) != 0,
+			        "invalid non-root test user");
+			(void)ParseId(args.at(4));
 		} else if (args.size() == 9 && args.at(1) == "--installed") {
 			VerifyInstalled(args.at(2), args.at(3), args.at(4), args.at(5), args.at(6),
 			                ParseId(args.at(7)), ParseId(args.at(8)));
