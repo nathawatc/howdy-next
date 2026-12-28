@@ -57,30 +57,22 @@
 
   check = { pkgs, system, package }:
     let
-      moduleConfig = nixpkgs.lib.nixosSystem {
+      configFor = polkit: (nixpkgs.lib.nixosSystem {
         inherit system;
         modules = [
           self.nixosModules.default
-          ({ ... }: {
+          {
             services.howdy-next.enable = true;
-            security.polkit.enable = true;
-          })
+            security.polkit.enable = polkit;
+          }
         ];
-      };
-      moduleConfigWithoutPolkit = nixpkgs.lib.nixosSystem {
-        inherit system;
-        modules = [
-          self.nixosModules.default
-          ({ ... }: {
-            services.howdy-next.enable = true;
-            security.polkit.enable = false;
-          })
-        ];
-      };
-      howdyModule = moduleConfig.config.services.howdy-next;
-      tmpfiles = moduleConfig.config.systemd.tmpfiles.rules;
-      wrapper = moduleConfig.config.security.wrappers.howdy-auth-helper;
-      polkitHelper = moduleConfig.config.systemd.services."polkit-agent-helper@";
+      }).config;
+      config = configFor true;
+      withoutPolkit = configFor false;
+      howdyModule = config.services.howdy-next;
+      tmpfiles = config.systemd.tmpfiles.rules;
+      wrapper = config.security.wrappers.howdy-auth-helper;
+      polkitHelper = config.systemd.services."polkit-agent-helper@";
     in
     assert howdyModule.enable;
     assert howdyModule.package == package;
@@ -92,10 +84,10 @@
       "/dev/uinput rw"
     ];
     assert polkitHelper.serviceConfig.StandardError == "journal";
-    assert moduleConfigWithoutPolkit.config.services.howdy-next.enable;
-    assert !(moduleConfigWithoutPolkit.config.systemd.services ? "polkit-agent-helper@");
-    assert !(moduleConfigWithoutPolkit.config.systemd.units ? "polkit-agent-helper@.service");
-    assert moduleConfig.config.security.wrapperDir == "/run/wrappers/bin";
+    assert withoutPolkit.services.howdy-next.enable;
+    assert !(withoutPolkit.systemd.services ? "polkit-agent-helper@");
+    assert !(withoutPolkit.systemd.units ? "polkit-agent-helper@.service");
+    assert config.security.wrapperDir == "/run/wrappers/bin";
     assert wrapper.setuid;
     assert wrapper.owner == "root";
     assert wrapper.group == "root";
@@ -106,6 +98,8 @@
       "d /var/lib/howdy 0755 root root -"
       "d /var/lib/howdy/models 0755 root root -"
       "d /var/lib/howdy/user-models 0750 root root -"
+      "d /var/log/howdy 0750 root root -"
     ];
-    pkgs.runCommand "howdy-next-module-evaluation" { } "touch $out";
+    # Reuse the package's prewarmed stdenv, not an extra stdenvNoCC closure.
+    pkgs.runCommandCC "howdy-next-module-evaluation" { } "touch $out";
 }
