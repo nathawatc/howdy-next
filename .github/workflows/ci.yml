@@ -231,7 +231,7 @@ jobs:
       - *upload-diagnostics
 
   nix:
-    name: Nix / Package verification
+    name: Nix / Package and module verification
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/nathawatc/howdy-next/ci-nix:2.36.1-2
@@ -245,26 +245,6 @@ jobs:
           mkdir -p "$HOWDY_CI_ARTIFACTS"
           { nix --version; git --version; jq --version; } 2>&1 | tee "$HOWDY_CI_ARTIFACTS/versions.txt"
 
-      - name: Verify prebuilt dependencies
-        run: bash ci/nix/check-prebuilt.sh 2>&1 | tee "$HOWDY_CI_ARTIFACTS/check-prebuilt.log"
-
-      - name: Evaluate both Linux systems offline
-        run: |
-          nix flake check \
-            --offline \
-            --no-update-lock-file \
-            --no-build \
-            --all-systems \
-            2>&1 | tee "$HOWDY_CI_ARTIFACTS/flake-check.log"
-
-      - name: Build, test, and check x86_64 package installation offline
-        run: |
-          nix build \
-            --offline \
-            --no-update-lock-file \
-            --no-link \
-            --max-jobs auto \
-            --print-build-logs \
-            .#checks.x86_64-linux.package \
-            2>&1 | tee "$HOWDY_CI_ARTIFACTS/package.log"
+      - name: Check prebuilt inputs, evaluate both systems and test package and module offline
+        run: bash ci/nix/verify.sh 2>&1 | tee "$HOWDY_CI_ARTIFACTS/nix.log"
       - *upload-diagnostics

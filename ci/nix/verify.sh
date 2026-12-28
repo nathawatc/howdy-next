@@ -22,3 +22,7 @@ printf '%s\n' "$inputs" | nix build "${options[@]}" --no-link \
 	--max-jobs 0 --stdin || fail "A required build input is not prebuilt."
 
 echo "Prebuilt dependencies verified."
+
+nix flake check "${options[@]}" --no-build --all-systems
+nix build "${options[@]}" --no-link --max-jobs auto --print-build-logs --keep-going \
+	.#checks.x86_64-linux.package .#checks.x86_64-linux.module
