@@ -121,9 +121,13 @@ file(APPEND "${scan_deps}" "unrelated.o: ${unrelated_source}\nEOF\n")
 file(CHMOD "${scan_deps}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 
 set(tidy_log "${fixture_root}/tidy-args.log")
-set(run_tidy "${fake_bin}/run-clang-tidy")
+set(run_tidy "${fake_bin}/clang-tidy")
 file(WRITE "${run_tidy}"
-     "#!/bin/sh\nprintf '%s\\n' \"$@\" > '${tidy_log}'\n")
+     "#!/bin/sh\n"
+     "[ \"$#\" = 4 ] && [ \"$1\" = -p ] || exit 2\n"
+     "[ \"$2\" = '${build_dir}' ] && [ \"$3\" = -quiet ] || exit 2\n"
+     "printf '%s\\n' \"$4\" >> '${tidy_log}'\n"
+     "[ \"$4\" != \"$FAIL_SOURCE\" ] || exit 17\n")
 file(CHMOD "${run_tidy}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 
 set(old_path "$ENV{PATH}")
@@ -142,32 +146,26 @@ if(NOT tidy_result EQUAL 0)
          "Incremental tidy fixture failed:\n${tidy_output}\n${tidy_error}")
 endif()
 if(NOT EXISTS "${tidy_log}")
-  message(FATAL_ERROR "run-clang-tidy fixture was not invoked")
+  message(FATAL_ERROR "clang-tidy fixture was not invoked")
 endif()
-file(READ "${tidy_log}" tidy_args)
-
-function(assert_tidy_contains needle)
-  string(FIND "${tidy_args}" "${needle}" position)
-  if(position EQUAL -1)
-    message(FATAL_ERROR "Missing tidy input '${needle}':\n${tidy_args}")
+# Parallel invocations can arrive in any order. Check exact paths and multiplicity.
+function(assert_tidy_sources)
+  file(STRINGS "${tidy_log}" actual ENCODING UTF-8)
+  list(LENGTH actual count)
+  if(NOT count EQUAL ARGC)
+    message(FATAL_ERROR "Expected ${ARGC} tidy calls, got ${count}: ${actual}")
   endif()
-endfunction()
-function(assert_tidy_excludes needle)
-  string(FIND "${tidy_args}" "${needle}" position)
-  if(NOT position EQUAL -1)
-    message(FATAL_ERROR "Unexpected tidy input '${needle}':\n${tidy_args}")
-  endif()
+  foreach(name IN LISTS ARGV)
+    if(NOT "${${name}}" IN_LIST actual)
+      message(FATAL_ERROR "Missing tidy input '${${name}}': ${actual}")
+    endif()
+  endforeach()
 endfunction()
 
-assert_tidy_contains("src/m/src/tracked[.]cpp$")
-assert_tidy_contains("bin/tool/new file[.]cpp$")
-assert_tidy_contains("bin/tool/café[.]cpp$")
-assert_tidy_contains("bin/tool/semi;colon[.]cpp$")
-assert_tidy_contains("src/m/src/consumer[.]cpp$")
-assert_tidy_contains("src/m/src/shared_tracked_consumer[.]cpp$")
-assert_tidy_contains("bin/tool/shared_untracked_consumer[.]cpp$")
-assert_tidy_excludes("src/m/src/ignored_consumer[.]cpp$")
-assert_tidy_excludes("other/unrelated[.]cpp$")
+set(untracked_sources
+    new_source unicode_source semicolon_source consumer_source
+    shared_untracked_consumer_source)
+assert_tidy_sources(${untracked_sources} tracked_source shared_tracked_consumer_source)
 
 # A changed ordinary source with no dependency rule must fail closed instead of being silently
 # skipped by incremental tidy.
@@ -212,19 +210,9 @@ if(NOT untracked_only_result EQUAL 0)
   "${untracked_only_output}\n${untracked_only_error}"
  )
 endif()
-file(READ "${tidy_log}" tidy_args)
-assert_tidy_contains("bin/tool/new file[.]cpp$")
-assert_tidy_contains("bin/tool/café[.]cpp$")
-assert_tidy_contains("bin/tool/semi;colon[.]cpp$")
-assert_tidy_contains("src/m/src/consumer[.]cpp$")
-assert_tidy_contains("bin/tool/shared_untracked_consumer[.]cpp$")
-assert_tidy_excludes("src/m/src/tracked[.]cpp$")
-assert_tidy_excludes("src/m/src/shared_tracked_consumer[.]cpp$")
-assert_tidy_excludes("src/m/src/ignored_consumer[.]cpp$")
-assert_tidy_excludes("other/unrelated[.]cpp$")
+assert_tidy_sources(${untracked_sources})
 
-file(WRITE "${run_tidy}" "#!/bin/sh\nexit 17\n")
-file(CHMOD "${run_tidy}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+set(ENV{FAIL_SOURCE} "${semicolon_source}")
 execute_process(
  COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${build_dir}" -DBASE=HEAD
   -P "${fixture_root}/cmake/tidy_incremental.cmake"
@@ -233,10 +221,11 @@ execute_process(
  OUTPUT_VARIABLE failure_output
  ERROR_VARIABLE failure_error
 )
+unset(ENV{FAIL_SOURCE})
 if(NOT failure_result STREQUAL "1")
   message(
   FATAL_ERROR
-  "run-clang-tidy failure was not propagated:\n"
+  "clang-tidy failure was not propagated:\n"
   "${failure_output}\n${failure_error}"
  )
 endif()
@@ -312,7 +301,7 @@ run_git(add -- src bin tests other)
 run_git(-c commit.gpgsign=false commit --quiet -m "Record source fixtures")
 file(MAKE_DIRECTORY "${fixture_root}/tests/cmake/fixtures/demo/base")
 file(WRITE "${fixture_root}/tests/cmake/fixtures/demo/base/.clang-tidy" "Checks: '*'\n")
-file(WRITE "${run_tidy}" "#!/bin/sh\nprintf '%s\\n' \"$@\" > '${tidy_log}'\n")
+
 file(REMOVE "${tidy_log}")
 set(ENV{PATH} "${fake_bin}:${old_path}")
 execute_process(
@@ -323,9 +312,26 @@ execute_process(
 )
 set(ENV{PATH} "${old_path}")
 if(EXISTS "${tidy_log}")
-  message(FATAL_ERROR "Fixture .clang-tidy change must not invoke run-clang-tidy")
+  message(FATAL_ERROR "Fixture .clang-tidy change must not invoke clang-tidy")
 endif()
 file(REMOVE_RECURSE "${fixture_root}/tests/cmake")
+
+# Both full paths must bypass the failing scanner and process each database file once.
+file(WRITE "${build_dir}/compile_commands.json"
+     "[\n"
+     "{\"directory\":\"${fixture_root}\",\"file\":\"${unrelated_source}\"},\n"
+     "{\"directory\":\"${fixture_root}/bin/tool\",\"file\":\"new file.cpp\"},\n"
+     "{\"directory\":\"${fixture_root}\",\"file\":\"${unicode_source}\"},\n"
+     "{\"directory\":\"${fixture_root}\",\"file\":\"${semicolon_source}\"},\n"
+     "{\"directory\":\"${fixture_root}\",\"file\":\"bin/tool/semi;colon.cpp\"}\n]\n")
+set(ENV{PATH} "${fake_bin}:${old_path}")
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${build_dir}" -DFULL=ON -DBASE=no-such-ref
+          -P "${fixture_root}/cmake/tidy_incremental.cmake"
+  WORKING_DIRECTORY "${fixture_root}"
+  COMMAND_ERROR_IS_FATAL ANY
+)
+assert_tidy_sources(unrelated_source new_source unicode_source semicolon_source)
 
 # A root config-only change must run the whole database without scanning dependencies.
 file(WRITE "${fixture_root}/.clang-tidy" "Checks: '*'\n")
@@ -338,9 +344,18 @@ execute_process(
   COMMAND_ERROR_IS_FATAL ANY
 )
 set(ENV{PATH} "${old_path}")
-file(READ "${tidy_log}" tidy_args)
-if(NOT tidy_args STREQUAL "-p\n${build_dir}\n-quiet\n-hide-progress\n")
-  message(FATAL_ERROR "Expected a full clang-tidy run, got '${tidy_args}'")
-endif()
+assert_tidy_sources(unrelated_source new_source unicode_source semicolon_source)
 
+file(WRITE "${build_dir}/compile_commands.json" "[]\n")
+foreach(full ON OFF)
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${build_dir}" "-DFULL=${full}" -DBASE=HEAD
+            -P "${fixture_root}/cmake/tidy_incremental.cmake"
+    WORKING_DIRECTORY "${fixture_root}"
+    RESULT_VARIABLE status ERROR_VARIABLE error
+  )
+  if(NOT status STREQUAL "1" OR NOT error MATCHES "Empty compilation database")
+    message(FATAL_ERROR "Expected empty database rejection with FULL=${full}: ${error}")
+  endif()
+endforeach()
 file(REMOVE_RECURSE "${HOWDY_TEST_ROOT}")

@@ -1,7 +1,8 @@
 # Run Incremental Clang-Tidy
 
-Use the configured Debug build because Release fortification triggers false positives. Choose
-`base` for the intended scope:
+Use native `clang-tidy`, `clang-scan-deps`, and `xargs` with the Debug build because Release
+fortification triggers false positives. For the entire database use `-DFULL=ON` instead of
+`-DBASE=...` in the command below. For incremental checks choose `base` for the intended scope:
 
 - Working tree (including staged and untracked files): `base=HEAD`.
 - Feature branch: `base=$(git merge-base HEAD origin/main)` or use the actual target branch.

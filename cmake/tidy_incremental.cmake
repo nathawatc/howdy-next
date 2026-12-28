@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.31)
 
-# Runs clang-tidy on the code changed since BASE, against BUILD_DIR's compile_commands.json. Use
+# Runs clang-tidy on changes since BASE or the whole database with -DFULL=ON. Use
 # build/debug: build/release enables _FORTIFY_SOURCE=3, which triggers known android-cloexec-open
 # false positives on 3-argument open calls.
 
@@ -23,9 +23,58 @@ if(NOT EXISTS "${compile_commands}")
   message(FATAL_ERROR "Missing ${compile_commands}")
 endif()
 
+function(run_tidy source_list)
+  list(LENGTH ${source_list} count)
+  if(count EQUAL 0)
+    message(STATUS "No compile-database translation units are affected")
+    return()
+  endif()
+  find_program(clang_tidy_executable NAMES clang-tidy REQUIRED)
+  find_program(xargs_executable NAMES xargs REQUIRED)
+  cmake_host_system_information(RESULT jobs QUERY NUMBER_OF_LOGICAL_CORES)
+  if(jobs LESS 1)
+    set(jobs 1)
+  endif()
+  message(STATUS "Running clang-tidy on ${count} translation unit(s)")
+  execute_process(
+    COMMAND printf "%s\\0" ${${source_list}}
+    COMMAND "${xargs_executable}" -0 -n 1 -P "${jobs}"
+            "${clang_tidy_executable}" -p "${build_dir}" -quiet
+    WORKING_DIRECTORY "${project_root}"
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+endfunction()
+
+function(run_full_tidy)
+  file(READ "${compile_commands}" database)
+  string(JSON count LENGTH "${database}")
+  if(count EQUAL 0)
+    message(FATAL_ERROR "Empty compilation database: ${compile_commands}")
+  endif()
+  set(sources)
+  set(index 0)
+  while(index LESS count)
+    string(JSON source GET "${database}" ${index} file)
+    if(NOT IS_ABSOLUTE "${source}")
+      string(JSON directory GET "${database}" ${index} directory)
+      cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${directory}")
+    endif()
+    cmake_path(NORMAL_PATH source)
+    if(NOT source IN_LIST sources)
+      string(REPLACE ";" "\\;" source "${source}")
+      list(APPEND sources "${source}")
+    endif()
+    math(EXPR index "${index} + 1")
+  endwhile()
+  run_tidy(sources)
+endfunction()
+
+if(FULL)
+  run_full_tidy()
+  return()
+endif()
+
 find_program(git_executable NAMES git REQUIRED)
-find_program(clang_scan_deps_executable NAMES clang-scan-deps REQUIRED)
-find_program(run_clang_tidy_executable NAMES run-clang-tidy REQUIRED)
 
 set(watched_paths .clang-tidy src bin tools tests)
 execute_process(COMMAND "${git_executable}" -c core.quotePath=false diff
@@ -51,11 +100,7 @@ set(changed_headers)
 foreach(path IN LISTS changed_files)
   if(path MATCHES "(^|/)\\.clang-tidy$" AND NOT path MATCHES "^tests/cmake/fixtures/")
     message(STATUS "Running clang-tidy on all translation units because the configuration changed")
-    execute_process(
-      COMMAND "${run_clang_tidy_executable}" -p "${build_dir}" -quiet -hide-progress
-      WORKING_DIRECTORY "${project_root}"
-      COMMAND_ERROR_IS_FATAL ANY
-    )
+    run_full_tidy()
     return()
   endif()
   # Invalid and intentionally uncompiled module-boundary fixtures are covered by their dedicated
@@ -91,6 +136,7 @@ if(NOT changed_sources AND NOT changed_headers)
   return()
 endif()
 
+find_program(clang_scan_deps_executable NAMES clang-scan-deps REQUIRED)
 execute_process(
  COMMAND
   "${clang_scan_deps_executable}"
@@ -138,7 +184,7 @@ foreach(rule IN LISTS dependency_rules)
     set(is_affected TRUE)
   endif()
   string(REPLACE ";" "\\;" database_source "${source}")
-  list(FIND database_sources "${database_source}" database_source_index)
+  list(FIND database_sources "${source}" database_source_index)
   if(database_source_index EQUAL -1)
     list(APPEND database_sources "${database_source}")
   endif()
@@ -167,33 +213,10 @@ foreach(source IN LISTS changed_sources)
             "Register its owning target for compile commands or mark it as an explicit fixture.")
   endif()
 endforeach()
-if(NOT affected_sources)
-  message(STATUS "No compile-database translation units are affected")
-  return()
-endif()
-set(tidy_patterns)
-foreach(source IN LISTS affected_sources)
-  file(RELATIVE_PATH relative_source "${project_root}" "${source}")
-  string(REPLACE "." "[.]" source_pattern "${relative_source}")
-  string(REPLACE ";" "\\;" source_pattern "${source_pattern}")
-  list(APPEND tidy_patterns "${source_pattern}$")
-endforeach()
 
-list(LENGTH affected_sources affected_count)
-message(STATUS
-        "Running clang-tidy on ${affected_count} affected translation unit(s)")
 foreach(source IN LISTS affected_sources)
   file(RELATIVE_PATH relative_source "${project_root}" "${source}")
   message(STATUS "  ${relative_source}")
 endforeach()
 
-execute_process(
- COMMAND
-  "${run_clang_tidy_executable}"
-  -p "${build_dir}"
-  -quiet
-  -hide-progress
-  ${tidy_patterns}
- WORKING_DIRECTORY "${project_root}"
- COMMAND_ERROR_IS_FATAL ANY
-)
+run_tidy(affected_sources)

@@ -106,8 +106,13 @@
 	},
 	{
 		"label": "Tidy: Full",
-		"command": "run-clang-tidy",
-		"args": ["-p", "build/debug", "-quiet", "-hide-progress"],
+		"command": "cmake",
+		"args": [
+			"-DBUILD_DIR=build/debug",
+			"-DFULL=ON",
+			"-P",
+			"cmake/tidy_incremental.cmake",
+		],
 		"cwd": "$ZED_WORKTREE_ROOT",
 		"use_new_terminal": false,
 		"allow_concurrent_runs": false,
