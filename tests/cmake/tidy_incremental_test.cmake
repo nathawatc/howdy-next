@@ -20,6 +20,7 @@ file(MAKE_DIRECTORY
  "${fixture_root}/src/m/include"
  "${fixture_root}/src/m/src"
  "${fixture_root}/bin/tool"
+ "${fixture_root}/ci/archlinux"
  "${fixture_root}/tests/include"
  "${fixture_root}/src/m/generated"
  "${fixture_root}/other"
@@ -71,6 +72,8 @@ file(WRITE "${fixture_root}/tests/include/shared_tracked.hpp"
      "#pragma once\n// updated\n")
 file(WRITE "${fixture_root}/tests/include/shared new.hpp" "#pragma once\n")
 file(WRITE "${fixture_root}/bin/tool/new file.cpp" "int added() { return 1; }\n")
+set(ci_source "${fixture_root}/ci/archlinux/model_pins.cpp")
+file(WRITE "${ci_source}" "int main() { return 0; }\n")
 file(WRITE "${fixture_root}/src/m/include/new header.hpp" "#pragma once\n")
 file(WRITE "${fixture_root}/src/m/generated/ignored.hpp" "#pragma once\n")
 file(WRITE "${fixture_root}/bin/tool/café.cpp"
@@ -103,6 +106,7 @@ set(scan_deps "${fake_bin}/clang-scan-deps")
 file(WRITE "${scan_deps}" "#!/bin/sh\ncat <<'EOF'\n")
 file(APPEND "${scan_deps}" "tracked.o: ${tracked_source}\n")
 file(APPEND "${scan_deps}" "new.o: ${new_source_make}\n")
+file(APPEND "${scan_deps}" "pins.o: ${ci_source}\n")
 file(APPEND "${scan_deps}" "unicode.o: ${unicode_source}\n")
 file(APPEND "${scan_deps}" "semicolon.o: ${semicolon_source}\n")
 file(APPEND "${scan_deps}"
@@ -163,7 +167,7 @@ function(assert_tidy_sources)
 endfunction()
 
 set(untracked_sources
-    new_source unicode_source semicolon_source consumer_source
+    new_source ci_source unicode_source semicolon_source consumer_source
     shared_untracked_consumer_source)
 assert_tidy_sources(${untracked_sources} tracked_source shared_tracked_consumer_source)
 
@@ -297,7 +301,7 @@ if(git_failure_message EQUAL -1)
 endif()
 
 # A fixture .clang-tidy change must not trigger a full compile-database run.
-run_git(add -- src bin tests other)
+run_git(add -- src bin tests ci other)
 run_git(-c commit.gpgsign=false commit --quiet -m "Record source fixtures")
 file(MAKE_DIRECTORY "${fixture_root}/tests/cmake/fixtures/demo/base")
 file(WRITE "${fixture_root}/tests/cmake/fixtures/demo/base/.clang-tidy" "Checks: '*'\n")

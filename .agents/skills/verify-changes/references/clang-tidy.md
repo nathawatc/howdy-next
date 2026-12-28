@@ -10,8 +10,8 @@ fortification triggers false positives. For the entire database use `-DFULL=ON` 
 
 For committed changes, require a valid base distinct from `HEAD`; stop if it cannot be resolved.
 Use a clean checkout to isolate a commit range. The script compares the working tree with `base`
-and adds non-ignored untracked files. It watches `.clang-tidy`, `src/`, `bin/`, `tools/`, and
-`tests/`, except `tests/cmake/fixtures/`.
+and adds non-ignored untracked files. It watches `.clang-tidy`, `src/`, `bin/`, `tools/`, `tests/`,
+and `ci/`, except `tests/cmake/fixtures/`.
 
 A watched `.clang-tidy` change selects the full compilation database. Otherwise, `clang-scan-deps`
 selects changed sources and translation units that include changed headers. If a changed source

@@ -76,7 +76,7 @@ endif()
 
 find_program(git_executable NAMES git REQUIRED)
 
-set(watched_paths .clang-tidy src bin tools tests)
+set(watched_paths .clang-tidy src bin tools tests ci)
 execute_process(COMMAND "${git_executable}" -c core.quotePath=false diff
                 --name-only "${BASE}" -- ${watched_paths} WORKING_DIRECTORY
                 "${project_root}" OUTPUT_VARIABLE changed_output
@@ -89,7 +89,7 @@ set(worktree_output "${changed_output}${untracked_output}")
 string(REPLACE "\r\n" "\n" worktree_output "${worktree_output}")
 string(REGEX REPLACE "\n+$" "" worktree_output "${worktree_output}")
 if(worktree_output STREQUAL "")
-  message(STATUS "No changed lint configuration or files under src/, bin/, tools/, or tests/")
+  message(STATUS "No changes in watched clang-tidy paths")
   return()
 endif()
 string(REPLACE ";" "\\;" worktree_output "${worktree_output}")

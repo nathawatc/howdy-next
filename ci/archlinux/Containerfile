@@ -32,9 +32,10 @@ RUN pacman -Syu --needed --noconfirm \
 	&& locale -a | grep -Fxq th_TH.utf8 \
 	&& rm -rf /var/cache/pacman/pkg/*
 
-RUN --mount=type=bind,source=src/model_assets/include/model_assets/opencv_model_manifest.hpp,target=/tmp/opencv_model_manifest.hpp \
+RUN --mount=type=bind,source=src/model_assets/include/model_assets,target=/tmp/model_assets \
+	--mount=type=bind,source=ci/archlinux/model_pins.cpp,target=/tmp/model_pins.cpp \
 	--mount=type=bind,source=ci/archlinux/install_test_models.sh,target=/tmp/install_test_models.sh \
-	bash /tmp/install_test_models.sh /tmp/opencv_model_manifest.hpp /opt/howdy-test-models
+	bash /tmp/install_test_models.sh /opt/howdy-test-models
 
 COPY THIRD_PARTY_NOTICES.md third_party/licenses/YUNET-MIT.txt third_party/licenses/SFACE-APACHE-2.0.txt /usr/share/licenses/howdy-test-models/
 
