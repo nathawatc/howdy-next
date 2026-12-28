@@ -71,7 +71,7 @@ let
     '';
 
     doCheck = true;
-    nativeCheckInputs = [ pkgs.gitMinimal pkgs.glibcLocales pkgs.mandoc pkgs.python3 ];
+    nativeCheckInputs = [ pkgs.gitMinimal pkgs.glibcLocales pkgs.mandoc pkgs.libxml2.bin ];
     # Raw ONNX files are data, not stdenv setup hooks.
     passthru.modelFiles = modelFiles;
     checkPhase = ''
@@ -82,13 +82,8 @@ let
       ${pkgs.lib.concatMapStringsSep "\n" (model: ''
         install -m 0644 ${model} "$HOWDY_FACE_MODEL_FIXTURE_DIR/${model.name}"
       '') modelFiles}
-      src/cli/tests/howdy_download_models_test --verify-fixtures "$HOWDY_FACE_MODEL_FIXTURE_DIR"
       testDir="$PWD"
-      (
-        cd ..
-        ctest --preset release --test-dir "$testDir" --output-junit "$testDir/ctest.xml"
-        python3 ci/check_ctest.py --pinned "$testDir/ctest.xml"
-      )
+      (cd .. && bash ci/test.sh release "$testDir" "$testDir/ctest.xml")
       runHook postCheck
     '';
 

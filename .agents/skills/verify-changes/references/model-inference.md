@@ -19,21 +19,18 @@ then repeat offline verification.
 
 ## Check the Arch Linux CI Image
 
-Run from the repository root with the image already built locally. Keep the checkout read-only.
-Build outside it as `nobody`. Use plain CTest to keep preset output out of the checkout.
+From the repository root, use the local image for the host architecture. Create the mount point
+first. Keep the checkout read-only and start with an empty build directory to avoid host caches.
 
 ```sh
-image=$(awk '/image:.*ci-archlinux:/ { print $2; exit }' .github/workflows/ci.yml)
-podman run --rm --pull=never --network=none --user nobody \
-  -v "$PWD:/workspace:ro" -w /workspace -e HOME=/tmp \
-  -e HOWDY_FACE_MODEL_FIXTURE_DIR=/opt/howdy-test-models "$image" bash -euo pipefail -c '
-  cmake --preset debug -B /tmp/build -DHOWDY_USE_CCACHE=OFF
-  cmake --build /tmp/build --parallel "$(nproc)" --target howdy_download_models_test howdy_face_model_test
-  /tmp/build/src/cli/tests/howdy_download_models_test --verify-fixtures "$HOWDY_FACE_MODEL_FIXTURE_DIR"
-  ctest --test-dir /tmp/build --no-tests=error -V -R "^native-face-model-pinned$" --output-junit ctest.xml
-  python3 ci/check_ctest.py --pinned /tmp/build/ctest.xml
-'
+mkdir -p build
+podman run --rm --pull=never --network=none -v "$PWD:/workspace:ro" -w /workspace \
+  --mount type=tmpfs,destination=/workspace/build,tmpfs-mode=1777,notmpcopyup \
+  --user nobody -e HOME=/tmp -e HOWDY_FACE_MODEL_FIXTURE_DIR=/opt/howdy-test-models \
+  ghcr.io/nathawatc/howdy-next/ci-archlinux:latest bash ci/test.sh image
 ```
 
-Require exit status 0. If fixture verification fails, rebuild the image with the current manifest;
-do not download or repair models in the test container.
+This verifies the fixture hashes before pinned inference. For full CI parity, run the [native job](../../../../.github/workflows/ci.yml)
+configure, build and test commands inside the same kind of container with the selected `CC`, `CXX`,
+`PRESET` and a writable artifact directory. If fixture verification fails, rebuild the image with
+the current manifest. Do not download or repair models in the test container.

@@ -30,7 +30,7 @@ Select the affected pair, or both for shared changes. Pass all selected replays 
 
    ```sh
    ctest --preset fuzz -R 'fuzz-replay$' --output-junit ctest.xml
-   python3 ci/check_ctest.py build/fuzz/ctest.xml
+   bash ci/test.sh check build/fuzz/ctest.xml
    ```
 
 4. Fuzz once per selected pair. Set `target` to its `*_fuzzer` build target from step 2:

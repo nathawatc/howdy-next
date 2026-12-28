@@ -1,0 +1,14 @@
+concat(
+  boolean(/testsuite[
+    testcase and count(testcase) = @tests and not(translate(@tests,'0123456789',''))
+    and @skipped = '0' and @disabled = '0' and @failures = '0'
+    and (not(@errors) or @errors = '0')
+    and not(testcase[not(@status = 'run') or skipped or failure or error])
+  ]),
+  ':',
+  contains(concat('
+', /testsuite/testcase[@name = 'native-face-model-pinned'][1]/system-out[1][not(*)], '
+'), '
+Pinned ONNX inference passed
+')
+)

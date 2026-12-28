@@ -30,11 +30,13 @@ For PAM translations or status mapping, check `locale -a` includes `th_TH.utf8`.
 
 ## Check CI Results
 
-For native CI parity, supply [verified fixtures](references/model-inference.md) before the full
-CTest run. Validate the fresh report from the repository root:
+For native CI parity use the [offline Arch container](references/model-inference.md#check-the-arch-linux-ci-image)
+with the compiler and preset from the [native matrix](../../../.github/workflows/ci.yml). For a host
+run, supply [verified fixtures](references/model-inference.md) before the full CTest run. Use
+`xmllint` from libxml2 to validate the fresh report:
 
 ```sh
-python3 ci/check_ctest.py --pinned build/debug/ctest.xml
+bash ci/test.sh check --pinned build/debug/ctest.xml
 ```
 
 CI requires a nonempty suite with every case executed and passing. `--pinned` also requires the
