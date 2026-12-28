@@ -5,72 +5,72 @@ description: Maintain Arch Linux and Nix CI images, workflow trust boundaries, c
 
 # Maintain CI Images
 
-Only maintainers may build or publish images. Use a trusted checkout and run from the repository
-root. Get explicit permission before downloading models or pushing an image. Never publish from
-an untrusted pull request.
+Use a clean, trusted checkout on the maintainer's x86_64 Linux workstation. Never run image
+maintenance from a pull request. Ask before downloading models or publishing. Local verification
+is not authorization to publish.
 
-## Preserve Workflow Isolation
+## Verify the Tooling Locally
 
-Keep checkout credentials out of the workspace. Never cache build directories or mix the Nix
-store with native ccache. Keep diagnostics, `CCACHE_DIR`, and `HOWDY_CI_HOME` outside the checkout.
-
-- Run native and fuzz builds and tests as `nobody` via `setpriv`. Give that account ownership
-  only of `build/` and external scratch and cache directories. Keep the home directory private.
-  Never make these paths world-writable.
-- Separate native and fuzz caches by architecture, matrix or target ID, and a fingerprint of
-  installed package versions. Pull requests may only restore. Save only on successful pushes to
-  `main` when the exact key missed.
-- Apply [CI report checks](../verify-changes/SKILL.md#check-ci-results) to native and Nix runs.
-  For fuzz replay, use the [combined report](../verify-changes/references/fuzzing.md).
-  Keep privileged tests off GitHub Actions runners.
-
-## Rebuild the Arch Linux Image
-
-Keep the Arch tag in both `.github/workflows/ci.yml` and `.github/workflows/codeql.yml`.
-Use `docker.io/library/archlinux:latest` and put OCI labels in the Containerfile. Use pacman,
-not a source build of OpenCV. Clear its cache in the install layer. Match package floors to CMake
-requirements and `.clang-tidy`. Retain `qt6-base` for the preview and the locale source override
-for `th_TH.UTF-8` and `nl_NL.UTF-8`.
-
-Rebuild the fixture layer when the [model pins](../../../src/model_assets/include/model_assets/opencv_model_manifest.hpp)
-change. Keep the [installer](../../../ci/archlinux/install_test_models.sh) and model licenses in the
-image build. Keep fixtures out of normal installs and production runtime paths.
+Use rootless Podman. Rust and Cargo are only required for image maintenance. From the repository
+root, run:
 
 ```sh
-image=ghcr.io/nathawatc/howdy-next/ci-archlinux:latest
-podman build --pull=always --no-cache -t "$image" -f ci/archlinux/Containerfile .
+cargo test --locked --manifest-path ci/images/Cargo.toml
+cargo build --release --locked --manifest-path ci/images/Cargo.toml
 ```
 
-Run the [offline Arch image check](../verify-changes/references/model-inference.md#check-the-arch-linux-ci-image).
-Every native job must run `--verify-fixtures` offline as `nobody` before CTest. Rebuild a stale
-image instead of repairing fixtures in CI.
+Run `ci/images/target/release/ci-images <build|verify|push> <arch|nix>` from the same clean
+revision and login session. `build` replaces the local image set. `verify` works offline. Only
+`push` needs Podman credentials for GHCR. For contributor checks with existing images, use
+[verify-changes](../verify-changes/SKILL.md).
 
-## Check CodeQL Coverage
+`push` moves the verified set to `$XDG_RUNTIME_DIR/howdy-ci-<target>.publishing` before contacting
+GHCR. A `Published` message means success even if local cleanup warns. After an interruption or
+unconfirmed push, wait for any surviving Podman push to finish and inspect the destination before
+clearing the marker. Never retry just to fix cleanup. If a new push is needed, build and verify again.
 
-Check [both analysis jobs](../../../.github/workflows/codeql.yml) after image or target changes.
-Compile the privileged E2E binaries without running them. Keep write access to security events
-scoped to analysis jobs. Follow the [query policy](../../../.github/codeql/codeql-config.yml)
-for intentional test fixtures.
+## Arch Linux and Arch Linux ARM
 
-## Rebuild the Nix Image
+Configure QEMU with binfmt for AArch64 construction and verification. Allow space in `TMPDIR`
+for one uncompressed image at a time.
 
-Pin `nixos/nix` in `ci/nix/Containerfile`. Set the workflow image tag to the base Nix version
-followed by a hyphen and the image revision. Prebuild `ci-dependencies` and `ci-runtime`, never
-Howdy. Include check inputs and pinned models in `ci-dependencies`. Run `nix-store --gc` in the
-same layer as the prebuild.
+Before changing the [base pins](../../../ci/images/src/main.rs), review the exact official Arch
+manifest and the [ARM publisher's build](https://github.com/lfdevs/archlinuxarm-docker), including
+rootfs exclusions and keyring initialization. Check the [official ARM key](https://archlinuxarm.org/about/package-signing)
+against [provisioning](../../../ci/archlinux/provision.sh). The pinned publisher initializes a local
+pacman master and populates the Arch Linux ARM keyring. We require the official build key to be
+trusted, not the only possible signer. Pacman enforces trusted package signatures; repository
+databases may be unsigned. Stop on unknown provenance, untrusted signatures, or private signing
+material in any layer. Never reset the keyring to make a build pass.
 
-```sh
-image=$(awk '/image:.*ci-nix:/ { print $2; exit }' .github/workflows/ci.yml)
-podman build --pull=always --no-cache -t "${image:?Missing Nix image}" -f ci/nix/Containerfile .
-```
+1. `build arch` builds both platforms from scratch. Never substitute a published counterpart.
+2. `verify arch` audits every layer and runs pinned inference as `nobody` on each platform.
+3. `push arch` publishes one OCI index to `latest`. If the result is uncertain, inspect the
+   registry before retrying. Never delete a shared index by digest.
 
-Run the [offline package checks](../verify-changes/references/nix.md) against the new tag.
+## Nix
 
-## Publish the Verified Image
+Pin the base in [Containerfile](../../../ci/nix/Containerfile). When inputs change, bump the
+publisher's `NIX_TAG` in [ci-images](../../../ci/images/src/main.rs) using `<nix-version>-<revision>`.
+Use `build nix`, then `verify nix` for offline package and module checks, then `push nix`.
+Update the [Nix job](../../../.github/workflows/ci.yml) to consume the new tag after publication.
+Keep only dependencies and runtime tools in the image, never Howdy outputs.
 
-Only after the offline check passes, confirm that `image` still names the authorized tag.
-Authenticate with `podman login ghcr.io` if needed.
+## Roll Out the Migration
 
-```sh
-podman push --compression-format=zstd --compression-level=20 "${image:?Select the verified image}"
-```
+Before replacing Arch `latest`, run the previous AMD64 workflow's Python report check in the
+candidate, not just the new `xmllint` check. Python is a transitive dependency, not guaranteed.
+Keep the previous index available for rollback. Publish the verified two-platform index and the
+new, separately versioned Nix image before enabling the new workflow. Confirm both Arch platforms
+and the new Nix tag are available. Keep the previous Nix tag: the two dependency sets are not
+interchangeable. Roll back the workflow before reverting to an AMD64-only Arch image.
+
+## Review Workflow Changes
+
+- Declare native coverage in the [CI matrix](../../../.github/workflows/ci.yml). Isolate compiler
+  caches by architecture, compiler, preset and toolchain. PRs may restore caches but only successful
+  pushes to `main` may save after an exact miss. Never cache build trees or the Nix store.
+- Keep checkout credentials out of the workspace. Native builds and tests run as `nobody` with
+  external caches, logs and a private home. Keep privileged E2E execution off hosted runners.
+- Keep [CodeQL](../../../.github/workflows/codeql.yml) separate. Check both analyses, E2E compilation
+  and job-scoped security-event permissions. Keep its Arch reference aligned with the rolling index.
