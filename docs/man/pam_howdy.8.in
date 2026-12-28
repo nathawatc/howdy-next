@@ -31,9 +31,10 @@ Empty or unknown values, including
 keep it off.
 @PAM_WORKAROUND_REFERENCE@
 .SH "WORKAROUND MODES"
-Workaround modes run face recognition alongside the password prompt and cancel
-it on a match.
-They do not start if a PAM authentication token already exists.
+Workaround modes run face recognition alongside the password prompt.
+If the face matches first, Howdy tries to cancel the native terminal prompt
+or submit the graphical prompt.
+Howdy skips the workaround if a PAM authentication token already exists.
 If the original PAM conversation cannot be restored afterward, Howdy installs a
 fail-closed fallback (quarantining unsafe callbacks) and returns
 .BR PAM_SYSTEM_ERR .
@@ -67,13 +68,12 @@ to restore the terminal.
 .TP
 .B workaround=input
 For graphical prompts without a TTY.
-Watches for a hidden-input prompt and injects at most one Enter via
-.I /dev/uinput
-after a face match.
-Because
-.I /dev/uinput
-sends to whichever window has focus, validate each service before enabling; if
-it misses, finish typing the password manually.
+After a face match, Howdy tries to submit the active hidden-input prompt
+by sending one Enter key through
+.IR /dev/uinput .
+The focused window receives Enter, even if another window has taken focus.
+Test each service before enabling this mode.
+If the prompt stays open, check the focus before entering your password.
 Falls back to the normal PAM prompt if
 .I /dev/uinput
 is unavailable.
@@ -85,6 +85,16 @@ first and falls back to
 .B input
 when no usable TTY is available.
 .SH SETUP
+Keep a root shell open until you verify password fallback in another session.
+These examples show ordering only.
+Preserve your distribution's PAM control flags and module options, including
+.B nullok
+if present.
+Howdy does not require
+.BR nullok .
+A successful
+.B sufficient
+module can skip later checks.
 .SS Basic
 .nf
 auth  sufficient  pam_howdy.so
@@ -96,12 +106,12 @@ so face recognition runs alongside the password prompt:
 .PP
 .nf
 auth  sufficient  pam_howdy.so workaround=native
-auth  sufficient  pam_unix.so try_first_pass nullok
+auth  sufficient  pam_unix.so try_first_pass
 .fi
 .SS "Graphical Prompts (Polkit)"
 .nf
 auth  sufficient  pam_howdy.so workaround=native\-input
-auth  sufficient  pam_unix.so try_first_pass nullok
+auth  sufficient  pam_unix.so try_first_pass
 .fi
 .SS "Pre-collected Passwords (e.g. waylock)"
 For lock screens that read the password before calling PAM, check the password
@@ -109,7 +119,7 @@ first and omit
 .BR workaround= :
 .PP
 .nf
-auth  sufficient  pam_unix.so try_first_pass nullok
+auth  sufficient  pam_unix.so try_first_pass
 auth  sufficient  pam_howdy.so
 .fi
 .SH "SECURITY NOTES"
@@ -118,10 +128,12 @@ Keep
 and
 .I @HOWDY_CONFIG_PATH_ROFF@
 root-controlled; never make them world-readable.
-Unprivileged PAM callers (such as lock screens) use setuid
+PAM callers with effective UID 0 open the files directly.
+Other callers use the privileged
 .B howdy\-auth\-helper
-to open read-only file descriptors and pass them back over a private Unix
-socket.
+to receive read-only file descriptors over a private Unix socket.
+The default source install uses a setuid-root helper.
+The NixOS module uses a setuid-root wrapper instead.
 .PP
 .B abort_if_ssh
 is a convenience, not a security boundary.
@@ -141,7 +153,7 @@ Configuration file.
 Enrolled user face models.
 .TP
 .I @HOWDY_AUTH_HELPER_PATH_ROFF@
-Setuid helper for unprivileged PAM callers.
+Privileged helper or wrapper for unprivileged PAM callers.
 .SH "SEE ALSO"
 .BR howdy (1),
 .BR howdy.ini (5),

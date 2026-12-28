@@ -224,11 +224,14 @@ auto main(int argc, char **argv) -> int {
 		for (const auto *command : {"`man 1 howdy`", "`man 5 howdy.ini`", "`man 8 pam_howdy`"}) {
 			Contains(readme, command, source / "README.md");
 		}
-		const auto pam_readme = Read(source / "src/pam/README.md");
-		Require(!std::regex_search(pam_readme,
-		                           std::regex("workaround=(off|input|native|native-input)")),
-		        "src/pam/README.md still contains workaround reference values");
-		Contains(pam_readme, "pam_howdy(8)", source / "src/pam/README.md");
+		Require(
+		    !std::regex_search(readme, std::regex("workaround=(off|input|native|native-input)")),
+		    "README duplicates the workaround reference in pam_howdy(8)");
+		Contains(readme, "pam_howdy(8)", source / "README.md");
+		for (const auto &path : {man8, source / ".github/ISSUE_TEMPLATE/pam.yaml"}) {
+			Require(!std::regex_search(Read(path), std::regex(R"(pam_unix\.so[^\n]*\bnullok\b)")),
+			        "PAM example permits blank passwords in " + path.string());
+		}
 
 		return 0;
 	} catch (const std::exception &error) {

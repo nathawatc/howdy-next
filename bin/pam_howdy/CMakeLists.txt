@@ -37,7 +37,7 @@ howdy_check_forbidden_closure(
  RULE PAM-FORBIDDEN
  INVARIANT "${pam_forbidden_why}"
  FIX "${pam_forbidden_fix}"
- DOCS "src/pam/AGENTS.md"
+ DOCS "docs/INVARIANTS.md (INV-PAM-ISO-001)"
  FORBIDDEN
   howdy_opencv PkgConfig::OPENCV5
   howdy_vision

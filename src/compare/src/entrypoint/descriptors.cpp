@@ -10,10 +10,9 @@
 
 namespace howdy::native::compare_entrypoint_private {
 
-	// Takes the descriptors the environment announces, before compare opens anything, so neither
-	// number can belong to one of compare's own files. Each descriptor announced with its exact
-	// value is compare's from here on and is closed on every path; type, owner, mode and link
-	// checks are left to the loaders.
+	// Claim each exact announcement before an open can reuse its slot, even if the other
+	// announcement is missing. TakeInheritedFd sets close-on-exec. VerifyInheritedConfigFd and
+	// VerifyInheritedModelFd check the files before the loaders read them.
 	auto TakeRuntimeDescriptors(bool verdict_announced) noexcept -> RuntimeDescriptors {
 		namespace descriptors = howdy::native::compare_descriptors;
 		const auto take       = [](int fd, howdy::native::ScopedFd *owner) -> bool {

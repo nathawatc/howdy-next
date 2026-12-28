@@ -1,6 +1,6 @@
 # Howdy Next
 
-Modern C++ reimplementation of Howdy facial authentication on Linux
+Howdy Next brings facial authentication to Linux through PAM.
 
 [Arch Linux (AUR)](https://github.com/nathawatc/howdy-next/wiki#installation) ·
 [NixOS](https://github.com/nathawatc/howdy-next/wiki/NixOS) ·
@@ -8,12 +8,12 @@ Modern C++ reimplementation of Howdy facial authentication on Linux
 [Troubleshooting](https://github.com/nathawatc/howdy-next/wiki/Troubleshooting)
 
 > [!WARNING]
-> A photo or a screen can fool a standard RGB webcam. Use an IR camera when
-> possible and keep password authentication available as a fallback.
+> A photo or screen can fool an RGB webcam. Howdy does not check for liveness,
+> even with an infrared camera. Keep password authentication available.
 
-## Build from Source
+## Install from Source
 
-Dependencies:
+Do not mix a source install with an AUR package.
 
 | Component | Requirements |
 | --- | --- |
@@ -24,64 +24,48 @@ Dependencies:
 | Downloads | libcurl 7.85.0+, OpenSSL |
 | Translations | gettext |
 
-### Kernel, OpenCV and Gettext Requirements
+### Check Dependencies
 
 - The PAM comparison process needs `pidfd_open`, `eventfd`, and `ppoll`. CMake
   does not check for these kernel interfaces.
 - The graphical preview uses OpenCV HighGUI. Your distribution's OpenCV package
   may pull in Qt as its GUI backend. Howdy does not require Qt directly.
-- With `BUILD_TESTING=OFF`, the only gettext tool needed is `msgfmt`.
-  Translation tests also need `xgettext`, `msgcmp`, and `msgattrib`.
-  The `howdy-pot` target needs `xgettext`, and `howdy-update-po` also needs `msgmerge`.
+- Translations require `msgfmt`. Tests also need `xgettext`, `msgcmp`, and `msgattrib`.
 
-### Debug
+### Build and Install
 
-```sh
-cmake --preset debug
-cmake --build --preset debug \
-  --parallel "$(nproc)"
-ctest --preset debug
-```
+Choose the install prefix when you configure CMake. Howdy does not support
+`cmake --install --prefix`. See [CMake flags](https://github.com/nathawatc/howdy-next/wiki/CMake-Flags)
+for other options.
 
-Run tests as a normal user. CTest reports unavailable checks as skipped; rerun with `-V` for
-reasons. Full coverage needs Git, `mandoc` or `groff`, Dutch and Thai UTF-8 locales, and
-[verified local ONNX models](.agents/skills/verify-changes/references/model-inference.md).
-The [privileged suite](.agents/skills/verify-changes/references/privileged-e2e.md) is opt-in.
-
-With Nix, use `nix develop` for a development shell or `nix build` for the package.
-
-### Release
-
-Choose your install prefix at configure time. This example uses `/usr`.
-**Do not mix source installs with AUR packages.**
+Build and test as a normal user:
 
 ```sh
 cmake --preset release \
   -DCMAKE_INSTALL_PREFIX=/usr
-cmake --build --preset release \
-  --parallel "$(nproc)"
+cmake --build --preset release --parallel "$(nproc)"
 ctest --preset release
 ```
 
-Install after the tests pass.
+Install only from a trusted build tree after the tests pass. The default install
+sets the setuid bit on `howdy-auth-helper`.
 
 ```sh
 sudo cmake --install build/release
 ```
 
-A fresh install creates an empty model directory. Follow the
-[Quickstart](https://github.com/nathawatc/howdy-next/wiki#quickstart) to download
-YuNet and SFace before enrolling your face.
+For a staged install, use an absolute `DESTDIR` that untrusted users cannot modify.
+Leave `CMAKE_INSTALL_MODE` unset or use `COPY`. CMake keeps an existing regular
+`config.ini` with a single link at the destination. It rejects symlinks in the
+config path, hard-linked configs, and special files. It does not repair permissions.
 
-#### Packaging and Install Paths
+## Set up Authentication
 
-- To change the prefix, reconfigure with `-DCMAKE_INSTALL_PREFIX=<path>`.
-  Howdy does not support `cmake --install --prefix`.
-- Use an absolute `DESTDIR` for staged installs. Howdy rejects unsafe symlinks,
-  hard links, special files, and non-copy `CMAKE_INSTALL_MODE` values.
-  Installation preserves existing `config.ini` files.
-- See [CMake Flags](https://github.com/nathawatc/howdy-next/wiki/CMake-Flags)
-  for the `HOWDY_*` options and their defaults.
+Follow the [quickstart](https://github.com/nathawatc/howdy-next/wiki#quickstart) to download
+YuNet and SFace and enroll your face. Run `sudo howdy test` before editing PAM.
+Keep a root shell open until you verify password fallback in a separate session.
+See [PAM integration](https://github.com/nathawatc/howdy-next/wiki/PAM-Integration)
+for service ordering and lock screens.
 
 ## Offline Reference
 
@@ -89,8 +73,10 @@ YuNet and SFace before enrolling your face.
 | --- | --- |
 | `man 1 howdy` | CLI commands and options |
 | `man 5 howdy.ini` | Configuration, defaults and valid ranges |
-| `man 8 pam_howdy` | PAM configuration and workaround modes |
-| `journalctl -b -t pam_howdy` | PAM diagnostics for the current boot |
+| `man 8 pam_howdy` | `pam_howdy(8)` module options and service examples |
+
+To find Howdy messages from the current boot, run `sudo journalctl -b -g howdy`.
+PAM messages can appear under the calling service's name.
 
 ## Contributing
 

@@ -89,7 +89,8 @@ namespace howdy::native::config_schema {
 		        .type         = ValueType::kBoolean,
 		        .fallback     = BoolDefault(true),
 		        .invalid_rule = kExpectedBooleanRule,
-		        .description  = "Skip facial authentication when session uses SSH.",
+		        .description = "Skip facial authentication when environment variables suggest SSH. "
+		                       "Callers can unset them.",
 		    },
 		    Option{
 		        .id           = OptionId::kCoreAbortIfLidClosed,

@@ -10,11 +10,17 @@ manages enrolled face models, camera testing, and configuration for Howdy Next.
 PAM authentication is provided by
 .BR pam_howdy (8).
 .PP
-Model commands target the invoking user automatically; pass
+Commands other than help and version require root privileges.
+Model commands use the invoking account reported by
+.BR sudo (8),
+.BR doas (1),
+or
+.BR pkexec (1).
+If that identity is missing, invalid, or ambiguous, specify the target account with
 .B \-U
-/
-.B \-\-user
-to target another account.
+or
+.BR \-\-user .
+Use the same option to manage another account.
 .SH COMMANDS
 @HOWDY_COMMAND_REFERENCE@
 .SH OPTIONS
@@ -38,10 +44,9 @@ Enrolled user face models.
 .SH "EXIT STATUS"
 Returns 0 on success and nonzero on error.
 .SH "SECURITY NOTES"
-Howdy's weak point is the camera. A plain RGB webcam can be fooled
-by a photo or a face shown on a screen.
-.B Use an IR camera:
-photos and LCD displays do not reproduce IR light, which blocks those spoofs.
+A photo or screen can fool an RGB webcam.
+Howdy compares faces without checking for liveness, even with an infrared camera.
+Keep password authentication available.
 Keep config and model paths root-controlled.
 .SH AUTHOR
 Originally written by boltgolt. Howdy Next is maintained by nathawat on GitHub.

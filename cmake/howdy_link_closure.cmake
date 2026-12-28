@@ -63,7 +63,7 @@ function(howdy_link_closure target output)
           "time\n"
           "  fix:  link the target directly or through $<LINK_ONLY:...>; move the condition "
           "into an if() around target_link_libraries\n"
-          "  docs: AGENTS.md#build-and-cmake"
+          "  docs: docs/INVARIANTS.md (INV-LINK-CLOSURE-001)"
         )
         message(FATAL_ERROR "HOWDY-LINK-GENEX: link closure of ${target} is not provable")
       endif()

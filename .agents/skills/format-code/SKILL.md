@@ -3,11 +3,29 @@ name: format-code
 description: Format and lint touched files. Use after editing C/C++, CMake, Markdown, or shell scripts, or when checking formatting and style.
 ---
 
-# Format and Lint Code
+# Format and Lint Touched Files
 
-From the repository root, check `git status --short` and run only the branches for changed file
-types. For C/C++, CMake, or shell sweeps, define this Bash helper in the same shell. It selects
-tracked and non-ignored untracked files, excluding deleted paths and symlinks:
+Run `git status --short` from the repository root. In Bash, set `files` to a nonempty array of
+explicit touched paths for one file type at a time. Use `./` prefixes. Skip deletions, symlinks,
+and paths under symlinked directories. Check for unrelated edits before formatting in place.
+
+```bash
+files=(./.agents/skills/format-code/SKILL.md)
+rumdl fmt -- "${files[@]}" && rumdl check -- "${files[@]}"
+```
+
+For other file types, replace `files` and run the matching commands:
+
+- C/C++: `clang-format -i -- "${files[@]}"`. Inspect the diff instead of using `--dry-run`.
+  See the [LLVM workaround](../../../.clang-format).
+- CMake: `neocmakelsp format -i -- "${files[@]}" && neocmakelsp lint -- "${files[@]}"`.
+- Shell, including `completions/howdy`: `shfmt -w -- "${files[@]}" && shellcheck -- "${files[@]}"`.
+
+Require zero diagnostics. Inspect `git diff` and new files for unintended changes.
+
+## Sweep Only When Requested
+
+Define this helper in the same Bash session. It selects tracked and non-ignored untracked files.
 
 ```bash
 set -o pipefail
@@ -26,46 +44,17 @@ repo_files() {
 }
 ```
 
-## Steps
+Run only the requested pipelines. Stop on failure.
 
-1. **C/C++ (`*.cpp`, `*.hpp`)** — format in place using `.clang-format`:
+```bash
+repo_files '*.cpp' '*.hpp' | xargs -0 -r clang-format -i --
 
-   For focused edits, pass the touched paths to `clang-format -i --`. For a full sweep:
+repo_files '*CMakeLists.txt' '*.cmake' |
+  xargs -0 -r sh -c 'neocmakelsp format -i -- "$@" && neocmakelsp lint -- "$@"' sh
 
-   ```bash
-   repo_files '*.cpp' '*.hpp' | xargs -0 -r clang-format -i --
-   ```
+repo_files '*.md' |
+  xargs -0 -r sh -c 'rumdl fmt -- "$@" && rumdl check -- "$@"' sh
 
-   Verify formatting by inspecting `git diff` (or comparing `clang-format` stdout against the file).
-   Use `-i` rather than `--dry-run` or `--dry-run --Werror`, because LLVM 22 can emit false-positive
-   no-op replacements under `SeparateDefinitionBlocks: Always` with `UseTab: ForIndentation` (see
-   `.clang-format`).
-
-2. **CMake (`*CMakeLists.txt`, `*.cmake`)** — format the full repository, then run all lint
-   rules with `.neocmake.toml`:
-
-   ```bash
-   repo_files '*CMakeLists.txt' '*.cmake' |
-     xargs -0 -r sh -c 'neocmakelsp format -i -- "$@" && neocmakelsp lint -- "$@"' sh
-   ```
-
-3. **Markdown (`*.md`)** — format and lint against `.rumdl.toml` and `.editorconfig`:
-
-   ```sh
-   rumdl fmt .
-   rumdl check .
-   ```
-
-4. **Shell** — let `shfmt` identify scripts, including extensionless files such as
-   `completions/howdy`. Format and lint the same paths:
-
-   ```bash
-   repo_files | xargs -0 -r shfmt -f=0 -- |
-     xargs -0 -r sh -c 'shfmt -w -- "$@" && shellcheck -- "$@"' sh
-   ```
-
-## Done Criteria
-
-- Every touched C/C++, CMake, Markdown, and shell file is formatted cleanly.
-- Applicable linters exit 0 with zero diagnostics.
-- Inspect `git diff` and new files for unintended changes.
+repo_files | xargs -0 -r shfmt -f=0 -- |
+  xargs -0 -r sh -c 'shfmt -w -- "$@" && shellcheck -- "$@"' sh
+```

@@ -44,21 +44,18 @@ spaces.
 
 ## Enforcement
 
-Abusive, harassing, or otherwise unacceptable behavior may be reported to the
-project maintainers through the repository issue tracker or another listed
-contact method.
+The [issue tracker](https://github.com/nathawatc/howdy-next/issues/new) is public.
+Use it only for reports you can share publicly. Do not post private details.
+For abuse on GitHub, follow [GitHub's reporting instructions](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
+GitHub handles those reports separately from project maintainers.
 
-Reports will be reviewed fairly. Maintainers are expected to respect the
-privacy and security of the reporter.
+Maintainers review reports fairly and respect the reporter's privacy and security.
 
 ## Attribution
 
 This Code of Conduct is adapted from Contributor Covenant, version 2.0:
 <https://www.contributor-covenant.org/version/2/0/code_of_conduct.html>
 
-Community Impact Guidelines were inspired by Mozilla's code of conduct
-enforcement ladder:
-<https://github.com/mozilla/diversity>
-
-This version was shortened and modified for Howdy Next. Source and licensing
-details are recorded in `THIRD_PARTY_NOTICES.md`.
+The Covenant's Community Impact Guidelines draw on
+[Mozilla's enforcement ladder](https://github.com/mozilla/diversity).
+See [third-party notices](THIRD_PARTY_NOTICES.md) for source and licensing details.

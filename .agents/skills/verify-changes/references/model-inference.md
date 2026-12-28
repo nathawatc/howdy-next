@@ -1,11 +1,12 @@
-# Pinned ONNX Inference
+# Verify Pinned ONNX Inference
 
-## Local Fixtures
+## Check Local Fixtures
 
 After the Debug build, set `HOWDY_FACE_MODEL_FIXTURE_DIR` to the absolute directory of existing
 pinned models. Verify offline before running the focused test:
 
 ```sh
+: "${HOWDY_FACE_MODEL_FIXTURE_DIR:?Set the absolute fixture directory}"
 export HOWDY_FACE_MODEL_FIXTURE_DIR
 build/debug/src/cli/tests/howdy_download_models_test --verify-fixtures "$HOWDY_FACE_MODEL_FIXTURE_DIR"
 ctest --preset debug -V -R '^native-face-model-pinned$'
@@ -16,13 +17,13 @@ An unset directory skips this case; a supplied invalid fixture fails it. `native
 runs independently without ONNX files. Use `--download-fixtures` only with explicit permission,
 then repeat offline verification.
 
-## Arch Linux CI Image
+## Check the Arch Linux CI Image
 
-Use the [locally built image](../../../../ci/README.md#arch-linux) from the repository root.
-Set `image` to its local tag. Keep the checkout read-only and build outside it as `nobody`.
-Use plain CTest here: the preset writes logs under `build/debug` even with `--test-dir`.
+Run from the repository root with the image already built locally. Keep the checkout read-only.
+Build outside it as `nobody`. Use plain CTest to keep preset output out of the checkout.
 
 ```sh
+image=$(awk '/image:.*ci-archlinux:/ { print $2; exit }' .github/workflows/ci.yml)
 podman run --rm --pull=never --network=none --user nobody \
   -v "$PWD:/workspace:ro" -w /workspace -e HOME=/tmp \
   -e HOWDY_FACE_MODEL_FIXTURE_DIR=/opt/howdy-test-models "$image" bash -euo pipefail -c '

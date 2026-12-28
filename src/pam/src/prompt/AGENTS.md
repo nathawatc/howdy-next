@@ -1,24 +1,15 @@
-# PAM Prompt Guidelines
+# Prompt Coordination
 
-Parent: [`../../AGENTS.md`](../../AGENTS.md). Related: [`../module/AGENTS.md`](../module/AGENTS.md).
-
-## Boundaries
-
-- `PromptCoordinator` uses `PromptCoordinatorOperations` callbacks and never
-  calls production compare spawn/wait/cancel/reap implementations directly (production wiring lives
-  in `src/module/production_entrypoint.cpp`).
-- Keep `prompt_coordinator.cpp` and `native_prompt_conversation.cpp` cohesive rather than splitting
-  them for LOC.
-
-## Invariants
-
-- `PromptCoordinator` owns the child's pidfd and verdict socket returned by spawn until the run
-  ends; wait and cancel only borrow them. If a failing or throwing spawn still returned a child with
-  a pidfd, stop and reap it through that pidfd; without a pidfd, leave cleanup to spawn.
-- Native prompt requires an eligible foreground TTY and safe fd identity; normalize long-lived
-  Howdy-owned descriptors above `STDERR_FILENO` (`internal_fd.cpp`).
-- Conversation restoration reports original-restored, fail-closed-installed, or unsafe: non-original
-  outcomes force `PAM_SYSTEM_ERR`, and unsafe callback contexts remain quarantined for lifetime
-  safety.
-- Securely erase discarded PAM response strings (`conversation_response.cpp`) before release; never
-  cast away ownership of PAM authentication tokens.
+- Keep the run lifecycle in `PromptCoordinator` and native TTY handling in `native_prompt_conversation.cpp`.
+  Use `PromptCoordinatorOperations` for child operations. The coordinator owns the pidfd and verdict
+  socket for the run. Wait and cancellation borrow them.
+- If spawn fails or throws after returning a positive PID and pidfd, cancel and reap the child.
+  Leave cleanup without a pidfd to spawn. Join the worker before releasing shared prompt state.
+- Keep PAM calls on the caller thread. `CompareWorker` waits and publishes completion. On success
+  it can request a native abort or submit input. Test submission against password return,
+  cancellation, and changes of prompt generation.
+- Require a foreground TTY and verified descriptor identity for native prompts. Move long-lived
+  internal descriptors above `STDERR_FILENO` even when the host closes standard streams.
+- Require the original conversation and terminal state back. Return `PAM_SYSTEM_ERR` on restoration
+  failure, even if a fail-closed callback replaced the original. Quarantine unsafe callback contexts.
+- Erase discarded response strings before release. Leave PAM authentication tokens under PAM ownership.

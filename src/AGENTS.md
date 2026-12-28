@@ -1,55 +1,22 @@
-# Howdy Package Guidelines
+# Native Modules
 
-Parent: [`../AGENTS.md`](../AGENTS.md).
+Read the guide for the affected code and its tests:
 
-## Subsystems
+- [CLI](cli/AGENTS.md) for `app`, `command_catalog`, and `cli`.
+- [Compare](compare/AGENTS.md) for `compare`, `compare_sandbox`, and `compare_privileges`.
+- [Config](config/AGENTS.md) for `config_schema`, `config_file`, and `config`.
+- [Storage](storage/AGENTS.md) for `storage_readiness` and `storage`.
+- [Vision](vision/AGENTS.md) for `model_assets`, camera capture, and inference.
 
-- [`app/AGENTS.md`](app/AGENTS.md): CLI dispatch, command catalog, completion
-- [`auth_helper/AGENTS.md`](auth_helper/AGENTS.md): setuid helper that opens runtime
-  descriptors
-- [`cli/AGENTS.md`](cli/AGENTS.md): user-facing subcommands
-- [`compare/AGENTS.md`](compare/AGENTS.md): compare process orchestration
-- [`compare_sandbox/AGENTS.md`](compare_sandbox/AGENTS.md): tracing and resource limits
-- [`compare_privileges/AGENTS.md`](compare_privileges/AGENTS.md): credentials and seccomp
-- [`config/AGENTS.md`](config/AGENTS.md): config schema, loader, secure writes
-- [`config_file/AGENTS.md`](config_file/AGENTS.md): verified config opens and descriptor adoption
-- [`runtime_descriptors/AGENTS.md`](runtime_descriptors/AGENTS.md): shared runtime file opener
-- [`storage/AGENTS.md`](storage/AGENTS.md): user-model codec, fd loader, and store
-- [`storage_readiness/AGENTS.md`](storage_readiness/AGENTS.md): model path checks and descriptors
-- [`vision/AGENTS.md`](vision/AGENTS.md): camera capture, OpenCV 5 DNN pipeline, preview
-- [`../tests/AGENTS.md`](../tests/AGENTS.md): native test layout, fuzzers, and fixtures
+## Shared Boundaries
 
-## Package Invariants
-
-- Keep direct POSIX and Linux operations in the owning OS boundary. Clang-tidy checks system
-  headers and direct OS calls (INV-MOD-005). The `native-howdy-module-boundaries` test checks
-  raw security parameters (INV-MOD-006).
-- Use the factories in [the capability index](../docs/INVARIANTS.md#capabilities) at trust
-  boundaries. Runtime path overrides supply `AbsolutePath` values or a lexical error.
-- Reuse `support/fd_io.hpp`, `support/atomic_files.hpp`, and `support/file_security.hpp` for bounded
-  I/O, staged files, and secure paths.
-- Pass paths unnormalized into `file_security.hpp` public entry points (`*DirectoryTree`,
-  `*FileParent`, `*WithDirectory`) so the boundary rejects relative, NUL, and `..` paths. Inside
-  `support/src/file_security/`, parse and normalize the target and
-  `ValidationRoot` once in one boundary parser into a validated target type; internal helpers
-  consume that validated target instead of raw `std::filesystem::path` and never repeat
-  `lexically_normal()`, `parent_path()`, or target-gate checks.
-- Pass owned descriptors as `ScopedFd` across internal `howdy` helpers (reserve borrowed raw `int`
-  fds for thin single-syscall wrappers such as `fd_io.hpp`, `CheckSecureFd`, and `CheckReadOnlyFd`).
-  When changing path-security logic, verify every sibling `file_security.hpp` entry point against a
-  shared table-driven negative matrix: universal malformed paths (`""`, `"."`, `".."`, relative,
-  `..` components, embedded `\0`), file-only malformed paths (`"/"`, `"//"`, trailing `/` or `/.`),
-  directory symlink leaves (including with trailing `/` or `/.`, since directory targets and
-  `ValidationRoot` intentionally normalize `.` and trailing separators), and out-of-root/symlink
-  ancestors for tree entry points.
-- Route configured camera paths and CLI overrides through `ResolveCaptureDevice` (INV-CAP-001).
-- Load OpenCV model buffers through `model_assets/validated_model_asset.hpp` (validated
-  directory/FD, trust metadata, and exact manifest size) before inference; keep full-file SHA-256
-  verification in `download-models` (INV-MODEL-001).
-- Cross-process wire formats live in `include/protocol/` (`runtime_descriptor_message.hpp`,
-  `compare_descriptors.hpp`, `compare_verdict.hpp`); use their shared constants/codec and reject any
-  deviation.
-- `config_schema` owns the typed config values and defaults. `runtime_paths` owns environment
-  overrides and installed-path fallback (INV-PATHS-002).
-- The pure `howdy_docs_reference` library in `src/docs` renders the command and configuration
-  catalogs. See the [documentation guide](../docs/AGENTS.md) for man-page generation.
+- Pass unnormalized paths to [file security](support/include/support/file_security.hpp). Extend the
+  [shared path matrix](support/tests/file_security_test.cpp) across sibling operations, including
+  symlink leaves after directory normalization and ancestors outside the validation root.
+- Use support for bounded I/O and staged writes. Transfer descriptor ownership with `ScopedFd`.
+  For inherited files, extend the [capability tests](config_file/tests/runtime_file_capabilities_test.cpp)
+  for both descriptor kinds. Read positionally without reopening paths or moving the shared offset.
+- Use the same protocol codec on both sides. For setuid helper changes, check `INV-AUTH-001`,
+  `INV-PROTO-002`, `INV-PATHS-002`, and `INV-RUNTIME-OPEN-001` together. Test root PAM and the helper
+  against the same file states. Send nothing on config failure. Otherwise let PAM decide eligibility
+  from the config and model state. Send a model descriptor only for `kReady`.

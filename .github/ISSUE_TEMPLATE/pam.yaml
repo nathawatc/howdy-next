@@ -9,7 +9,8 @@ body:
       value: |
         Use this form for `pam_howdy.so` issues (sudo, login, polkit, lock screens, prompt behavior, or helper errors).
 
-        Keep a root shell open while editing `/etc/pam.d/`. Run `sudo howdy test` first so camera or model errors are ruled out.
+        Keep a root shell open while editing `/etc/pam.d/`. Run `sudo howdy test` to check the camera outside PAM.
+        This issue is public. Remove private data and [report vulnerabilities privately](https://github.com/nathawatc/howdy-next/security/advisories/new).
 
   - type: textarea
     id: summary
@@ -54,9 +55,7 @@ body:
       label: PAM config
       description: Relevant lines from `/etc/pam.d/`.
       render: shell
-      placeholder: |
-        auth sufficient pam_howdy.so workaround=native
-        auth sufficient pam_unix.so try_first_pass nullok
+      placeholder: Paste the existing auth lines in service order, including any includes.
     validations:
       required: true
 
@@ -75,7 +74,7 @@ body:
       label: Logs
       description: Relevant `journalctl` or auth log lines around the failure. Strip private data.
       placeholder: |
-        sudo journalctl -b --no-pager | grep -Ei 'howdy|sudo|login|polkit|waylock|greetd|sddm|gdm|lightdm|pam|seccomp|segfault|coredump|opencv'
+        sudo journalctl -b --no-pager -g howdy
       render: shell
     validations:
       required: true
@@ -95,8 +94,8 @@ body:
   - type: textarea
     id: helper-paths
     attributes:
-      label: Helper & path permissions (lock screen / unprivileged PAM)
-      description: Optional. Include if authentication runs unprivileged.
+      label: Helper and path permissions for unprivileged PAM callers
+      description: Use the helper or wrapper path listed in `man 8 pam_howdy`.
       placeholder: |
         ls -ld /etc/howdy /etc/howdy/models /etc/howdy/config.ini
         ls -l /usr/libexec/howdy/howdy-auth-helper # or /run/wrappers/bin/howdy-auth-helper
@@ -109,7 +108,7 @@ body:
     attributes:
       label: Checklist
       options:
-        - label: I tested `sudo howdy test` outside PAM first.
+        - label: I included the test result or explained why I could not run it.
           required: true
         - label: I removed private data from configs and logs.
           required: true

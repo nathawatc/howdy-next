@@ -1,40 +1,19 @@
-# Config Guidelines
+# Configuration
 
-Parent: [`../AGENTS.md`](../AGENTS.md).
+- Link value-only consumers to the schema. Keep raw `ConfigReader` lookups inside parsing and
+  loading. Use `ParseConfigFilePath` for config-specific diagnostics. When changing `INV-CFG-002`,
+  inject replacement races on the opening thread and exercise editor reads too.
+- Reject blank or NUL-containing content in `ConfigReader`, not at descriptor adoption. Accept
+  comments alone. Keep damaged files editable through `howdy config`.
 
-## Boundaries
+## Updates
 
-- `config_schema` is the single source of truth for option metadata and packaged defaults; generate
-  packaged `config.ini` through `howdy_config_generator` rather than hand-editing defaults.
-- Link consumers that only need typed values to `howdy_config_schema`, not
-  `howdy_config`. Keep filesystem access, UID checks, INI parsing, and validation
-  behind the loader and private `src/config/<component>/internal.hpp` headers; keep `INIReader` out
-  of public headers.
-- Keep INI text editing (`config_utils/key_file.cpp`) separate from filesystem transaction policy
-  (`config_utils/file_ops.cpp`).
-- Config writes and validation report typed results (`ConfigWriteStatus`, `ConfigValidationStatus` in
-  `config_utils.hpp`). Decide on the status; messages are display text only.
-- Use [`config_file`](../config_file/AGENTS.md) for secure opens, including editor reads.
-
-## Invariants
-
-- Validate the config `.lock` with `fstat` before `flock`: a regular file owned by the trusted
-  owner with `st_nlink == 1` and no group/other permission bits. Fail closed with a reason instead
-  of repairing it. After `flock`, fail closed unless the path still names the locked file.
-- Reject a damaged config (blank, or holding a NUL byte) in `ConfigReader`, so every reader fails
-  closed instead of running on defaults; a comments-only config stays valid. `howdy config` must
-  still open a damaged config to repair it.
-- Match inih line rules when changing `key_file.cpp`; the differential fuzz
-  (`tests/config_key_file_fuzz*.cpp`) checks every update through `ConfigReader`. Match inih
-  continuation rules when replacing a value, and refuse the update when a continuation
-  line looks like an assignment or section header instead of erasing it.
-- Refuse a value inih would not read back unchanged (surrounding whitespace, an inline comment)
-  instead of storing something else than was asked for.
-- Preserve secure path checks, locking, revalidation, expected-current-content stale detection,
-  staged install, parent-directory sync, and `ConfigWriteStatus::kDurabilityUncertain` on
-  post-rename sync failure.
-- `LoadRuntimeConfigFromFd` walks no path, requires an explicit owner UID, requires a read-only
-  non-`O_PATH` regular file with `st_nlink == 1` (concurrent unlink/replace fails closed), and reads
-  positionally without advancing the shared file offset.
-- The shared replacement transaction traces checks, staging, and terminal commit outcomes
-  (INV-CFG-WRITE-001). Drive fault cases through both replacement and scalar update.
+- Keep INI edits in `key_file.cpp` separate from transactions in `file_ops.cpp`. Match inih line
+  and continuation rules. Refuse ambiguous continuations that resemble assignments or section
+  headers. Reject values that change on readback, including whitespace and inline comment cases.
+- Use `AcquireValidatedLock` for `.lock`. Before `flock`, require a regular file with the trusted
+  owner, one link, and no permissions for group or others. Reject unsafe locks without repair.
+  After `flock`, verify that the path still names the locked file.
+- Test replacement and scalar updates through the same fault matrix. Cover path revalidation,
+  stale content, staging, rename, and parent sync. Assert typed statuses, including
+  `ConfigWriteStatus::kDurabilityUncertain` after a failed post-rename sync. Never branch on messages.

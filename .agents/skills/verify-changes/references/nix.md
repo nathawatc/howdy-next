@@ -1,4 +1,4 @@
-# Offline Nix Verification
+# Verify the Nix Package Offline
 
 Use Podman on x86_64 Linux with the workflow's Nix image already available locally. Keep the
 checkout read-only and the network disabled. Check the prebuilt dependencies before evaluating
@@ -15,5 +15,8 @@ podman run --rm --pull=never --network=none -v "$PWD:/workspace:ro" -w /workspac
 '
 ```
 
-Require exit status 0. If `check-prebuilt.sh` fails, report that the image needs rebuilding.
-[Building and publishing images](../../../../ci/README.md#nix) is for maintainers only.
+Require `Prebuilt dependencies verified.` and a zero exit status for the whole run.
+`ci/nix/check-prebuilt.sh` compares the dependency store path with the image metadata, then
+checks the package inputs with `--max-jobs 0`. If it fails, stop and report the diagnostic to a
+maintainer. Check the image tag and flake inputs before requesting a rebuild. Never bypass the
+guard, fetch missing inputs, or update the lock file to make the check pass.

@@ -1,34 +1,26 @@
-# Review-Fix Protocol
+# Review and Fix Blocking Findings
 
-## Implementer — Only When Fixes Are Requested
+## Implementer Only, with Explicit Authorization
 
-1. Start from the reviewed state. If the checkout or local edits differ, stop and clarify the
-   intended edit scope. Never apply a PR fix to an unrelated checkout.
-2. For each blocking `INV-<k>` cluster, apply the four [root gates](../../../../AGENTS.md#edge-cases)
-   before and during repair. Record the failed contract, owning boundary, all affected callers,
-   and the failure matrix. Include relevant cases such as:
-   - Empty, relative, root, trailing `/.`, embedded NUL, symlink, non-regular or out-of-root paths;
-     numeric and size limits.
-   - Repeated calls, invalid handles, partial failure, rollback, cleanup, and post-rename
-     `kDurabilityUncertain`.
-   - Concurrent replacement or unlink and `EEXIST`, `ENOENT`, `ECHILD`, or `ESRCH` races.
-3. Map each failure class to regression coverage across the affected entry points. For a boundary
-   the code cannot control, cite the owning limitation and how the remaining contract is enforced.
-4. Follow [format-code](../../format-code/SKILL.md) and [verify-changes](../../verify-changes/SKILL.md)
-   for applicable checks. Report failures and missing coverage with the fix diff.
+1. Verify that the checkout and local edits match the reviewed state. If they differ, stop and
+   clarify the intended scope before editing.
+2. Apply all four gates in root `AGENTS.md` under `Edge Cases` to each blocking cluster. Record
+   its ID, failed contract, owner, affected callers, and failure matrix.
+3. Map each failure class to regression tests across entry points. For limits outside the owner's
+   control, cite the documented limitation and show how the owner enforces the remaining contract.
+4. Follow [format-code](../../format-code/SKILL.md) and [verify-changes](../../verify-changes/SKILL.md) for applicable checks. Report results, failures, and
+   coverage gaps with the fix diff.
 
 ## Independent Re-Review
 
-Return to the read-only [review workflow](../SKILL.md) for each round. Identify the new revision
-or working-tree changes explicitly. Inspect the fix, tests, callers, and sibling entry points;
-check each prior cluster against its contract and look for regressions or newly exposed defects.
-Keep the same finding IDs for unresolved issues.
+Repeat the full read-only review for the new pinned revision or identified working-tree changes.
+Inspect the fix, tests, callers, and siblings. Check each prior cluster against its contract and
+retain unresolved IDs. Look for regressions and newly exposed defects.
 
-For review only, report and stop. In an authorized fix cycle:
+For review only, report and stop. In an authorized fix cycle, use these stopping rules:
 
-- Stop on `INCOMPLETE` or `APPROVED TO COMMIT`. Do not claim completion if required implementer
-  verification failed or could not run.
+- Stop on `INCOMPLETE` or `APPROVED TO COMMIT`.
 - On `CHANGES REQUIRED`, continue while fixes resolve invariants or expose new verified defects.
   There is no fixed round limit.
-- If the same invariant stalls or flip-flops for two consecutive rounds without net progress,
+- If the same invariant stalls or reverses for two consecutive rounds without net progress,
   report `ESCALATE` with its ID, conflicting constraints, and concrete options for the user.

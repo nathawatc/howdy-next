@@ -1,26 +1,12 @@
-# Compare Guidelines
+# Compare Process
 
-Parent: [`../AGENTS.md`](../AGENTS.md). Related:
-[`../pam/src/runtime/AGENTS.md`](../pam/src/runtime/AGENTS.md).
+Take the verdict socket and runtime descriptors before unrelated opens. Test help requests in
+protocol mode, partial announcements, closed descriptors, and cleanup on early return. Preserve
+the distinction between missing or incompatible models and damaged storage. Flush output before reporting
+the verdict. Keep the verdict as the last step before `std::_Exit`.
 
-## Boundaries
-
-- `bin/howdy_compare/main.cpp` pins trust roots to UID 0 and calls `_exit` immediately after
-  `RunCompareEntrypoint` flushes output and writes the verdict byte.
-- [Sandbox](../compare_sandbox/AGENTS.md) owns tracing and limits.
-  [Privileges](../compare_privileges/AGENTS.md) owns credential dropping and seccomp.
-
-## Invariants
-
-- Read config and user model strictly from inherited fds announced by
-  `protocol/compare_descriptors.hpp` together with `protocol/compare_verdict.hpp`, with `user` as
-  the sole positional argument; never accept `--help`/`-h` when any compare protocol environment
-  variable is present.
-- Call `TakeRuntimeDescriptors` before compare opens any file so announced numbers cannot alias
-  compare's own fds. Abort on any missing or mismatched announcement or closed descriptor; take
-  ownership of every announced fd and close each immediately after loading.
-- Delegate fd type, owner, mode, and link checks to `LoadRuntimeConfigFromFd` and
-  `LoadUserModelsFromFd` rather than duplicating them here.
-- The hardening proof types carry the ordering contract (INV-CMP-ORDER-001).
-  Load the ONNX files and open the camera before seccomp blocks file opens.
-- Keep engine and capture orchestration tests ONNX-free by injecting inference.
+For hardening changes, check the [startup order](src/processing.cpp) against INV-CMP-ORDER-001.
+Keep startup on the calling thread until lockdown. Treat an incomplete tracer scan as failure.
+Separate syscall adapters from privilege policy. Test the tracing recheck after credential drop.
+Distinguish unsupported filters and architectures from construction or installation failures.
+Keep live probes and the unsupported-architecture rebuild alongside the filter tests.

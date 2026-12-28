@@ -24,7 +24,7 @@ howdy_check_forbidden_closure(
  RULE AUTH-HELPER-FORBIDDEN
  INVARIANT "${auth_helper_forbidden_why}"
  FIX "${auth_helper_forbidden_fix}"
- DOCS "src/auth_helper/AGENTS.md"
+ DOCS "docs/INVARIANTS.md (INV-AUTH-001)"
  FORBIDDEN
   howdy_opencv PkgConfig::OPENCV5
   howdy_vision

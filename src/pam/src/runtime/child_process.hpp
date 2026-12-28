@@ -24,33 +24,22 @@ namespace howdy::pam::runtime {
 		kError,
 	};
 
-	// Close-on-exec pidfd for `child_pid`, placed above STDERR_FILENO even when the PAM
-	// application runs with stdio closed, or an invalid ScopedFd with errno set. A pidfd is only
-	// as good as the moment it is opened: open it right after spawn, before the PAM application
-	// can reap the child and let the PID be reused. Opened later, it may name another process; a
-	// pidfd wait reports ECHILD unless that process is also a child of this one.
+	// Returns a close-on-exec pidfd above STDERR_FILENO or an invalid ScopedFd with errno set.
+	// After posix_spawn, open it immediately. Unlike pidfd_spawn, this cannot exclude a host
+	// reap and PID reuse before the open. A pidfd wait detects a non-child, but not another
+	// child of the same host (INV-PAM-CHILD-001).
 	[[nodiscard]] __attribute__((visibility("hidden"))) auto
 	OpenChildPidfd(pid_t child_pid) noexcept -> howdy::native::ScopedFd;
 
-	// One child process, signalled and reaped through its owned spawn-time pidfd rather than its
-	// bare PID. A pidfd names one process for as long as it is open, so from the moment it was
-	// opened nothing here can reach an unrelated process that reuses the PID after the PAM
-	// application reaped the child itself. Once anything shows that happened (ECHILD from a pidfd
-	// wait, or ESRCH from a signal, which a merely exited child never returns), the child is never
-	// signalled or waited on again.
+	// Prefer the owned pidfd. ECHILD on wait or ESRCH on signal ends tracking. Only EINVAL
+	// from waitid(P_PIDFD) disables pidfd waits (Linux 5.3). Other wait errors propagate.
+	// After another pidfd signal error, SignalByPid requires a positive PID and a non-reaping
+	// check that the child is running. WithoutPidfd uses these PID paths from the start.
+	// A PID check cannot distinguish a replacement child of the host, and the host can reap
+	// between the check and kill (INV-PAM-CHILD-001).
 	//
-	// A pidfd is required: spawns stop the child and fail when they cannot take one (only the auth
-	// helper continues when it was already reaped elsewhere; see src/runtime/AGENTS.md). Where a
-	// pidfd operation fails later, a signal falls back to the PID only after the kernel reports
-	// that a child of this process with that PID is still unreaped, and a wait falls back to the
-	// PID only on a kernel without waitid(P_PIDFD) (Linux 5.3); other wait failures fail. That is
-	// weaker than the pidfd: it cannot tell the tracked child from another child of the application
-	// that reused the PID, which no PID-based call can, and a short window remains between the
-	// check and the kill in which the application could reap the child. Constructed without a
-	// pidfd, every operation uses that PID mode. A PID at or below 0 (unknown) is never used:
-	// without a usable pidfd wait, wait and exit-await fallbacks report the child as reaped
-	// elsewhere, while a non-ESRCH pidfd signal failure returns that error without marking the
-	// child reaped elsewhere.
+	// If neither a pidfd wait nor a positive PID is available, treat the child as reaped
+	// elsewhere. Without a positive PID, preserve pidfd signal errors other than ESRCH.
 	class TrackedChild {
 	public:
 		TrackedChild() noexcept = default;

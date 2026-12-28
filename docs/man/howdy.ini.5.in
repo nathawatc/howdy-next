@@ -22,10 +22,16 @@ Omitted keys use their defaults;
 and
 .B howdy disable
 only update keys already in the file.
-A blank file or one containing a NUL byte is rejected as damaged (keep at least
-one comment to use all defaults); run
-.B howdy config
-to repair it.
+.SS "Repair a damaged file"
+Howdy rejects blank files and files that contain a NUL byte.
+The editor must run as a non-root user.
+If the file passes the ownership and permission checks, run the following command from a regular account:
+.B sudo howdy config
+.PP
+Edit the temporary copy.
+Remove any NUL bytes and restore the settings you need.
+To use all defaults, leave only a comment.
+Howdy validates the edited copy before replacing the original.
 .SH "CONFIGURATION OPTIONS"
 @HOWDY_CONFIG_REFERENCE@
 .SH FILES

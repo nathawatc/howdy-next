@@ -1,52 +1,9 @@
 # System Invariants and Feature Map
 
-The registry of system invariants, upstream constraints, and the features that cross module
-boundaries. Code cites a row by its ID in a comment, for example `(UPS-001)`. When an agent or
-reviewer is corrected, add a check, a type, or a dependency rule first; add a row with status
-`judgement` only when none of those can express the rule.
-
-Cells cite items in backticks: a CTest name, `clang-tidy:<check>`, `configure:<CMake function>`,
-or `type:<C++ type>`.
-
-For INV-TEST-002, the repository scan catches literal C++ skip diagnostics and raw exit codes.
-CTest appends `FAIL_REGULAR_EXPRESSION` for reserved skip diagnostics, so discarding a skip
-cannot turn it into a pass. A registered exit 77 still reports SKIP.
-Whether a branch omits a verification, a prerequisite is legitimate, and every child and cleanup
-failure takes precedence over a skip require [review judgement](../tests/AGENTS.md#rules).
-
-## Modules
-
-Modules live under `src/` plus the `bin/` and `tools/` entrypoint trees.
-
-| Module              | Paths                     |
-| ------------------- | ------------------------- |
-| app                 | `src/app`                 |
-| base                | `src/base`                |
-| auth_helper         | `src/auth_helper`         |
-| bin                 | `bin`                     |
-| cli                 | `src/cli`                 |
-| command_catalog     | `src/command_catalog`     |
-| compare             | `src/compare`             |
-| compare_privileges  | `src/compare_privileges`  |
-| compare_sandbox     | `src/compare_sandbox`     |
-| config              | `src/config`              |
-| config_defaults     | `src/config_defaults`     |
-| config_file         | `src/config_file`         |
-| config_schema       | `src/config_schema`       |
-| docs                | `src/docs`                |
-| install_paths       | `src/install_paths`       |
-| model_assets        | `src/model_assets`        |
-| pam                 | `src/pam`                 |
-| pam_catalog         | `src/pam_catalog`         |
-| protocol            | `src/protocol`            |
-| runtime_descriptors | `src/runtime_descriptors` |
-| runtime_paths       | `src/runtime_paths`       |
-| storage             | `src/storage`             |
-| storage_readiness   | `src/storage_readiness`   |
-| support             | `src/support`             |
-| tools               | `tools`                   |
-| version             | `src/version`             |
-| vision              | `src/vision`              |
+Each row names the contract, its owner, and evidence. `enforced` identifies mechanical checks,
+not exhaustive proof. `judgement` marks a policy or limitation that still needs review.
+For module membership and dependency tiers, see the [module definitions](../src/CMakeLists.txt)
+and [configuration checks](../cmake/howdy_module.cmake).
 
 ## Invariants
 
@@ -58,11 +15,11 @@ Modules live under `src/` plus the `bin/` and `tools/` entrypoint trees.
 | INV-LINT-003 | Production code never silences or retunes compiler diagnostics with pragmas | repository | `native-howdy-module-boundaries` | enforced |
 | INV-BUILD-001 | Partial aggregate initialization is intended: `-Wmissing-field-initializers` is off project-wide and clang-tidy checks member state instead | repository | `clang-tidy:cppcoreguidelines-pro-type-member-init` | judgement |
 | INV-TIDY-001 | Each translation unit is linted in its one owning target; targets that rebuild those sources in another configuration stay out of compile_commands.json | repository | `native-tidy-incremental` | judgement |
-| INV-TEST-001 | Installed binaries and converted production modules never link a `*_testing` seam | repository | `configure:howdy_check_forbidden_closure`, `native-howdy-link-closure` | enforced |
-| INV-TEST-002 | CTest outcomes are explicit: only `SKIP_RETURN_CODE 77`, never `SKIP_REGULAR_EXPRESSION`. C++ skips require explicit exit-code extraction. CI requires nonempty JUnit with no skipped, disabled, failed or errored cases | repository | `type:howdy::test::SkipResult`, `configure:howdy_set_test_timeouts`, `native-test-outcomes`, `native-howdy-docs-render`, `native-howdy-module-boundaries`, `native-howdy-module-boundaries-rules`, `ci/check_ctest.py` | enforced |
+| INV-TEST-001 | Installed binaries and production modules never link a `*_testing` seam | repository | `configure:howdy_check_forbidden_closure`, `native-howdy-link-closure` | enforced |
+| INV-TEST-002 | CTest outcomes are explicit: only `SKIP_RETURN_CODE 77`, never `SKIP_REGULAR_EXPRESSION`. C++ skips require explicit exit-code extraction. CI requires nonempty JUnit with no skipped, disabled, failed or errored cases | repository | `type:howdy::test::SkipResult`, `configure:howdy_set_test_timeouts`, `native-test-outcomes`, `native-howdy-docs-render`, `native-howdy-module-boundaries`, `native-howdy-module-boundaries-rules`, [CI report check](../ci/check_ctest.py) | enforced |
 | INV-MOD-001 | Module include roots expose public interfaces and each direct peer include has a direct dependency. Private headers and test seams stay with their owner | repository | `configure:howdy_finalize_modules`, `native-howdy-module-boundaries`, `native-howdy-module-boundaries-rules` | enforced |
 | INV-MOD-002 | Each `src/` folder is one module target made by `howdy_add_module`, and the module graph is acyclic | repository | `configure:howdy_finalize_modules`, `native-howdy-module-rules` | enforced |
-| INV-MOD-003 | Pure and interface modules (base, command_catalog, config_schema, docs, pam_catalog, version, install_paths) link only pure and interface modules and are OS-free | repository | `configure:howdy_finalize_modules`, `native-howdy-module-rules` | enforced |
+| INV-MOD-003 | Pure and interface modules link only pure and interface modules and are OS-free | repository | `configure:howdy_finalize_modules`, `native-howdy-module-rules` | enforced |
 | INV-MOD-004 | Vision and cli own the OpenCV dependency. Compare reaches it through vision | repository | `configure:howdy_finalize_modules`, `native-howdy-module-rules` | enforced |
 | INV-MOD-005 | Direct POSIX and Linux operations belong to support, protocol, PAM, or the compare sandbox and privileges modules | repository | `clang-tidy:portability-restrict-system-includes`, `clang-tidy:bugprone-unsafe-functions` | enforced |
 | INV-MOD-006 | Public security targets in config, storage, vision, compare, model assets, and runtime descriptors are typed capabilities | repository | `native-howdy-module-boundaries`, `native-howdy-module-boundaries-rules` | enforced |
@@ -76,7 +33,7 @@ Modules live under `src/` plus the `bin/` and `tools/` entrypoint trees.
 | INV-PAM-CFG-001 | PAM loads the config only from its configured explicit path: config_defaults and runtime_paths (environment override resolution) are outside `pam_howdy`'s closure, and the config_defaults header refuses to compile under `HOWDY_RUNTIME_CONFIG_EXPLICIT_PATH_ONLY` | pam | `configure:howdy_check_forbidden_closure`, `native-pam-explicit-config-guard` | enforced |
 | INV-PAM-THREAD-001 | PAM API wrappers verify the caller thread token before touching the PAM handle | pam | `pam-conversation`, `pam-prompt-coordinator`, `pam-prompt-coordinator-runtime` | enforced |
 | INV-PAM-FLOW-001 | Username, runtime config, eligibility and conversation are checked before compare starts | pam | `pam-auth-flow-helpers` | enforced |
-| INV-PAM-CHILD-001 | Children are signalled and reaped through a spawn-time pidfd; ECHILD or ESRCH marks a child reaped elsewhere, and it is never touched again | pam | `pam-child-spawn`, `pam-child-spawn-pidfd`, `pam-process-wait`, `pam-compare-process-runtime`, `pam-compare-process-runtime-pidfd` | enforced |
+| INV-PAM-CHILD-001 | Acquire pidfds at spawn, never later from a saved PID. Keep bounded PID fallback and failed-spawn cleanup in [TrackedChild](../src/pam/src/runtime/child_process.hpp). Stop after ECHILD on wait or ESRCH on signal | pam | `pam-child-spawn`, `pam-child-spawn-pidfd`, `pam-process-wait`, `pam-compare-process-runtime`, `pam-compare-process-runtime-pidfd` | enforced |
 | INV-SSH-WONTFIX | `abort_if_ssh` reads caller-controlled environment markers; it is a convenience, not a security boundary, and its bypass is a settled contract | pam | `pam-session-probe` | judgement |
 | INV-CMP-ORDER-001 | Compare hardens in order: tracing off, sandbox limits, privilege drop, seccomp, then engine and threads | compare | `native-compare-entrypoint-success`, `native-compare-processing`, `native-compare-sandbox`, `native-compare-sandbox-tracing`, `native-compare-privileges` | enforced |
 | INV-CMP-SANDBOX-001 | Tracer inspection and all sandbox limits must succeed before the corresponding proof is issued | compare_sandbox | `native-compare-sandbox` | enforced |
@@ -96,7 +53,7 @@ Modules live under `src/` plus the `bin/` and `tools/` entrypoint trees.
 | INV-CAP-TOCTOU | OpenCV opens a verified capture device by path, so a device entry can change after verification | support | `native-capture-device-path` | judgement |
 | INV-CFG-001 | Config reads and writes check ownership and mode, and fail closed on any violation | config | `native-config-utils`, `native-config-utils-permissions`, `native-runtime-config-load` | enforced |
 | INV-CFG-EDITOR-001 | Config editor exec requires a proven non-root identity. The root parent can install the edited file after the editor exits | cli | `native-config-cli`, `native-config-cli-editor-signals`, `native-config-cli-permissions`, `native-config-cli-owner-change`, `native-support-identity`, `native-support-identity-root`, `native-support-identity-nonroot`, `native-howdy-fault-matrix` | enforced |
-| INV-CFG-002 | Every config reader (runtime loader, CLI editor, the helper's and root PAM's descriptor opener) opens through `OpenSecureConfigForRead`: O_NOFOLLOW open, checks through the descriptor, bounded reopen after a replace detected during descriptor verification. Reach the open hook by linking `howdy_config_file_testing` | config_file | `native-config-entry-points`, `native-auth-helper`, `native-runtime-config-load`, `native-runtime-file-capabilities` | enforced |
+| INV-CFG-002 | All path-based config reads use `OpenSecureConfigForRead`: O_NOFOLLOW open, checks through the descriptor, bounded reopen after a replace detected during descriptor verification | config_file | `native-config-entry-points`, `native-auth-helper`, `native-runtime-config-load`, `native-runtime-file-capabilities` | enforced |
 | INV-CFG-WRITE-001 | Config replacement stages only after policy and stale-content checks pass, attempts to remove staging files after pre-rename failures, and reports a possibly committed write when directory sync fails | config | `native-config-utils`, `native-config-utils-proc-locks`, `native-config-fault-matrix` | enforced |
 | INV-RUNTIME-OPEN-001 | The helper and root PAM share one runtime opener. A failed config open prevents the model open, and a missing or invalid model is reported separately from a usable config | runtime_descriptors | `native-auth-helper`, `native-config-entry-points`, `pam-runtime-session` | enforced |
 | INV-STO-001 | Model store transactions preserve lock ordering, staged commits, and recovery outcomes. The fault matrices exercise every rollback and fail-closed transition | storage | `native-user-models`, `native-user-models-permissions`, `native-user-models-production`, `native-storage-fault-matrix` | enforced |
@@ -111,13 +68,13 @@ Modules live under `src/` plus the `bin/` and `tools/` entrypoint trees.
 
 ## Feature Map
 
-| Feature | User entry | Path through modules | Tests | Invariants |
+| Feature | User entry | Selected modules | Tests | Invariants |
 | --- | --- | --- | --- | --- |
 | FEAT-ADD | `howdy add` | bin, app, command_catalog, cli, vision, storage, config, config_defaults | `native-add-cli`, `native-enrollment-capture` | `INV-STO-001` |
 | FEAT-TEST | `howdy test` | bin, app, command_catalog, cli, vision, config_defaults | `native-test-cli`, `native-test-preview-session` | `UPS-001` |
 | FEAT-CONFIG | `howdy config`, `howdy set` | bin, app, command_catalog, cli, config | `native-config-cli`, `native-set-cli`, `native-config-reader-dutch`, `native-config-utils-dutch` | `INV-CFG-001` |
 | FEAT-VERSION | `howdy version` | bin, app, command_catalog, version | `native-howdy-version`, `native-version-metadata`, `native-version-metadata-git` | `INV-APP-001` |
-| FEAT-DOCS | build: man pages and packaged config | tools, docs, pam_catalog, config | `native-howdy-docs`, `native-howdy-docs-render`, `native-howdy-docs-generator`, `native-config-generator` | `INV-DOCS-001` |
+| FEAT-DOCS | build: man pages and packaged config | tools, docs, command_catalog, config_schema, pam_catalog | `native-howdy-docs`, `native-howdy-docs-render`, `native-howdy-docs-generator`, `native-config-generator` | `INV-DOCS-001` |
 | FEAT-PAM-AUTH | `pam_sm_authenticate` | pam, auth_helper, compare, protocol, model_assets, support | `pam-auth-flow-helpers`, `pam-auth-flow-helpers-utf8`, `pam-message-locale-utf8`, `pam-status-mapping-thai`, `pam-compare-process-runtime`, `native-auth-helper`, `native-compare-entrypoint-success` | `INV-PAM-ISO-001`, `INV-PAM-THREAD-001`, `INV-PAM-CHILD-001`, `INV-CMP-ORDER-001`, `INV-AUTH-001` |
 
 ## Capabilities

@@ -5,40 +5,40 @@ description: Update and validate PAM gettext catalogs. Use when editing translat
 
 # Update PAM Translations
 
-Keep `src/pam/po/POTFILES`, `src/pam/po/LINGUAS`, and `src/pam/po/*.po` aligned whenever
-translatable PAM messages change (`Translate(...)` calls).
+Run from the repository root with GNU gettext installed, including `msgmerge` for updates.
+Check `git status --short` first.
+`howdy-update-po` rewrites every listed catalog without backups. Preserve existing edits.
 
-## Steps
+1. In `src/pam/po/POTFILES`, list each source with extractable `Translate()` messages once,
+   relative to `src/pam/`. Add or remove `LINGUAS` entries and matching `<locale>.po` files
+   together before configuring.
 
-1. **Sync catalog lists** — if you added or moved a source file calling `Translate(...)`, update
-   `src/pam/po/POTFILES`. If you added a locale, list it in `src/pam/po/LINGUAS` and create
-   `src/pam/po/<locale>.po`.
-
-2. **Merge `.po` catalogs** — `howdy-update-po` already extracts the template. Use `howdy-pot`
-   alone for extraction without merging.
+2. Merge the current messages. For extraction alone, replace `howdy-update-po` with `howdy-pot`.
+   Never stage the generated `src/pam/po/howdy.pot`.
 
    ```sh
    cmake --preset release -DHOWDY_WARNINGS_AS_ERRORS=ON
-
    cmake --build --preset release --target howdy-update-po --parallel "$(nproc)"
    ```
 
-3. **Edit translations** — update new or fuzzy entries in `src/pam/po/*.po`. Keep `src/pam/po/howdy.pot`
-   untracked (it is generated and gitignored).
+3. Translate new messages and review fuzzy matches before clearing their flags. Check each
+   catalog's statistics. `pam-translation-catalogs` checks active message IDs but accepts fuzzy
+   and untranslated entries. Report any that remain instead of claiming a complete translation.
 
-4. **Compile and validate catalogs**:
+   ```sh
+   for po in src/pam/po/*.po; do
+     printf '%s\n' "$po"
+     msgfmt --check --statistics -o /dev/null "$po" || exit 1
+   done
+   ```
+
+4. Compile the `.mo` files and require the catalog test to pass:
 
    ```sh
    cmake --build --preset release --target codegen --parallel "$(nproc)"
    ctest --preset release -R '^pam-translation-catalogs$'
    ```
 
-   Follow [verify-changes](../verify-changes/SKILL.md) for the `pam-status-mapping-thai` locale
-   prerequisite and full Debug run.
-
-## Done Criteria
-
-- `codegen` builds every `.mo` catalog without `msgfmt --check` errors.
-- `pam-translation-catalogs` passes with 0 failures.
-- Compared with the starting tree, catalog updates change only the intended `POTFILES`, `LINGUAS`,
-  and `*.po` entries. Leave source edits and unrelated work intact; never stage `howdy.pot`.
+5. Review `git diff -- src/pam/po` and new files against the starting tree. Keep only intended
+   catalog changes. Follow [verify-changes](../verify-changes/SKILL.md) for the full Debug run and
+   the `pam-status-mapping-thai` locale prerequisite.
