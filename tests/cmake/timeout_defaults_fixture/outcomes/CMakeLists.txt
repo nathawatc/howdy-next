@@ -19,7 +19,19 @@ function(renderer_case name tool script)
   file(WRITE "${dir}/howdy.ini.5" "HOWDY.INI(5)\n")
   file(WRITE "${dir}/pam_howdy.8" "PAM_HOWDY(8)\n")
   if(tool)
-    file(WRITE "${dir}/${tool}" "#!/bin/sh\nread -r title < \"$3\" || exit 1\n${script}\n")
+    if(tool STREQUAL "groff")
+      string(CONCAT check
+             "test \"$#\" -eq 4 && test \"$1\" = -man && test \"$2\" = -Tutf8"
+             " && test \"$3\" = -P-cbou || exit 2\n"
+             "read -r title < \"$4\"")
+    elseif(tool STREQUAL "mandoc")
+      string(CONCAT check
+             "test \"$#\" -eq 3 && test \"$1\" = -T && test \"$2\" = utf8 || exit 2\n"
+             "read -r title < \"$3\"")
+    else()
+      message(FATAL_ERROR "Unknown renderer tool: ${tool}")
+    endif()
+    file(WRITE "${dir}/${tool}" "#!/bin/sh\n${check} || exit 1\n${script}\n")
     file(CHMOD "${dir}/${tool}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
   endif()
   add_test(NAME ${name} COMMAND "${DOCS_TEST}" --render

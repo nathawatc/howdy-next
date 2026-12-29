@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -88,14 +89,16 @@ namespace {
 					continue;
 				}
 				for (const auto &[page, title] : pages) {
+					// Request plain UTF-8 from grotty without SGR/OSC escapes or overstriking
+					// (groff 1.24+ italicizes .TH page titles).
+					auto command =
+					    tool == "mandoc"
+					        ? std::vector<std::string>{binary.string(), "-T", "utf8", page.string()}
+					        : std::vector<std::string>{
+					              binary.string(), "-man", "-Tutf8", "-P-cbou", page.string(),
+					          };
 					const auto result = howdy::test::integration::RunProcess(
-					    {
-					        binary.string(),
-					        tool == "mandoc" ? "-T" : "-man",
-					        tool == "mandoc" ? "utf8" : "-Tutf8",
-					        page.string(),
-					    },
-					    {}, -1, howdy::test::integration::Capture::kStdout);
+					    std::move(command), {}, -1, howdy::test::integration::Capture::kStdout);
 					Require(result.status == 0, binary.string() + " failed to render " +
 					                                page.string() + " with status " +
 					                                std::to_string(result.status));
