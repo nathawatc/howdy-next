@@ -60,18 +60,17 @@ fn load_config<F>(
     open: impl FnOnce() -> io::Result<F>,
     read: impl FnOnce(&F) -> io::Result<Vec<u8>>,
 ) -> Result<Config> {
-    let file = open().map_err(|error| {
+    let failed = |action, error: io::Error| {
         io::Error::new(
             error.kind(),
-            format!("cannot open configuration ({}): {error}", ConfigFile::PATH),
+            format!(
+                "cannot {action} configuration ({}): {error}",
+                ConfigFile::PATH
+            ),
         )
-    })?;
-    let bytes = read(&file).map_err(|error| {
-        io::Error::new(
-            error.kind(),
-            format!("cannot read configuration ({}): {error}", ConfigFile::PATH),
-        )
-    })?;
+    };
+    let file = open().map_err(|error| failed("open", error))?;
+    let bytes = read(&file).map_err(|error| failed("read", error))?;
     Ok(Config::parse(&bytes)?)
 }
 
@@ -124,9 +123,8 @@ fn run(command: Cli) -> Result<()> {
             let (store, user, _) = account(options.target)?;
             return clear_with(
                 &user,
-                options.yes,
-                || Ok(store.inspect(&user)?),
-                confirm,
+                store.inspect(&user)?,
+                |prompt| confirm(options.yes, prompt),
                 |snapshot| Ok(store.clear(snapshot)?),
                 out,
                 io::stderr().lock(),
@@ -134,14 +132,15 @@ fn run(command: Cli) -> Result<()> {
         }
         Cli::Remove { options, id } => {
             let (store, user, _) = account(options.target)?;
+            let snapshot = store
+                .inspect(&user)?
+                .ok_or("no enrollments for this account")?;
             return remove_with(
                 &user,
                 id,
-                options.yes,
-                || Ok(store.inspect(&user)?),
-                |snapshot| Ok(snapshot.entries()?),
-                confirm,
-                |snapshot, id| Ok(store.remove(snapshot, id)?),
+                &snapshot.entries()?,
+                |prompt| confirm(options.yes, prompt),
+                || Ok(store.remove(&snapshot, id)?),
                 out,
                 io::stderr().lock(),
             );
@@ -174,57 +173,41 @@ fn list(
 
 fn clear_with<S>(
     user: &UserName,
-    yes: bool,
-    inspect: impl FnOnce() -> Result<Option<S>>,
-    ask: impl FnOnce(bool, &str) -> Result<()>,
+    snapshot: Option<S>,
+    ask: impl FnOnce(&str) -> Result<()>,
     delete: impl FnOnce(&S) -> Result<()>,
     mut out: impl Write,
     err: impl Write,
 ) -> Result<()> {
-    if let Some(snapshot) = inspect()? {
-        ask(
-            yes,
-            &format!("Clear all enrollments for {:?}?", user.as_str()),
-        )?;
-        delete(&snapshot)?;
-        committed(out, err, "Enrollments cleared.");
-        return Ok(());
-    }
-    writeln!(out, "No enrollments for {:?}.", user.as_str())?;
-    out.flush()?;
+    let Some(snapshot) = snapshot else {
+        list(user, &[], &mut out)?;
+        return Ok(out.flush()?);
+    };
+    ask(&format!("Clear all enrollments for {:?}?", user.as_str()))?;
+    delete(&snapshot)?;
+    committed(out, err, "Enrollments cleared.");
     Ok(())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "private seam keeps CLI orchestration directly testable without public storage hooks"
-)]
-fn remove_with<S>(
+fn remove_with(
     user: &UserName,
     id: u32,
-    yes: bool,
-    inspect: impl FnOnce() -> Result<Option<S>>,
-    read_entries: impl FnOnce(&S) -> Result<Vec<howdy_next_enrollment::Entry>>,
-    ask: impl FnOnce(bool, &str) -> Result<()>,
-    delete: impl FnOnce(&S, u32) -> Result<()>,
+    entries: &[howdy_next_enrollment::Entry],
+    ask: impl FnOnce(&str) -> Result<()>,
+    delete: impl FnOnce() -> Result<()>,
     out: impl Write,
     err: impl Write,
 ) -> Result<()> {
-    let snapshot = inspect()?.ok_or("no enrollments for this account")?;
-    let entries = read_entries(&snapshot)?;
     let entry = entries
         .iter()
         .find(|entry| entry.id() == id)
         .ok_or_else(|| format!("no enrollment with ID {id} for {:?}", user.as_str()))?;
-    ask(
-        yes,
-        &format!(
-            "Remove enrollment {id} ({:?}) for {:?}?",
-            entry.label(),
-            user.as_str()
-        ),
-    )?;
-    delete(&snapshot, id)?;
+    ask(&format!(
+        "Remove enrollment {id} ({:?}) for {:?}?",
+        entry.label(),
+        user.as_str()
+    ))?;
+    delete()?;
     let message = if entries.len() == 1 {
         "Last enrollment removed. Face verification is disabled for this account.".to_owned()
     } else {
@@ -417,11 +400,9 @@ mod tests {
             remove_with(
                 &user,
                 7,
-                false,
-                || Ok(Some(())),
-                |()| Ok(entries),
-                |yes, prompt| confirm_with(yes, prompt, b"y\n".as_slice(), &mut asked),
-                |(), _| Ok(()),
+                &entries,
+                |prompt| confirm_with(false, prompt, b"y\n".as_slice(), &mut asked),
+                || Ok(()),
                 &mut out,
                 io::sink(),
             )
@@ -435,9 +416,8 @@ mod tests {
         let (mut out, mut asked) = (Vec::new(), Vec::new());
         clear_with(
             &user,
-            false,
-            || Ok(Some(())),
-            |yes, prompt| confirm_with(yes, prompt, b"y\n".as_slice(), &mut asked),
+            Some(()),
+            |prompt| confirm_with(false, prompt, b"y\n".as_slice(), &mut asked),
             |()| Ok(()),
             &mut out,
             io::sink(),
@@ -454,20 +434,17 @@ mod tests {
         let removed = remove_with(
             &user,
             7,
-            true,
-            || Ok(Some(())),
-            |()| Ok(vec![enrolled(7, "desk")]),
-            |_, _| Ok(()),
-            |(), _| Err("stale".into()),
+            &[enrolled(7, "desk")],
+            |_| Ok(()),
+            || Err("stale".into()),
             &mut out,
             io::sink(),
         );
         assert_eq!(removed.unwrap_err().to_string(), "stale");
         let cleared = clear_with(
             &user,
-            true,
-            || Ok(Some(())),
-            |_, _| Ok(()),
+            Some(()),
+            |_| Ok(()),
             |()| Err("stale".into()),
             &mut out,
             io::sink(),
@@ -620,30 +597,17 @@ mod tests {
         let emb = howdy_next_vision::Embedding::normalize([1.; 128]).unwrap();
         let entry = howdy_next_enrollment::Entry::new(7, "desk".into(), 1, vec![emb]).unwrap();
         for (id, answer, entries, expected) in [
-            (
-                7,
-                b"n\n".as_slice(),
-                Ok(vec![entry.clone()]),
-                "not confirmed",
-            ),
-            (7, b"", Ok(vec![entry.clone()]), "not confirmed"),
-            (
-                6,
-                b"y\n",
-                Ok(vec![entry.clone()]),
-                "no enrollment with ID 6",
-            ),
-            (8, b"y\n", Ok(vec![entry]), "no enrollment with ID 8"),
-            (7, b"y\n", Err("damaged".into()), "damaged"),
+            (7, b"n\n".as_slice(), vec![entry.clone()], "not confirmed"),
+            (7, b"", vec![entry.clone()], "not confirmed"),
+            (6, b"y\n", vec![entry.clone()], "no enrollment with ID 6"),
+            (8, b"y\n", vec![entry], "no enrollment with ID 8"),
         ] {
             let error = remove_with(
                 &user,
                 id,
-                false,
-                || Ok(Some(())),
-                |()| entries,
-                |yes, prompt| confirm_with(yes, prompt, answer, io::sink()),
-                |(), _| panic!("deleted without a confirmed entry"),
+                &entries,
+                |prompt| confirm_with(false, prompt, answer, io::sink()),
+                || panic!("deleted without a confirmed entry"),
                 io::sink(),
                 io::sink(),
             )
@@ -672,9 +636,8 @@ mod tests {
             let mut deleted = false;
             let err = clear_with(
                 &user,
-                false,
-                || Ok(Some("snap-token-42")),
-                |yes, prompt| confirm_with(yes, prompt, decline, io::sink()),
+                Some("snap-token-42"),
+                |prompt| confirm_with(false, prompt, decline, io::sink()),
                 |_| {
                     deleted = true;
                     Ok(())
@@ -690,9 +653,8 @@ mod tests {
         let mut out = Vec::new();
         clear_with(
             &user,
-            false,
-            || Ok(None::<()>),
-            |_, _| panic!("asked about nothing"),
+            None::<()>,
+            |_| panic!("asked about nothing"),
             |()| panic!("deleted nothing"),
             &mut out,
             io::sink(),
@@ -706,9 +668,8 @@ mod tests {
         let mut out = Vec::new();
         clear_with(
             &user,
-            true,
-            || Ok(Some("snap-token-99")),
-            |yes, prompt| confirm_with(yes, prompt, FailRead, io::sink()),
+            Some("snap-token-99"),
+            |prompt| confirm_with(true, prompt, FailRead, io::sink()),
             |token| {
                 cleared_token = Some(*token);
                 Ok(())
@@ -721,24 +682,22 @@ mod tests {
 
         let emb = howdy_next_vision::Embedding::normalize([1.; 128]).unwrap();
         let entry = howdy_next_enrollment::Entry::new(7, "desk".into(), 1, vec![emb]).unwrap();
-        let mut removed = None;
+        let mut removed = false;
         let mut out = Vec::new();
         remove_with(
             &user,
             7,
-            false,
-            || Ok(Some("snap-remove-7")),
-            |_| Ok(vec![entry]),
-            |yes, prompt| confirm_with(yes, prompt, b"y\n".as_slice(), io::sink()),
-            |token, id| {
-                removed = Some((*token, id));
+            &[entry],
+            |prompt| confirm_with(false, prompt, b"y\n".as_slice(), io::sink()),
+            || {
+                removed = true;
                 Ok(())
             },
             &mut out,
             io::sink(),
         )
         .unwrap();
-        assert_eq!(removed, Some(("snap-remove-7", 7)));
+        assert!(removed);
         assert!(
             String::from_utf8(out)
                 .unwrap()

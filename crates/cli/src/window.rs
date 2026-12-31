@@ -170,9 +170,6 @@ impl<'a> Preview<'a> {
             self.maybe_request(Instant::now())?;
             return Ok(());
         };
-        if image.width() == 0 || image.height() == 0 {
-            return Err(io::Error::other("preview frame has zero dimensions").into());
-        }
         if self.slow {
             overlay::slow_mode(&mut image);
         }

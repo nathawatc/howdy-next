@@ -28,23 +28,19 @@ pub fn enrollment_uid(name: &UserName, expected: Option<Uid>) -> io::Result<Uid>
 }
 
 fn checked_uid(name: &UserName, expected: Option<Uid>, account: Option<User>) -> io::Result<Uid> {
-    let current = active_uid(name, account)?;
+    let current = account
+        .filter(|account| {
+            account.name == name.as_str()
+                && !account.name.contains('\u{fffd}')
+                && account.uid.as_raw() != u32::MAX
+                && account.uid.is_root() == (name.as_str() == "root")
+        })
+        .ok_or_else(|| io::Error::other("no exact active enrollment account"))?
+        .uid;
     if expected.is_some_and(|uid| uid != current) {
         return Err(io::Error::other("account changed during enrollment"));
     }
     Ok(current)
-}
-
-fn active_uid(name: &UserName, account: Option<User>) -> io::Result<Uid> {
-    let account = account.filter(|account| {
-        account.name == name.as_str()
-            && !account.name.contains('\u{fffd}')
-            && account.uid.as_raw() != u32::MAX
-            && account.uid.is_root() == (name.as_str() == "root")
-    });
-    account
-        .map(|account| account.uid)
-        .ok_or_else(|| io::Error::other("no exact active enrollment account"))
 }
 
 fn resolve<E: Iterator<Item = (OsString, OsString)>>(
@@ -196,11 +192,11 @@ mod tests {
         let alice = &"Alice".parse().unwrap();
         let root = &"root".parse().unwrap();
         assert_eq!(
-            active_uid(alice, Some(passwd("Alice", ALICE))).unwrap(),
+            checked_uid(alice, None, Some(passwd("Alice", ALICE))).unwrap(),
             ALICE
         );
         assert!(
-            active_uid(root, Some(passwd("root", Uid::from_raw(0))))
+            checked_uid(root, None, Some(passwd("root", Uid::from_raw(0))))
                 .unwrap()
                 .is_root()
         );
@@ -210,12 +206,12 @@ mod tests {
             Some(passwd("Alice", Uid::from_raw(0))),
             Some(passwd("Alice", Uid::from_raw(u32::MAX))),
         ] {
-            assert!(active_uid(alice, account).is_err());
+            assert!(checked_uid(alice, None, account).is_err());
         }
-        assert!(active_uid(root, Some(passwd("root", ALICE))).is_err());
+        assert!(checked_uid(root, None, Some(passwd("root", ALICE))).is_err());
         // A lossily decoded name cannot prove which account it was.
         let lossy = "a\u{fffd}";
-        assert!(active_uid(&lossy.parse().unwrap(), Some(passwd(lossy, ALICE))).is_err());
+        assert!(checked_uid(&lossy.parse().unwrap(), None, Some(passwd(lossy, ALICE))).is_err());
     }
 
     #[test]

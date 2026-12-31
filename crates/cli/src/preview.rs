@@ -14,7 +14,7 @@ use crate::{
     overlay::{self, Stats},
     window,
 };
-use image::{RgbImage, imageops::FilterType};
+use image::{DynamicImage, RgbImage, imageops::FilterType};
 use nix::{
     libc,
     unistd::{
@@ -247,39 +247,12 @@ impl Preview {
     }
 }
 
-fn fit_preview(width: u32, height: u32) -> Option<(u32, u32)> {
-    if u64::from(width) * u64::from(height) <= 1280 * 736 {
-        return None;
-    }
-    let by_width = (
-        1280_u64,
-        (u64::from(height) * 1280 / u64::from(width).max(1)).max(1),
-    );
-    let by_height = (
-        (u64::from(width) * 720 / u64::from(height).max(1)).max(1),
-        720_u64,
-    );
-    let (w, h) = if by_width.1 <= 720 {
-        by_width
-    } else {
-        by_height
-    };
-    Some((
-        u32::try_from(w).unwrap_or(1280),
-        u32::try_from(h).unwrap_or(720),
-    ))
-}
-
 fn preview_frame(frame: &RgbImage) -> Cow<'_, RgbImage> {
-    match fit_preview(frame.width(), frame.height()) {
-        None => Cow::Borrowed(frame),
-        Some((width, height)) => Cow::Owned(image::imageops::resize(
-            frame,
-            width,
-            height,
-            FilterType::Triangle,
-        )),
+    if u64::from(frame.width()) * u64::from(frame.height()) <= 1280 * 736 {
+        return Cow::Borrowed(frame);
     }
+    let frame = DynamicImage::from(frame.clone());
+    Cow::Owned(frame.resize(1280, 720, FilterType::Triangle).into_rgb8())
 }
 
 /// Whether a control message other than a frame request quits the preview.

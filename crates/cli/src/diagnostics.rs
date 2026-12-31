@@ -16,7 +16,7 @@ use std::{
 
 const REPORT_INTERVAL: Duration = Duration::from_millis(500);
 
-pub fn run(options: TestOptions, mut out: impl Write) -> Result<()> {
+pub fn run(options: TestOptions, out: impl Write) -> Result<()> {
     let config = config()?;
     let video = config.video;
     let (device, warn_no_device) =
@@ -53,6 +53,7 @@ pub fn run(options: TestOptions, mut out: impl Write) -> Result<()> {
     #[cfg(feature = "gui")]
     if window {
         let preview = super::preview::Preview::open()?;
+        let mut out = out;
         writeln!(
             out,
             "Press Q or Esc in the window, or Ctrl+C here, to quit; click to toggle slow mode."
@@ -73,33 +74,51 @@ pub fn run(options: TestOptions, mut out: impl Write) -> Result<()> {
         );
     }
     let mut camera = open_camera(&device, video.rotate, warn_no_device)?;
-    let mut next_frame = || {
+    let next_frame = || {
         loop {
             let frame = camera.frame(video.timeout)?;
             if !strobe.unlit(&frame) {
-                return io::Result::Ok(frame);
+                return Ok(frame);
             }
         }
     };
-    if shot.is_none() {
-        writeln!(out, "{}: press Ctrl+C to quit.", device.as_path().display())?;
-        let mut printed: Option<Instant> = None;
-        loop {
-            // Analyze every frame: pausing would leave stale ones queued.
-            let report = diagnose(next_frame()?)?.text;
-            if printed.is_none_or(|at| at.elapsed() >= REPORT_INTERVAL) {
-                writeln!(out, "{report}")?;
-                out.flush()?;
-                printed = Some(Instant::now());
-            }
+    match shot {
+        Some(file) => save_one(file, &device, next_frame, diagnose, out),
+        None => watch(&device, next_frame, diagnose, out),
+    }
+}
+
+/// Print live reports until the camera fails or the user interrupts.
+fn watch(
+    device: &DevicePath,
+    mut next_frame: impl FnMut() -> io::Result<RgbImage>,
+    diagnose: impl Fn(RgbImage) -> Result<Report>,
+    mut out: impl Write,
+) -> Result<()> {
+    writeln!(out, "{}: press Ctrl+C to quit.", device.as_path().display())?;
+    let mut printed: Option<Instant> = None;
+    loop {
+        // Analyze every frame: pausing would leave stale ones queued.
+        let report = diagnose(next_frame()?)?.text;
+        if printed.is_none_or(|at| at.elapsed() >= REPORT_INTERVAL) {
+            writeln!(out, "{report}")?;
+            out.flush()?;
+            printed = Some(Instant::now());
         }
     }
+}
+
+fn save_one(
+    file: Snapshot,
+    device: &DevicePath,
+    next_frame: impl FnOnce() -> io::Result<RgbImage>,
+    diagnose: impl FnOnce(RgbImage) -> Result<Report>,
+    mut out: impl Write,
+) -> Result<()> {
     let frame = next_frame()?;
     let (width, height) = frame.dimensions();
     // The image matters most when diagnosis fails, so save it first.
-    if let Some(file) = shot {
-        publish(file, &frame, &mut out)?;
-    }
+    publish(file, &frame, &mut out)?;
     let report = diagnose(frame)?.text;
     writeln!(
         out,

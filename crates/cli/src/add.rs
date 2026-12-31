@@ -161,9 +161,7 @@ fn capture<F>(
     mut extract: impl FnMut(F) -> std::result::Result<Option<Embedding>, VisionError>,
 ) -> Result<Embedding> {
     let mut captured = false;
-    let mut saw_black = false;
-    let mut saw_dark_frame = false;
-    let mut saw_lit_frame = false;
+    let mut brightest = None;
     let mut unusable_face = None;
     let mut timed_out = false;
     for _ in 0..MAX_FRAMES {
@@ -192,13 +190,11 @@ fn capture<F>(
             timed_out = true;
             break;
         }
-        match brightness(&frame) {
-            Brightness::Black => {
-                saw_black = true;
-                continue;
-            }
-            Brightness::Dark => saw_dark_frame = true,
-            Brightness::Lit => saw_lit_frame = true,
+        let measured = brightness(&frame);
+        let black = measured == Brightness::Black;
+        brightest = brightest.max(Some(measured));
+        if black {
+            continue;
         }
         let embedding = match extract(frame) {
             Ok(embedding) => embedding,
@@ -223,16 +219,12 @@ fn capture<F>(
     if let Some(error) = unusable_face {
         return Err(error.into());
     }
-    if !saw_lit_frame && saw_dark_frame {
-        return Err(DARK_FRAMES.into());
-    }
-    if saw_black && !saw_dark_frame && !saw_lit_frame {
-        return Err(BLACK_FRAMES.into());
-    }
-    if timed_out {
-        return Err(CAPTURE_TIMEOUT.into());
-    }
-    Err(format!("no face detected in {MAX_FRAMES} frames").into())
+    Err(match brightest {
+        Some(Brightness::Dark) => DARK_FRAMES.into(),
+        Some(Brightness::Black) => BLACK_FRAMES.into(),
+        _ if timed_out => CAPTURE_TIMEOUT.into(),
+        _ => format!("no face detected in {MAX_FRAMES} frames").into(),
+    })
 }
 
 #[cfg(test)]
