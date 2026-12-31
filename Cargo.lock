@@ -715,6 +715,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "howdy-next-compare"
+version = "4.0.0-dev"
+dependencies = [
+ "howdy-next-camera",
+ "howdy-next-config",
+ "howdy-next-enrollment",
+ "howdy-next-files",
+ "howdy-next-runtime",
+ "howdy-next-vision",
+ "image",
+ "libc",
+ "libseccomp",
+ "nix",
+ "num_cpus",
+ "rustix 1.1.7",
+]
+
+[[package]]
 name = "howdy-next-config"
 version = "4.0.0-dev"
 dependencies = [
@@ -959,6 +977,24 @@ dependencies = [
  "plain",
  "redox_syscall 0.9.5",
 ]
+
+[[package]]
+name = "libseccomp"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e5310a2c5b6ffbc094b5f70a2ca7b79ed36ad90e6f90994b166489a1bce3fcc"
+dependencies = [
+ "bitflags 2.13.3",
+ "libc",
+ "libseccomp-sys",
+ "pkg-config",
+]
+
+[[package]]
+name = "libseccomp-sys"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60276e2d41bbb68b323e566047a1bfbf952050b157d8b5cdc74c07c1bf4ca3b6"
 
 [[package]]
 name = "linux-raw-sys"
