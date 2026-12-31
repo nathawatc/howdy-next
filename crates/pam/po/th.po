@@ -1,0 +1,28 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: howdy-next\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-10-18 12:12+0700\n"
+"PO-Revision-Date: 2026-05-19 20:45+0700\n"
+"Last-Translator: nathawat\n"
+"Language-Team: Thai\n"
+"Language: th\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Starting face verification"
+msgstr "กำลังเริ่มการยืนยันใบหน้า"
+
+msgid "Face matched user {}"
+msgstr "ใบหน้าตรงกับผู้ใช้ {}"
+
+msgid "Face verification timed out"
+msgstr "การยืนยันใบหน้าหมดเวลา"
+
+msgid "Camera image is too dark for detection"
+msgstr "ภาพจากกล้องมืดเกินไปสำหรับการตรวจจับ"
+
+msgid "Unknown error: {}"
+msgstr "ข้อผิดพลาดที่ไม่รู้จัก: {}"

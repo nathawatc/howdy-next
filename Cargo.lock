@@ -495,7 +495,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06a5e0a89f38d939883ca01392d4da6385f053644e30c61d16171b9bec58a044"
 dependencies = [
  "libc",
- "nix",
+ "nix 0.31.4",
 ]
 
 [[package]]
@@ -684,7 +684,7 @@ dependencies = [
  "howdy-next-vision",
  "image",
  "imageproc",
- "nix",
+ "nix 0.31.4",
  "rustix 1.1.7",
  "softbuffer",
  "tempfile",
@@ -697,7 +697,7 @@ version = "4.0.0-dev"
 dependencies = [
  "howdy-next-files",
  "howdy-next-runtime",
- "nix",
+ "nix 0.31.4",
 ]
 
 [[package]]
@@ -727,7 +727,7 @@ dependencies = [
  "image",
  "libc",
  "libseccomp",
- "nix",
+ "nix 0.31.4",
  "num_cpus",
  "rustix 1.1.7",
 ]
@@ -759,6 +759,21 @@ dependencies = [
  "blake2",
  "rustix 1.1.7",
  "tempfile",
+]
+
+[[package]]
+name = "howdy-next-pam"
+version = "4.0.0-dev"
+dependencies = [
+ "howdy-next-config",
+ "howdy-next-files",
+ "howdy-next-runtime",
+ "input-linux",
+ "libc",
+ "pam-sys2",
+ "rustix 1.1.7",
+ "tempfile",
+ "zeroize",
 ]
 
 [[package]]
@@ -848,6 +863,26 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown",
+]
+
+[[package]]
+name = "input-linux"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7e8c4821c88b95582ca69234a1d233f87e44182c42e121f740efb0bec1142e0"
+dependencies = [
+ "input-linux-sys",
+ "nix 0.29.0",
+]
+
+[[package]]
+name = "input-linux-sys"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7b91b2248b0eaf0a576ef5e60b7f2107a749e705a876bc0b9fe952ac8d83a724"
+dependencies = [
+ "libc",
+ "nix 0.29.0",
 ]
 
 [[package]]
@@ -1102,6 +1137,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
 dependencies = [
  "jni-sys 0.3.1",
+]
+
+[[package]]
+name = "nix"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71e2746dc3a24dd78b3cfcb7be93368c6de9963d30f43a6a73998a9cf4b17b46"
+dependencies = [
+ "bitflags 2.13.3",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
 ]
 
 [[package]]
@@ -1510,6 +1557,15 @@ checksum = "5df339f526ea9a60e371768d50efc2f2508c7203290731565d1f7a6f71d21747"
 dependencies = [
  "libc",
  "libredox",
+]
+
+[[package]]
+name = "pam-sys2"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63e07ea89c210813e1a48fc32cb358ba693aae8ca70163461e22d11f1884bf1d"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -2687,6 +2743,12 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "zeroize"
+version = "1.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 
 [[package]]
 name = "zune-core"
