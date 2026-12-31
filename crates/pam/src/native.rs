@@ -281,15 +281,8 @@ impl Restore<'_> {
     }
 
     fn restore(&mut self) -> Result<(), i32> {
-        self.restore_with_flush(|fd| tcflush(fd, QueueSelector::IFlush))
-    }
-
-    fn restore_with_flush(
-        &mut self,
-        flush: impl FnMut(BorrowedFd<'_>) -> rustix::io::Result<()>,
-    ) -> Result<(), i32> {
         self.restore_with(
-            flush,
+            |fd| tcflush(fd, QueueSelector::IFlush),
             |fd, original| tcsetattr(fd, OptionalActions::Now, original),
             foreground,
         )
@@ -463,7 +456,7 @@ mod tests {
                 discard: true,
             };
             let mut attempts = 0;
-            let result = guard.restore_with_flush(|fd| {
+            let flush = |fd: BorrowedFd<'_>| {
                 assert!(applied(fd, [&hidden, &original][attempts]));
                 let failed = failures[attempts];
                 attempts += 1;
@@ -472,7 +465,12 @@ mod tests {
                 } else {
                     tcflush(fd, QueueSelector::IFlush)
                 }
-            });
+            };
+            let result = guard.restore_with(
+                flush,
+                |fd, original| tcsetattr(fd, OptionalActions::Now, original),
+                foreground,
+            );
             assert_eq!(attempts, 2);
             assert_eq!(
                 result,

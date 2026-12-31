@@ -11,17 +11,6 @@ use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::ptr;
 
-#[derive(Clone, Copy)]
-enum Channels<'a> {
-    Helper(BorrowedFd<'a>),
-    Compare {
-        diagnostic: BorrowedFd<'a>,
-        verdict: BorrowedFd<'a>,
-        config: BorrowedFd<'a>,
-        enrollment: BorrowedFd<'a>,
-    },
-}
-
 // glibc 2.39 <bits/spawn_ext.h>; not exposed by libc 0.2.192.
 #[expect(unsafe_code, reason = "bind the glibc pidfd-returning spawn ABI")]
 unsafe extern "C" {
@@ -54,7 +43,7 @@ impl Drop for Actions {
 }
 
 pub fn spawn(path: &CStr, arguments: &[&CStr], socket: &OwnedFd) -> io::Result<OwnedFd> {
-    launch(path, arguments, Channels::Helper(socket.as_fd()))
+    launch(path, arguments, &[(SOCKET_FD, socket.as_fd())])
 }
 
 pub fn compare(
@@ -65,12 +54,12 @@ pub fn compare(
     launch(
         COMPARE,
         &[COMPARE_ARGUMENT],
-        Channels::Compare {
-            diagnostic: diagnostic.as_fd(),
-            verdict: verdict.as_fd(),
-            config: session.config_file.as_fd(),
-            enrollment: session.enrollment.as_fd(),
-        },
+        &[
+            (libc::STDERR_FILENO, diagnostic.as_fd()),
+            (SOCKET_FD, verdict.as_fd()),
+            (CONFIG_FD, session.config_file.as_fd()),
+            (ENROLLMENT_FD, session.enrollment.as_fd()),
+        ],
     )
 }
 
@@ -78,21 +67,12 @@ pub fn compare(
     unsafe_code,
     reason = "configure glibc file actions and acquire the child pidfd"
 )]
-fn launch(path: &CStr, arguments: &[&CStr], channels: Channels<'_>) -> io::Result<OwnedFd> {
-    let slots: &[(c_int, BorrowedFd<'_>)] = match channels {
-        Channels::Helper(socket) => &[(SOCKET_FD, socket)],
-        Channels::Compare {
-            diagnostic,
-            verdict,
-            config,
-            enrollment,
-        } => &[
-            (libc::STDERR_FILENO, diagnostic),
-            (SOCKET_FD, verdict),
-            (CONFIG_FD, config),
-            (ENROLLMENT_FD, enrollment),
-        ],
-    };
+/// `slots` are the child's descriptors. It gets `/dev/null` for the unlisted ones below the highest.
+fn launch(
+    path: &CStr,
+    arguments: &[&CStr],
+    slots: &[(c_int, BorrowedFd<'_>)],
+) -> io::Result<OwnedFd> {
     let close_from = slots.iter().map(|(fd, _)| fd + 1).max().unwrap_or(0);
     let mut copies = Vec::new();
     let argv: Vec<_> = std::iter::once(path)
@@ -225,12 +205,12 @@ mod tests {
             let pidfd = launch(
                 c"/bin/sh",
                 &[c"-c", script],
-                Channels::Compare {
-                    diagnostic: diagnostic.as_fd(),
-                    verdict: verdict.as_fd(),
-                    config: config.as_fd(),
-                    enrollment: enrollment.as_fd(),
-                },
+                &[
+                    (libc::STDERR_FILENO, diagnostic.as_fd()),
+                    (SOCKET_FD, verdict.as_fd()),
+                    (CONFIG_FD, config.as_fd()),
+                    (ENROLLMENT_FD, enrollment.as_fd()),
+                ],
             )
             .unwrap();
             expect_success(pidfd);

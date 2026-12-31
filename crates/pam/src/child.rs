@@ -58,13 +58,7 @@ impl Child {
         cancelled: Option<&AtomicBool>,
     ) -> io::Result<rustix::io::Result<WaitIdStatus>> {
         let fd = self.0.take().expect("wait consumes the child");
-        let result = wait_with(
-            &fd,
-            deadline,
-            cancelled,
-            |timeout| poll(&mut [PollFd::new(&fd, PollFlags::IN)], Some(timeout)),
-            nanosleep,
-        );
+        let result = wait_until(&fd, deadline, cancelled);
         if !matches!(result, Ok(_) | Err(Errno::CHILD)) {
             stop(&fd)?;
         }
@@ -76,7 +70,7 @@ impl Child {
         let Some(deadline) = deadline else {
             return stop(&fd);
         };
-        match wait_until(&fd, deadline) {
+        match wait_until(&fd, deadline, None) {
             Ok(status) if status.exit_status() == Some(0) => Ok(()),
             Ok(status) => Err(io::Error::other(format!("abnormal exit: {status:?}"))),
             Err(Errno::CHILD) => Err(io::Error::other("reaped by the host")),
@@ -103,11 +97,15 @@ fn check(fd: &OwnedFd) -> rustix::io::Result<Option<WaitIdStatus>> {
     )
 }
 
-fn wait_until(fd: &OwnedFd, deadline: Instant) -> rustix::io::Result<WaitIdStatus> {
+fn wait_until(
+    fd: &OwnedFd,
+    deadline: Instant,
+    cancelled: Option<&AtomicBool>,
+) -> rustix::io::Result<WaitIdStatus> {
     wait_with(
         fd,
         deadline,
-        None,
+        cancelled,
         |timeout| poll(&mut [PollFd::new(fd, PollFlags::IN)], Some(timeout)),
         nanosleep,
     )
@@ -184,7 +182,7 @@ fn stop_with(
             Ok(()) => (),
         }
         // Collect natural exits during grace without treating denied signals as delivered.
-        match wait_until(fd, Instant::now() + GRACE) {
+        match wait_until(fd, Instant::now() + GRACE, None) {
             Ok(_) | Err(Errno::CHILD) => return delivery,
             Err(error) if signal == Signal::KILL => {
                 let collected = final_reap(fd, error);

@@ -144,7 +144,7 @@ fn a_match_presses_enter_once_on_the_virtual_keyboard() {
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
         let (job, _) = crate::compare::test_launch(script);
-        let decision = race_with(
+        let decision = race(
             job,
             Some(Submitter::from_fd(writer.into())),
             &mut Vec::new(),
@@ -398,7 +398,10 @@ fn race_and_password_reply_edge_cases_preserve_invariants() {
     let (job, pidfd) = crate::compare::test_launch(c"exec /bin/sleep 30");
     let mut diagnostics = Vec::new();
     let started = std::time::Instant::now();
-    let decision = pam.race(job, None, None, &mut diagnostics).unwrap();
+    let decision = race(job, None, &mut diagnostics, |progress| {
+        pam.collect_password(None, progress)
+    })
+    .unwrap();
     assert_eq!(decision, Decision::Password(pam::PAM_SYSTEM_ERR));
     // A typed password ends the scan instead of waiting for its deadline.
     assert!(started.elapsed() < Duration::from_secs(2));
@@ -407,7 +410,7 @@ fn race_and_password_reply_edge_cases_preserve_invariants() {
     // 1b. A cancelled prompt ends the scan and returns its own error.
     let (job, pidfd) = crate::compare::test_launch(c"exec /bin/sleep 30");
     assert_eq!(
-        race_with(job, None, &mut diagnostics, |_| Err(pam::PAM_AUTHTOK_ERR)),
+        race(job, None, &mut diagnostics, |_| Err(pam::PAM_AUTHTOK_ERR)),
         Ok(Decision::Password(pam::PAM_AUTHTOK_ERR))
     );
     assert_reaped(&pidfd);
@@ -425,7 +428,7 @@ fn race_and_password_reply_edge_cases_preserve_invariants() {
     let (job, _) = crate::compare::test_launch(c"exit 13");
     let mut diagnostics = Vec::new();
     assert_eq!(
-        race_with(job, None, &mut diagnostics, |progress| {
+        race(job, None, &mut diagnostics, |progress| {
             let _guard = progress
                 .changed
                 .wait_while(progress.state.lock().unwrap(), |s| !s.compared)
@@ -440,7 +443,7 @@ fn race_and_password_reply_edge_cases_preserve_invariants() {
     let (job, _) = crate::compare::test_launch(c"exit 0");
     let mut diagnostics = Vec::new();
     assert_eq!(
-        race_with(job, None, &mut diagnostics, |progress| {
+        race(job, None, &mut diagnostics, |progress| {
             while !progress.cancel_native.load(Ordering::Acquire) {
                 thread::yield_now();
             }
@@ -454,7 +457,7 @@ fn race_and_password_reply_edge_cases_preserve_invariants() {
     let (job, pidfd) = crate::compare::test_launch(c"exec /bin/sleep 30");
     let mut diagnostics = Vec::new();
     assert_eq!(
-        race_with(job, None, &mut diagnostics, |_| {
+        race(job, None, &mut diagnostics, |_| {
             panic!("simulated panic in password collection")
         }),
         Err(pam::PAM_SYSTEM_ERR)

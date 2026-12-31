@@ -45,11 +45,7 @@ impl Comparison {
         })
     }
 
-    pub fn wait(self, log: impl FnMut(&str)) -> Outcome {
-        self.wait_until(None, log)
-    }
-
-    pub fn wait_until(self, cancelled: Option<&AtomicBool>, mut log: impl FnMut(&str)) -> Outcome {
+    pub fn wait(self, cancelled: Option<&AtomicBool>, mut log: impl FnMut(&str)) -> Outcome {
         let status = self.child.wait(self.deadline, cancelled);
         let mut buffer = [0; 256];
         if let Ok(n) = self.diagnostics.recv(&mut buffer)
@@ -171,7 +167,7 @@ mod tests {
             ),
         ] {
             let (child, _) = launch(script);
-            assert_eq!(child.wait(|s| panic!("{s}")), expected);
+            assert_eq!(child.wait(None, |s| panic!("{s}")), expected);
         }
     }
 
@@ -183,7 +179,7 @@ mod tests {
         child.diagnostics = diagnostics;
         tx.send(b"camera \xff gone").unwrap();
         let mut logs = Vec::new();
-        child.wait(|line| logs.push(line.to_owned()));
+        child.wait(None, |line| logs.push(line.to_owned()));
         assert_eq!(logs, ["camera \u{fffd} gone"]);
     }
 
@@ -198,7 +194,7 @@ mod tests {
             let (child, pidfd) = launch(script);
             reap(&pidfd);
             assert!(Child::compare(pidfd).is_err());
-            assert_eq!(child.wait(|_| {}), Outcome::Verdict(expected));
+            assert_eq!(child.wait(None, |_| {}), Outcome::Verdict(expected));
         }
     }
 
@@ -240,7 +236,7 @@ mod tests {
                 reap(&fd);
             }
             assert_eq!(
-                job.wait_until(Some(&AtomicBool::new(true)), |s| panic!("{s}")),
+                job.wait(Some(&AtomicBool::new(true)), |s| panic!("{s}")),
                 Outcome::Verdict(Verdict::Abort)
             );
             assert_eq!(
@@ -262,11 +258,11 @@ mod tests {
                 reap(&pidfd);
             }
             child.deadline = Instant::now();
-            assert_eq!(child.wait(|_| {}), Outcome::Verdict(Verdict::Timeout));
+            assert_eq!(child.wait(None, |_| {}), Outcome::Verdict(Verdict::Timeout));
         }
         let (mut child, pidfd) = launch(c"exec /bin/sleep 30");
         child.deadline = Instant::now() + Duration::from_millis(20);
-        assert_eq!(child.wait(|_| {}), Outcome::Verdict(Verdict::Timeout));
+        assert_eq!(child.wait(None, |_| {}), Outcome::Verdict(Verdict::Timeout));
         assert_eq!(
             waitid(
                 WaitId::PidFd(pidfd.as_fd()),

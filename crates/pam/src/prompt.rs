@@ -213,7 +213,7 @@ impl Pam<'_> {
         let (terminal, input) = match self.configure(options.mode) {
             Err(_) => return pam::PAM_SYSTEM_ERR,
             Ok(None) => {
-                let outcome = comparison.wait(|text| diagnostics.push(text.to_owned()));
+                let outcome = comparison.wait(None, |text| diagnostics.push(text.to_owned()));
                 self.diagnose(&diagnostics, outcome);
                 return self.report(outcome, silent, confirm);
             }
@@ -229,7 +229,8 @@ impl Pam<'_> {
             Ok(Some(Backend::Native(terminal))) => (Some(terminal), None),
             Ok(Some(Backend::Input(device))) => (None, Some(device)),
         };
-        match self.race(comparison, terminal, input, &mut diagnostics) {
+        let collect = |progress: &Progress| self.collect_password(terminal, progress);
+        match race(comparison, input, &mut diagnostics, collect) {
             Ok(Decision::Compare(outcome)) => {
                 self.diagnose(&diagnostics, outcome);
                 self.report(outcome, silent, confirm)
@@ -254,18 +255,6 @@ impl Pam<'_> {
         for message in messages {
             self.log(priority, message);
         }
-    }
-
-    fn race(
-        &self,
-        comparison: Comparison,
-        terminal: Option<Terminal>,
-        input: Option<Submitter>,
-        diagnostics: &mut Vec<String>,
-    ) -> Result<Decision, i32> {
-        race_with(comparison, input, diagnostics, |progress| {
-            self.collect_password(terminal, progress)
-        })
     }
 
     fn collect_password(&self, terminal: Option<Terminal>, progress: &Progress) -> Result<(), i32> {
@@ -295,7 +284,7 @@ const fn terminal_failure(status: i32) -> i32 {
     }
 }
 
-fn race_with(
+fn race(
     comparison: Comparison,
     mut input: Option<Submitter>,
     diagnostics: &mut Vec<String>,
@@ -305,7 +294,7 @@ fn race_with(
     thread::scope(|scope| {
         let worker = thread::Builder::new()
             .spawn_scoped(scope, || {
-                let outcome = comparison.wait_until(Some(&progress.returned), |text| {
+                let outcome = comparison.wait(Some(&progress.returned), |text| {
                     diagnostics.push(text.to_owned());
                 });
                 let submit = input.as_mut().map(|device| move || device.submit());
