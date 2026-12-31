@@ -1,4 +1,4 @@
-use std::{env, fs, path::Path};
+use std::{fs, path::Path};
 
 /// Replacing the detector without a new ID would compare old enrollments against the new one. The
 /// reference values in `pinned.rs` notice a new recognizer.
@@ -20,13 +20,13 @@ pub fn pipeline() -> crate::Pipeline {
 }
 
 fn load((name, size): (&str, usize)) -> Vec<u8> {
-    let directory = env::var_os("HOWDY_NEXT_MODEL_DIR")
-        .expect("set HOWDY_NEXT_MODEL_DIR to the directory with the models");
-    // Cargo runs tests in the crate directory, but people type paths from the workspace root.
-    let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-        .join(directory)
-        .join(name);
-    let model = fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let path = Path::new(env!("HOWDY_NEXT_TEST_MODELS")).join(name);
+    let model = fs::read(&path).unwrap_or_else(|error| {
+        panic!(
+            "{}: {error}; run cargo xtask dist or set HOWDY_NEXT_MODEL_DIR",
+            path.display()
+        )
+    });
     // A login refuses a model of any other size.
     assert_eq!(model.len(), size, "{name}");
     model

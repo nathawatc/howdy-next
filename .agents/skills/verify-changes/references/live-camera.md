@@ -13,7 +13,7 @@ infrared camera, and require an explicit pass for each one.
      --exact --ignored --nocapture
    ```
 
-2. With `HOWDY_NEXT_MODEL_DIR` set and exactly one person in view, test recognition:
+2. With the models in `target/models` and exactly one person in view, test recognition:
 
    ```sh
    cargo test --offline --locked --release -p howdy-next-vision pinned::live_inference -- --ignored

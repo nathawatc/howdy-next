@@ -123,7 +123,8 @@ fn build(stage: &Path) {
     // Copy only what this run builds, whatever the caller configured.
     let target = workspace.join("target");
     let mut dist = Command::new(env!("CARGO_BIN_EXE_xtask"));
-    dist.args(["dist", "prefix=/usr"])
+    dist.current_dir(workspace)
+        .args(["dist", "prefix=/usr"])
         .env("CARGO_TARGET_DIR", &target);
     if let Some(models) = env::var_os("HOWDY_NEXT_MODEL_DIR") {
         dist.arg("--models").arg(models);

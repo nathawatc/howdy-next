@@ -95,7 +95,7 @@ jobs:
       - name: Build the release and download the models
         run: cargo xtask dist prefix=/usr
       - name: Test
-        run: HOWDY_NEXT_MODEL_DIR=$PWD/target/models cargo test --workspace --all-targets --locked
+        run: cargo test --workspace --all-targets --locked
       # Containers do not allow the nested user namespace that this needs.
       - name: Test the installed programs
         if: ${{ !matrix.image }}

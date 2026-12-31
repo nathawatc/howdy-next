@@ -8,7 +8,8 @@ description: Verify changes locally. Use for Clippy, Cargo tests, crate isolatio
 Run from the repository root as a normal user. Stop on command failure.
 
 Use the distribution's toolchain. Run `cargo fetch --locked` and `cargo xtask dist` once. The latter
-downloads the models, so set `HOWDY_NEXT_MODEL_DIR` to `target/models`.
+downloads the models to `target/models`, where the tests look for them. Set `HOWDY_NEXT_MODEL_DIR`
+only to use another directory. Without the models, the inference tests are ignored.
 
 Run Clippy and the tests with default features and with `--no-default-features`:
 

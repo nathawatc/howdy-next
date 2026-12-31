@@ -10,6 +10,7 @@ fn color_ramp(reverse_red: bool) -> RgbImage {
 }
 
 #[test]
+#[cfg_attr(no_models, ignore = "run cargo xtask dist to get the models")]
 fn pinned_inference_extracts_one_synthetic_face() {
     let pipeline = fixtures::pipeline();
     let threshold = DarkThreshold::default();
@@ -52,6 +53,7 @@ fn pinned_inference_extracts_one_synthetic_face() {
 }
 
 #[test]
+#[cfg_attr(no_models, ignore = "run cargo xtask dist to get the models")]
 fn pinned_inference() {
     let pipeline = fixtures::pipeline();
     let first_head = pipeline.detector.output_ids()[0];

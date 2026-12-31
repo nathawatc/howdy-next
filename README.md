@@ -52,7 +52,7 @@ Build and test as a normal user. For example, on Arch Linux:
 
 ```sh
 cargo xtask dist prefix=/usr libexecdir=lib
-HOWDY_NEXT_MODEL_DIR=target/models cargo test --workspace --locked
+cargo test --workspace --locked
 ```
 
 Install only from a trusted build tree after the tests pass. The default install sets the setuid bit
