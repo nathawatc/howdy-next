@@ -1,4 +1,0 @@
-add_subdirectory(howdy)
-add_subdirectory(howdy_compare)
-add_subdirectory(howdy_auth_helper)
-add_subdirectory(pam_howdy)

@@ -1,2 +1,0 @@
-// NOLINTNEXTLINE(cert-*)
-int glob;

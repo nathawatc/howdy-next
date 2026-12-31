@@ -1,3 +1,0 @@
-InheritParentConfig: true
-CheckOptions:
-  portability-restrict-system-includes.Includes: '*'

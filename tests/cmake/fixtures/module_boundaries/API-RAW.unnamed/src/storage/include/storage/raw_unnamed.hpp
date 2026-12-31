@@ -1,1 +1,0 @@
-void Adopt(int);
