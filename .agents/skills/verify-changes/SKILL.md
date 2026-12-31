@@ -21,10 +21,16 @@ cargo test --workspace --all-targets --offline --locked
 For dependency changes, check [crate isolation](../../../deny.toml) with
 `cargo deny --offline check bans`.
 
-For PAM, helper, compare, runtime, preview privilege or installer changes, also run the ignored installed
-tests with [installed_tests.sh](../../../tools/installed_tests.sh). It uses private namespaces and
-a temporary root, not the host's PAM. It needs subordinate UID ranges and util-linux 2.41 or newer.
-It does not cover cameras, uinput or authentication on a real login service.
+For PAM, helper, compare, runtime, preview privilege or installer changes, also run the
+[installed tests](../../../crates/xtask/tests/installed.rs):
+
+```sh
+cargo test -p xtask --test installed --offline --locked -- --ignored
+```
+
+They use private namespaces and a temporary root, not the host's PAM. They need subordinate UID
+ranges and util-linux 2.41 or newer. They do not cover cameras, uinput or authentication on a real
+login service.
 
 For capture or recognition changes, ask before you run the
 [live camera tests](references/live-camera.md).

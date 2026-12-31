@@ -21,6 +21,8 @@ howdy-next-config.workspace = true
 howdy-next-files.workspace = true
 
 [dev-dependencies]
+libc.workspace = true
+rustix = { workspace = true, features = ["mount", "process"] }
 tempfile.workspace = true
 
 [lints]
