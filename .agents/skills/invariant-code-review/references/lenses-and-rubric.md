@@ -14,8 +14,8 @@ context at the pinned revision. Require each reviewer to:
 
 Check every changed file against all four gates in root `AGENTS.md` under `Edge Cases` and its
 scoped guides. Inspect sibling entry points, negative test coverage, target ownership, dependency
-isolation, and fail-closed behavior. For tests and subprocesses, trace each conditional assertion
-through child outcomes to CTest under `INV-TEST-002`. For every compliance finding, cite the exact
+isolation, and fail-closed behavior. For tests that start a child process, check that every child
+failure reaches the parent test. For every compliance finding, cite the exact
 `AGENTS.md` path and quote the rule.
 
 ## Lens 2. Correctness and Security
@@ -23,12 +23,12 @@ through child outcomes to CTest under `INV-TEST-002`. For every compliance findi
 Inspect the diff, surrounding functions, and callers. Report every defect with a concrete input,
 state transition, or race, even if unlikely. Check for:
 
-- Undefined behavior, dangling views or references, uninitialized state, overflow, and truncation.
+- Unsound `unsafe` code, reachable panics, overflow, and truncation.
 - Descriptor leaks, missing `O_CLOEXEC` or `O_NOFOLLOW`, symlink and replacement races, traversal,
   path splitting errors, and ownership or mode bypasses.
 - Privilege-drop ordering, seccomp, resource limits, pidfds, and child reaping errors.
-- Partial rollback, leaked staged files, and mishandled uncertain commits such as
-  `kDurabilityUncertain`.
+- Partial rollback, leaked staged files, and mishandled commits of uncertain
+  durability.
 - Missing defensive checks, unchecked errors, invalid transitions, misleading diagnostics, and
   missing required context.
 
@@ -50,11 +50,10 @@ Score these exclusions zero and drop them:
 - Untouched defects outside the change's causal scope and rules from unrelated guides.
 - Cosmetic comments, docs, or wording. Keep misleading errors and missing required diagnostics.
 - Naming or style changes without an invariant, ownership, or concrete readability issue.
-- Formatter or linter noise and justified `NOLINT` in tests or at OS or PAM ABI boundaries.
-  Flag new production `NOLINT` elsewhere.
-- Documented limits only if the owning boundary is unchanged. Check `INV-SSH-WONTFIX` and
-  `INV-CMP-ORDER-001` where relevant. The kernel limits in `DisableCompareTracing` do not excuse
-  a missing or unreadable `/proc/self/task`.
+- Formatter or linter noise and justified `#[expect]` in tests or at OS or PAM ABI boundaries.
+  Flag new production suppressions elsewhere.
+- Documented limits only if the owning boundary is unchanged. For example, bypassing
+  `abort_if_ssh` is accepted.
 
 Score remaining candidates by confidence. Every verified finding blocks regardless of severity.
 
@@ -83,8 +82,8 @@ verdict and coverage even when the blocking count is zero.
 
 - **Contract / Rule:** <Exact AGENTS.md quote or correctness/defensive/security invariant>
 - **Affected Sites & Siblings:**
-  - `path/to/file.hpp:L190-L199` — <symptom 1>
-  - `path/to/file.hpp:L254-L263` — <symptom 2>
+  - `path/to/file.rs:L190-L199` — <symptom 1>
+  - `path/to/file.rs:L254-L263` — <symptom 2>
   - Sibling entry points & callers to audit together: `<FnA>`, `<FnB>`, `<FnC>`
 - **Concrete Trigger / Failure Mode:** <Exact input, state transition, or race>
 - **Required Invariant Fix:** <Single boundary/type repair + class-wide table-driven negative tests>

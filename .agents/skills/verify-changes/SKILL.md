@@ -1,58 +1,30 @@
 ---
 name: verify-changes
-description: Verify C++ and CMake changes locally. Use for CTest, cross-compilation, clang-tidy, sanitizers, fuzzing, pinned ONNX inference, privileged PAM tests, or offline Nix checks.
+description: Verify changes locally. Use for Clippy, Cargo tests, crate isolation, pinned ONNX inference, or installed PAM, helper and compare tests.
 ---
 
 # Verify Changes Locally
 
 Run from the repository root as a normal user. Stop on command failure.
 
-## Run the Debug Suite
+Use the distribution's toolchain. Run `cargo fetch --locked` and `cargo xtask dist` once. The latter
+downloads the models, so set `HOWDY_NEXT_MODEL_DIR` to `target/models`.
 
-For full coverage, install Git and either `mandoc` or `groff`. Use `nix develop` for a Nix shell.
-Keep the host compiler for `build/debug`. For focused iteration, use `cmake --preset debug`.
-Select the target and test regex from `src/<module>/tests/CMakeLists.txt` and add
-`--target "$target"` to the build below and `-R "$regex"` to CTest.
-
-Always finish with a full Debug run with warnings as errors:
+Run Clippy and the tests with default features and with `--no-default-features`:
 
 ```sh
-cmake --preset debug -DHOWDY_WARNINGS_AS_ERRORS=ON
-cmake --build --preset debug --parallel "$(nproc)"
-ctest --preset debug --output-junit ctest.xml
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --offline --locked -- -D warnings
+cargo test --workspace --all-targets --offline --locked
 ```
 
-CTest can exit 0 with local skips. Rerun each with `ctest --preset debug -V -R '^test-name$'`.
-Report skipped names, missing prerequisites, and checks you could not run. A skip is not a pass.
+For dependency changes, check [crate isolation](../../../deny.toml) with
+`cargo deny --offline check bans`.
 
-For numeric config reads or writes, check `LC_ALL=nl_NL.UTF-8 locale decimal_point` prints `,`.
-For PAM translations or status mapping, check `locale -a` includes `th_TH.utf8`.
+For PAM, helper, compare, runtime, preview privilege or installer changes, also run the ignored installed
+tests with [installed_tests.sh](../../../tools/installed_tests.sh). It uses private namespaces and
+a temporary root, not the host's PAM. It needs subordinate UID ranges and util-linux 2.41 or newer.
+It does not cover cameras, uinput or authentication on a real login service.
 
-## Check CI Results
-
-For native CI parity, supply [verified fixtures](references/model-inference.md) before the full
-CTest run. Validate the fresh report from the repository root:
-
-```sh
-python3 ci/check_ctest.py --pinned build/debug/ctest.xml
-```
-
-CI requires a nonempty suite with every case executed and passing. `--pinned` also requires the
-inference marker from `native-face-model-pinned`. A focused report cannot establish full coverage.
-
-## Select Additional Checks
-
-Read only the references that match the change or requested check:
-
-- C/C++ sources, headers, or `.clang-tidy`: run [incremental clang-tidy](references/clang-tidy.md).
-- Cross-compilation, portability, shared headers, optimization, hardening, memory, lifetime, or
-  undefined behavior: select [compiler and sanitizer builds](references/compiler-matrix.md).
-- Protocol decoder, INI reader/editor, or shared fuzzing changes: [fuzzing](references/fuzzing.md).
-- Vision, OpenCV, model assets, downloader, or Arch CI image and fixture changes:
-  [pinned ONNX inference](references/model-inference.md).
-- Installed PAM or setuid behavior: [privileged E2E](references/privileged-e2e.md) only with
-  explicit user authorization.
-- `flake.nix`, `flake.lock`, `nix/`, or Nix CI changes:
-  [offline Nix verification](references/nix.md).
-
-Require the full Debug build, CTest suite, and applicable checks to pass before reporting success.
+For capture or recognition changes, ask before you run the
+[live camera tests](references/live-camera.md).

@@ -16,13 +16,14 @@ For an audit, report findings without edits.
   guide. Read the target, its governing guides, affected descendants, and guides that reference the
   target or share its boundary. For a new guide, identify which guide will route readers to it.
 
-Check scope beyond directory ancestry, including test suites, shared workflows, and Nix packaging.
+Check scope beyond directory ancestry, including test suites and shared workflows.
 
 ## Place Each Rule Once
 
 1. Prefer a check, type, or dependency rule. For judgement calls, specify the trigger, action,
    and observable result. Keep implementation rationale beside the code.
-2. Keep invariant definitions in `docs/INVARIANTS.md`. Cite IDs where local decisions depend on them.
+2. State a module's contract in its `//!` comment. Name the module or type when other code depends
+   on it.
 3. Keep global constraints and all four gates under root `Edge Cases` in force across packages.
    Link from root to skills by workflow trigger. Keep command sequences in skills.
 4. Keep a local guide only when the scope changes a decision. Merge shared decisions at their
@@ -32,5 +33,5 @@ Check scope beyond directory ancestry, including test suites, shared workflows, 
 
 - Check that root routes each in-scope path to its rules without repeating or weakening them.
   Use downward relative links only. Check that links resolve without cycles.
-- Verify paths, symbols, targets, commands, and IDs against their owners. Mark intentional absences.
+- Verify paths, symbols, targets, and commands against their owners. Mark intentional absences.
 - Run `rumdl check` on every new or changed guide. Resolve all diagnostics.
