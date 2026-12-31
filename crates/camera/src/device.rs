@@ -4,9 +4,9 @@
 //! node, not a proven physical camera: a stale udev link or a copied hardware ID can name another.
 
 use howdy_next_config::DevicePath;
-use howdy_next_files::{thread_descriptors, trusted_directory};
+use howdy_next_files::{reopen, trusted_directory};
 use rustix::{
-    fd::{AsRawFd, OwnedFd},
+    fd::OwnedFd,
     fs::{self, FileType, Mode, OFlags, Stat},
 };
 use std::io;
@@ -67,11 +67,9 @@ fn open_node(pin: &OwnedFd) -> io::Result<OwnedFd> {
     if !is_camera(&info) {
         return Err(io::Error::other("not a root-owned Linux video device"));
     }
-    let fd = fs::openat(
-        thread_descriptors()?,
-        pin.as_raw_fd().to_string(),
+    let fd = reopen(
+        pin,
         OFlags::RDWR | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY,
-        Mode::empty(),
     )?;
     same_node(&info, &fs::fstat(&fd)?)?;
 

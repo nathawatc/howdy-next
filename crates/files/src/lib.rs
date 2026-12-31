@@ -286,11 +286,9 @@ fn open_leaf(dir: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
             "expected a regular file",
         ));
     }
-    let fd = openat(
-        thread_descriptors()?,
-        pin.as_raw_fd().to_string(),
+    let fd = reopen(
+        &pin,
         OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY,
-        Mode::empty(),
     )
     .map_err(|err| io::Error::other(format!("cannot read pinned file: {err}")))?;
     let opened = fstat(&fd)?;
@@ -298,6 +296,16 @@ fn open_leaf(dir: &OwnedFd, name: &str) -> io::Result<OwnedFd> {
         return Err(io::Error::other("pinned file identity changed"));
     }
     Ok(fd)
+}
+
+/// Open the inode that an `O_PATH` descriptor pins, without following its path again.
+///
+/// # Errors
+/// Fails if procfs is unavailable or the inode cannot be opened with `flags`.
+pub fn reopen(pin: &OwnedFd, flags: OFlags) -> io::Result<OwnedFd> {
+    let descriptors = thread_descriptors()?;
+    let number = pin.as_raw_fd().to_string();
+    Ok(openat(descriptors, number, flags, Mode::empty())?)
 }
 
 /// Pin the calling task's descriptor directory for reopening a held inode.
@@ -381,9 +389,7 @@ fn single_link(info: &Stat) -> io::Result<()> {
 
 fn verify(fd: impl AsFd, owner: u32, kind: Kind) -> io::Result<Stat> {
     let info = inspect(fd, owner, kind)?;
-    if !matches!(kind, Kind::Enrollment) {
-        single_link(&info)?;
-    }
+    single_link(&info)?;
     Ok(info)
 }
 

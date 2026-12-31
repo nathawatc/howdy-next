@@ -1,13 +1,13 @@
 //! Caller-thread, echo-off conversations on the verified controlling terminal.
 
-use howdy_next_files::{above_stdio, thread_descriptors};
+use howdy_next_files::{above_stdio, reopen};
 use pam_sys2::{PAM_CONV_ERR, PAM_MAX_RESP_SIZE, PAM_SYSTEM_ERR};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
     fs::{
         CWD, FileType, FlockOperation, Mode, OFlags, ResolveFlags, flock, fstat, fstatfs, makedev,
-        openat, openat2,
+        openat2,
     },
     io::{Errno, read, write},
     process::{Pid, PidfdFlags, pidfd_open},
@@ -144,11 +144,9 @@ impl Terminal {
         {
             return Err(Errno::NOTTY.into());
         }
-        let fd = above_stdio(openat(
-            above_stdio(thread_descriptors()?)?,
-            node.as_raw_fd().to_string(),
+        let fd = above_stdio(reopen(
+            &node,
             OFlags::RDWR | OFlags::NOCTTY | OFlags::NONBLOCK | OFlags::CLOEXEC,
-            Mode::empty(),
         )?)?;
         let opened = fstat(&fd)?;
         if FileType::from_raw_mode(opened.st_mode) != FileType::CharacterDevice

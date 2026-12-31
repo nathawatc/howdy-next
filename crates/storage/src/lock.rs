@@ -3,13 +3,12 @@
 use std::io;
 
 use rustix::{
-    fd::{AsRawFd, OwnedFd},
+    fd::OwnedFd,
     fs::{FlockOperation, Mode, OFlags, flock, fstat, openat},
     io::Errno,
 };
 
 use howdy_next_files::WRITER_LOCK as NAME;
-const ACCESS: OFlags = OFlags::RDWR.union(OFlags::CLOEXEC);
 
 /// Exclusive namespace writer lock, released when dropped.
 #[derive(Debug)]
@@ -46,9 +45,8 @@ fn open_existing(dir: &OwnedFd, owner: u32) -> io::Result<OwnedFd> {
     )?;
     let pinned = fstat(&pin)?;
     howdy_next_files::check_writer_lock(dir, &pin, owner)?;
-    let proc = howdy_next_files::thread_descriptors()?;
     // NFS requires a write-capable descriptor for an exclusive flock.
-    let fd = openat(&proc, pin.as_raw_fd().to_string(), ACCESS, Mode::empty())?;
+    let fd = howdy_next_files::reopen(&pin, OFlags::RDWR | OFlags::CLOEXEC)?;
     if !howdy_next_files::same_file(&pinned, &fstat(&fd)?) {
         return Err(Errno::STALE.into());
     }
