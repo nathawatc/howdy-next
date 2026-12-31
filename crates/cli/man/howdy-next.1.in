@@ -1,0 +1,69 @@
+.TH HOWDY-NEXT 1 "@DATE@" "Howdy Next @VERSION@" "User Commands"
+.SH NAME
+howdy\-next \- facial authentication management for Linux
+.SH SYNOPSIS
+.B howdy\-next
+\fIcommand\fR [\fIarguments\fR...]
+.SH DESCRIPTION
+.B howdy\-next
+manages face enrollments and tests the camera and configuration for Howdy Next.
+PAM authentication is provided by
+.BR pam_howdy_next (8).
+.PP
+Commands other than
+.B completions
+and
+.B help
+require root privileges.
+Enrollment commands use the invoking account reported by
+.BR sudo (8),
+.BR doas (1),
+or
+.BR pkexec (1).
+If that identity is missing, invalid, or ambiguous, specify the target account with
+.B \-U
+or
+.BR \-\-user .
+Use the same option to manage another account.
+.SH COMMANDS
+@COMMANDS@
+.SH OPTIONS
+@OPTIONS@
+.SH EXAMPLES
+Set
+.B device_path
+in
+.BR howdy\-next.toml (5)
+first, then enroll and test:
+.PP
+.nf
+sudo howdy\-next add
+sudo howdy\-next test
+.fi
+.PP
+Enroll several head positions.
+A face that looks up or to the side can score too low against a single enrollment.
+.SH FILES
+.TP
+.I @CONFIG_PATH@
+Configuration file.
+.TP
+.I @MODELS_DIR@
+Face detection and recognition models.
+.TP
+.I @USER_MODELS_DIR@
+Face enrollments.
+.SH "EXIT STATUS"
+Returns 0 on success and nonzero on error.
+.SH "SECURITY NOTES"
+A photo or screen can fool an RGB webcam.
+Howdy compares faces without checking for liveness, even with an infrared camera.
+Keep password authentication available.
+Keep config and model paths root-controlled.
+.SH AUTHOR
+Originally written by boltgolt. Howdy Next is maintained by nathawat on GitHub.
+.SH "SEE ALSO"
+.BR howdy\-next.toml (5),
+.BR pam_howdy_next (8),
+.BR pam (8),
+.BR sudo (8)

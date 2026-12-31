@@ -1,0 +1,46 @@
+.TH HOWDY-NEXT.TOML 5 "@DATE@" "Howdy Next @VERSION@" "File Formats"
+.SH NAME
+howdy\-next.toml \- Howdy Next configuration file
+.SH DESCRIPTION
+.I @CONFIG_PATH@
+configures Howdy Next using TOML tables and
+.B key = value
+lines:
+.PP
+.nf
+[section]
+key = value
+.fi
+.PP
+Lines starting with
+.B #
+are comments.
+Omitted keys use their defaults.
+The packaged file lists every key as a comment with its default.
+Remove the
+.B #
+to change a value.
+.PP
+Only
+.B device_path
+must be set.
+.SS "Edit the file"
+Use any editor as root, then check the result:
+.PP
+.nf
+sudoedit @CONFIG_PATH@
+sudo howdy\-next test
+.fi
+.PP
+Howdy rejects the whole file if it has an unknown key or an invalid value, is blank, or contains a NUL byte.
+It also rejects a file that is not owned by root or that its group or others can write to.
+Face authentication then stays unavailable until you repair the file.
+.SH "CONFIGURATION OPTIONS"
+@SETTINGS@
+.SH FILES
+.TP
+.I @CONFIG_PATH@
+Configuration file.
+.SH "SEE ALSO"
+.BR howdy\-next (1),
+.BR pam_howdy_next (8)

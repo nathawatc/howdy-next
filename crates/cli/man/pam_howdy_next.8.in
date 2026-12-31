@@ -1,0 +1,180 @@
+.TH PAM_HOWDY_NEXT 8 "@DATE@" "Howdy Next @VERSION@" "System Administration"
+.SH NAME
+pam_howdy_next \- PAM facial authentication module for Howdy Next
+.SH SYNOPSIS
+.B pam_howdy_next.so
+[\fBworkaround=\fR\fIvalue\fR]
+[\fBuse_first_pass\fR]
+.SH DESCRIPTION
+.B pam_howdy_next.so
+authenticates a user with Howdy Next facial recognition.
+It reads
+.I @CONFIG_PATH@
+and face enrollments from
+.IR @USER_MODELS_DIR@ ,
+which must stay root-owned and non-user-writable.
+.PP
+When the caller passes
+.BR PAM_SILENT ,
+status, error, and confirmation messages are suppressed; password prompts are
+unaffected.
+.SH OPTIONS
+.B workaround=
+is configured per service on the
+.B pam_howdy_next.so
+line (not in
+.IR config.toml ).
+Only the first
+.B workaround=
+argument is used.
+Empty or unknown values, including
+.BR workaround=off ,
+keep it off.
+.TP
+\fB(option omitted)\fR
+Workaround is off when workaround= is omitted.
+.TP
+\fBworkaround=native\fR
+Use native PAM conversation handling where a usable terminal is available.
+.TP
+\fBworkaround=input\fR
+Submit the active hidden\-input prompt by injecting one Enter key.
+.TP
+\fBworkaround=native\-input\fR
+Try native prompt handling, then fall back to input injection.
+.TP
+\fBuse_first_pass\fR
+Never ask for a password.
+With an active workaround and no password from an earlier module, authentication fails at once.
+.SH "WORKAROUND MODES"
+Workaround modes run face recognition alongside the password prompt.
+If the face matches first, Howdy tries to cancel the native terminal prompt
+or submit the graphical prompt.
+Howdy skips the workaround if a PAM authentication token already exists.
+.TP
+.B workaround=native
+For interactive terminals such as
+.BR sudo (8)
+and
+.BR login (1).
+Requires
+.B PAM_TTY
+to be the foreground terminal and to match at least one of stdin, stdout, or
+stderr, and Linux 6.9 or later; otherwise it disables itself and uses the normal PAM prompt (never
+falling back to
+.BR input ).
+Reads the password in canonical mode with the terminal's
+.BR stty (1)
+editing keys (literal-next disabled;
+.BR ^C ,
+.BR ^Z ,
+or empty
+.B ^D
+cancel at once;
+.B ^\e
+cancels on Enter; piped stdin such as
+.B sudo \-S
+is ignored).
+If the process is killed mid-prompt, run
+.B stty sane
+to restore the terminal.
+.TP
+.B workaround=input
+For graphical prompts without a TTY.
+After a face match, Howdy tries to submit the active hidden-input prompt
+by sending one Enter key through
+.IR /dev/uinput .
+The focused window receives Enter, even if another window has taken focus.
+Test each service before enabling this mode.
+If the prompt stays open, check the focus before entering your password.
+Falls back to the normal PAM prompt if
+.I /dev/uinput
+is unavailable.
+.TP
+.B workaround=native\-input
+Tries
+.B native
+first and falls back to
+.B input
+when no usable TTY is available.
+It does not fall back while another Howdy prompt uses the same terminal session.
+.SH SETUP
+The module is installed in
+.IR @PAM_DIR@ .
+If that is not the directory where PAM looks for modules, use its full path in place of
+.BR pam_howdy_next.so .
+.PP
+Keep a root shell open until you verify password fallback in another session.
+These examples show ordering only.
+Preserve your distribution's PAM control flags and module options, including
+.B nullok
+if present.
+Howdy does not require
+.BR nullok .
+A successful
+.B sufficient
+module can skip later checks.
+.SS Basic
+.nf
+auth  sufficient  pam_howdy_next.so
+.fi
+.SS "TTY Services (sudo, login)"
+Place Howdy before
+.BR pam_unix (8)
+so face recognition runs alongside the password prompt:
+.PP
+.nf
+auth  sufficient  pam_howdy_next.so workaround=native
+auth  sufficient  pam_unix.so try_first_pass
+.fi
+.SS "Graphical Prompts (Polkit)"
+.nf
+auth  sufficient  pam_howdy_next.so workaround=native\-input
+auth  sufficient  pam_unix.so try_first_pass
+.fi
+.SS "Pre-collected Passwords (e.g. waylock)"
+For lock screens that read the password before calling PAM, check the password
+first and omit
+.BR workaround= :
+.PP
+.nf
+auth  sufficient  pam_unix.so try_first_pass
+auth  sufficient  pam_howdy_next.so
+.fi
+.SH "SECURITY NOTES"
+Keep
+.I @CONFIG_DIR@
+and
+.I @CONFIG_PATH@
+root-controlled; never make them world-readable.
+PAM callers with effective UID 0 open the files directly.
+Other callers use the privileged
+.B howdy\-next\-auth\-helper
+to receive read-only file descriptors over a private Unix socket.
+The default source install uses a setuid-root helper.
+A distribution can use a setuid-root wrapper instead.
+.PP
+.B abort_if_ssh
+is a convenience, not a security boundary.
+It checks only caller-controlled environment variables
+.RB ( SSH_CONNECTION ,
+.BR SSH_CLIENT ,
+.BR SSH_TTY ,
+.BR SSHD_OPTS ),
+which a remote user can unset before running
+.BR sudo (8).
+.SH FILES
+.TP
+.I @CONFIG_PATH@
+Configuration file.
+.TP
+.I @USER_MODELS_DIR@
+Face enrollments.
+.TP
+.I @AUTH_HELPER@
+Privileged helper or wrapper for unprivileged PAM callers.
+.SH "SEE ALSO"
+.BR howdy\-next (1),
+.BR howdy\-next.toml (5),
+.BR pam (8),
+.BR pam_unix (8)

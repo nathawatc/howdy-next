@@ -1,0 +1,36 @@
+[package]
+name = "howdy-next"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Manage Howdy Next face verification"
+
+[features]
+default = ["gui"]
+gui = ["dep:font8x8", "dep:imageproc", "dep:softbuffer", "dep:winit", "rustix/process", "rustix/thread"]
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+clap_complete = "4.6"
+howdy-next-camera.workspace = true
+howdy-next-config.workspace = true
+howdy-next-enrollment.workspace = true
+howdy-next-files.workspace = true
+howdy-next-storage.workspace = true
+howdy-next-vision.workspace = true
+font8x8 = { version = "0.3.1", default-features = false, features = ["unicode"], optional = true }
+image = { workspace = true, features = ["jpeg"] }
+imageproc = { workspace = true, optional = true }
+nix = { workspace = true, features = ["user"] }
+rustix = { workspace = true, features = ["fs"] }
+softbuffer = { version = "0.4.8", optional = true, default-features = false, features = ["wayland", "x11", "x11-dlopen"] }
+winit = { version = "0.30.13", optional = true, default-features = false, features = ["rwh_06", "wayland", "x11"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
