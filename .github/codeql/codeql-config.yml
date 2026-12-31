@@ -1,0 +1,8 @@
+name: Howdy Next
+
+# Adds more security queries to the default ones.
+queries:
+  - uses: security-extended
+
+# Do not add paths-ignore for tests. Dismiss an intended finding in a test on GitHub, as "Used in
+# tests".
