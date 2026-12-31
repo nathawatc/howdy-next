@@ -692,6 +692,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "howdy-next-auth-helper"
+version = "4.0.0-dev"
+dependencies = [
+ "howdy-next-files",
+ "howdy-next-runtime",
+ "nix",
+]
+
+[[package]]
 name = "howdy-next-camera"
 version = "4.0.0-dev"
 dependencies = [
@@ -732,6 +741,14 @@ dependencies = [
  "blake2",
  "rustix 1.1.7",
  "tempfile",
+]
+
+[[package]]
+name = "howdy-next-runtime"
+version = "4.0.0-dev"
+dependencies = [
+ "howdy-next-files",
+ "rustix 1.1.7",
 ]
 
 [[package]]

@@ -1,0 +1,16 @@
+[package]
+name = "howdy-next-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Read-only runtime file handoff for Howdy Next"
+
+[dependencies]
+howdy-next-files.workspace = true
+rustix = { workspace = true, features = ["event", "fs", "net"] }
+
+[lints]
+workspace = true
