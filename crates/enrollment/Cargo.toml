@@ -1,0 +1,19 @@
+[package]
+name = "howdy-next-enrollment"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Versioned binary face enrollment records for Howdy Next"
+
+[dependencies]
+howdy-next-template.workspace = true
+postcard = { version = "1", default-features = false }
+serde = { workspace = true, features = ["derive"] }
+serde-big-array = "0.5"
+thiserror.workspace = true
+
+[lints]
+workspace = true

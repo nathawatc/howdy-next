@@ -1,0 +1,22 @@
+[package]
+name = "howdy-next-storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Transactional enrollment storage for the Howdy Next CLI"
+
+[dependencies]
+howdy-next-enrollment.workspace = true
+howdy-next-files.workspace = true
+howdy-next-template.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
