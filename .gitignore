@@ -1,14 +1,12 @@
-# Build trees
+# Build trees and local test models
 /build/
-
-# Maintainer-local CMake/IDE state
-/CMakeUserPresets.json
-
-# Generated translation template
-/src/pam/po/howdy.pot
+/target/
 
 # Local cache and temporary files
 /.cache/
 *.tmp
 *.bak
 *.swp
+
+# Coverage data from child processes
+*.profraw

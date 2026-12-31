@@ -1,0 +1,9 @@
+# rustix and errno select different Windows bindings; neither is built on Linux.
+# nalgebra lists multiple optional glam conversions; none are in the Linux build graph.
+# winit 0.30's Wayland client stack uses rustix 0.38 and thiserror 1 (syn 2).
+allowed-duplicate-crates = [
+    "glam", "windows-link", "windows-sys",
+    "rustix", "linux-raw-sys", "thiserror", "thiserror-impl", "syn",
+    # winit and softbuffer targets outside Linux (Apple, Android and Redox).
+    "bitflags", "jni-sys", "objc2", "objc2-foundation", "objc2-quartz-core", "redox_syscall",
+]

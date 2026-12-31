@@ -1,6 +1,6 @@
 root = true
 
-# Project defaults: Hard tabs matching .clang-format (TabWidth/IndentWidth: 4)
+# Project defaults: Hard tabs
 [*]
 charset = utf-8
 end_of_line = lf
@@ -10,13 +10,8 @@ tab_width = 4
 insert_final_newline = true
 trim_trailing_whitespace = true
 
-# CMake formatting: Consumed by neocmakelsp
-[{CMakeLists.txt,*.cmake}]
-indent_style = space
-indent_size = 2
-
-# Language specifications: YAML spec forbids tabs; Nix 2-space convention
-[*.{yml,yaml,nix}]
+# Language specifications: YAML spec forbids tabs
+[*.{yml,yaml}]
 indent_style = space
 indent_size = 2
 
