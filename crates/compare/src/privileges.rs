@@ -4,19 +4,16 @@
 //! that detached earlier or that runs outside its PID namespace.
 
 use std::{
-    ffi::CStr,
     fs::File,
     io::{self, Read},
-    mem::MaybeUninit,
-    ptr,
     time::Duration,
 };
 
 use nix::{
     errno::Errno,
     unistd::{
-        Gid, ROOT, ResGid, ResUid, Uid, getgroups, getresgid, getresuid, setgroups, setresgid,
-        setresuid, setuid,
+        Gid, ROOT, ResGid, ResUid, Uid, User, getgroups, getresgid, getresuid, setgroups,
+        setresgid, setresuid, setuid,
     },
 };
 use rustix::{
@@ -227,44 +224,19 @@ fn filesystem_ids() -> (Uid, Gid) {
     }
 }
 
-#[expect(unsafe_code, reason = "bound the NSS record to 64 KiB")]
 fn nobody() -> io::Result<(Uid, Gid)> {
-    let mut record = MaybeUninit::<libc::passwd>::uninit();
-    let mut buffer = vec![0_u8; 64 * 1024];
-    let mut result = ptr::null_mut();
-    // SAFETY: both outputs and the entire scratch buffer remain live through the lookup.
-    let error = unsafe {
-        libc::getpwnam_r(
-            c"nobody".as_ptr(),
-            record.as_mut_ptr(),
-            buffer.as_mut_ptr().cast(),
-            buffer.len(),
-            &raw mut result,
-        )
-    };
-    if error != 0 {
-        return Err(io::Error::from_raw_os_error(error));
-    }
-    if result != record.as_mut_ptr() {
-        return Err(io::Error::other("nobody account not found"));
-    }
-    // SAFETY: success with a matching result initializes the caller's record.
-    let entry = unsafe { record.assume_init() };
-    if entry.pw_name.is_null() {
-        return Err(io::Error::other("missing nobody account name"));
-    }
-    // SAFETY: getpwnam_r returned a C string backed by the still-live buffer.
-    let name = unsafe { CStr::from_ptr(entry.pw_name) };
+    let account =
+        User::from_name("nobody")?.ok_or_else(|| io::Error::other("nobody account not found"))?;
     drop_target(
-        name,
-        entry.pw_uid,
-        entry.pw_gid,
+        &account.name,
+        account.uid.as_raw(),
+        account.gid.as_raw(),
         capabilities_secure_bits()?,
     )
 }
 
-fn drop_target(name: &CStr, uid: u32, gid: u32, bits: SecureBits) -> io::Result<(Uid, Gid)> {
-    if name != c"nobody" || !valid_id(uid) || !valid_id(gid) {
+fn drop_target(name: &str, uid: u32, gid: u32, bits: SecureBits) -> io::Result<(Uid, Gid)> {
+    if name != "nobody" || !valid_id(uid) || !valid_id(gid) {
         return Err(io::Error::other("invalid nobody identity"));
     }
     if bits.intersects(SecureBits::KEEP_CAPS | SecureBits::NO_SETUID_FIXUP) {
@@ -363,16 +335,16 @@ mod tests {
     fn nobody_requires_exact_non_root_ids_and_safe_securebits() {
         let safe = SecureBits::NO_ROOT;
         assert_eq!(
-            drop_target(c"nobody", 99, 98, safe).unwrap(),
+            drop_target("nobody", 99, 98, safe).unwrap(),
             (Uid::from_raw(99), Gid::from_raw(98))
         );
-        assert!(drop_target(c"alias", 99, 98, safe).is_err());
+        assert!(drop_target("alias", 99, 98, safe).is_err());
         for invalid in [0, u32::MAX] {
-            assert!(drop_target(c"nobody", invalid, 98, safe).is_err());
-            assert!(drop_target(c"nobody", 99, invalid, safe).is_err());
+            assert!(drop_target("nobody", invalid, 98, safe).is_err());
+            assert!(drop_target("nobody", 99, invalid, safe).is_err());
         }
         for bit in [SecureBits::KEEP_CAPS, SecureBits::NO_SETUID_FIXUP] {
-            assert!(drop_target(c"nobody", 99, 98, safe | bit).is_err());
+            assert!(drop_target("nobody", 99, 98, safe | bit).is_err());
         }
     }
 

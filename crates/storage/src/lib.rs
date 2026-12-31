@@ -154,11 +154,11 @@ impl Store {
     /// Rejects untrusted files, failed lookups and concurrent replacements.
     pub fn inspect(&self, user: &UserName) -> Result<Option<Snapshot>> {
         self.check_dir()?;
-        self.snapshot(user, lookup_enrollment(&self.dir, user))
+        self.snapshot(user)
     }
 
-    fn snapshot(&self, user: &UserName, opened: io::Result<OwnedFd>) -> Result<Option<Snapshot>> {
-        let file = match opened {
+    fn snapshot(&self, user: &UserName) -> Result<Option<Snapshot>> {
+        let file = match lookup_enrollment(&self.dir, user) {
             Ok(fd) => File::from(fd),
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e.into()),
@@ -195,7 +195,7 @@ impl Store {
         check_account: impl FnOnce() -> io::Result<()>,
     ) -> Result<u32> {
         let lock = self.lock()?;
-        let old = self.snapshot(user, lookup_enrollment(&self.dir, user))?;
+        let old = self.snapshot(user)?;
         let mut entries = old
             .as_ref()
             .map(Snapshot::entries)

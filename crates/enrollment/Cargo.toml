@@ -12,7 +12,6 @@ description = "Versioned binary face enrollment records for Howdy Next"
 howdy-next-template.workspace = true
 postcard = { version = "1", default-features = false }
 serde = { workspace = true, features = ["derive"] }
-serde-big-array = "0.5"
 thiserror.workspace = true
 
 [lints]

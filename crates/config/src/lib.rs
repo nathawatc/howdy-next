@@ -10,7 +10,7 @@ pub use device::DevicePath;
 use serde::{Deserialize, Deserializer, de};
 use std::{fmt::Write as _, ops::RangeInclusive, path::Path, time::Duration};
 
-pub const MAX_BYTES: usize = 1024 * 1024;
+const MAX_BYTES: usize = 1024 * 1024;
 const TIMEOUT_SECONDS: RangeInclusive<u64> = 1..=300;
 const DARK_PERCENT: RangeInclusive<f64> = 0.0..=99.9;
 // The floor limits a typing mistake.

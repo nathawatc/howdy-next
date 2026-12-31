@@ -6,7 +6,6 @@
 
 use howdy_next_template::{DIMENSIONS, Embedding, PIPELINE_ID};
 use serde::{Deserialize, Serialize};
-use serde_big_array::Array;
 use std::collections::BTreeSet;
 
 #[cfg(test)]
@@ -162,8 +161,7 @@ pub fn encode(entries: &[Entry]) -> Result<Vec<u8>, Error> {
             return Err(Error::Oversized);
         }
         for vector in &entry.embeddings {
-            bytes = postcard::to_extend(&Array(*vector.components()), bytes)
-                .map_err(|_| Error::Invalid)?;
+            bytes.extend(vector.components().iter().flat_map(|x| x.to_le_bytes()));
         }
     }
     Ok(bytes)
@@ -208,8 +206,11 @@ pub fn decode(mut bytes: &[u8]) -> Result<Vec<Entry>, Error> {
         }
         let mut embeddings = Vec::with_capacity(n);
         for _ in 0..n {
-            let (Array(vector), rest) = postcard::take_from_bytes::<Array<f32, DIMENSIONS>>(bytes)
-                .map_err(|_| Error::Invalid)?;
+            let (vector, rest) = bytes
+                .split_first_chunk::<{ size_of::<[f32; DIMENSIONS]>() }>()
+                .ok_or(Error::Invalid)?;
+            let (components, _) = vector.as_chunks();
+            let vector = std::array::from_fn(|i| f32::from_le_bytes(components[i]));
             embeddings.push(Embedding::from_normalized(vector).ok_or(Error::Invalid)?);
             bytes = rest;
         }
