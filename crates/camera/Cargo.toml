@@ -1,0 +1,25 @@
+[package]
+name = "howdy-next-camera"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Descriptor-backed V4L2 camera capture for Howdy Next"
+
+[dependencies]
+edgefirst-v4l2 = "0.2.3"
+howdy-next-config.workspace = true
+howdy-next-files.workspace = true
+image.workspace = true
+rustix = { workspace = true, features = ["fs"] }
+yuv = "0.8.23"
+zune-jpeg = "0.5.19"
+
+[dev-dependencies]
+tempfile.workspace = true
+image = { workspace = true, features = ["jpeg"] }
+
+[lints]
+workspace = true
