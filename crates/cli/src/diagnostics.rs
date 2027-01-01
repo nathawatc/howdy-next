@@ -166,7 +166,7 @@ fn reference_entries(user: Option<UserName>) -> Result<Vec<Entry>> {
     Ok(howdy_next_enrollment::decode(&file.read()?)?)
 }
 
-/// One frame's result. The preview draws everything but the text, which is its title.
+/// One frame's result. The preview draws the text only when there are no faces.
 #[cfg_attr(
     not(any(feature = "gui", test)),
     expect(dead_code, reason = "only the preview draws the faces")

@@ -1,5 +1,4 @@
-//! The preview window: root reads the camera, and an unprivileged renderer gets only RGB frames and
-//! diagnostic text.
+//! The preview window: root reads the camera, and an unprivileged renderer gets only RGB frames.
 //!
 //! - The feed goes to the invoking desktop user, never to the account given with `--user`.
 //! - Before the camera opens, the renderer runs in a fresh process without inherited privileged
@@ -206,19 +205,13 @@ impl Preview {
     fn present(&mut self, frame: &RgbImage, report: &Report, stats: &Stats) -> Result<bool> {
         let mut frame = preview_frame(frame);
         overlay::draw(frame.to_mut(), report, stats);
-        let report = &report.text;
         let deadline = Instant::now() + TIMEOUT;
         let header = [
             u16::try_from(frame.width())?,
             u16::try_from(frame.height())?,
-            u16::try_from(report.len())?,
         ]
         .map(u16::to_le_bytes);
-        for mut bytes in [
-            header.as_flattened(),
-            report.as_bytes(),
-            frame.as_raw().as_slice(),
-        ] {
+        for mut bytes in [header.as_flattened(), frame.as_raw().as_slice()] {
             while !bytes.is_empty() {
                 self.stream.set_write_timeout(Some(
                     deadline
@@ -472,19 +465,17 @@ fn wayland_display(dir: &Path) -> Option<String> {
     display
 }
 
-fn receive(input: &mut impl Read) -> Result<(RgbImage, String)> {
-    let mut header = [[0; 2]; 3];
+fn receive(input: &mut impl Read) -> Result<RgbImage> {
+    let mut header = [[0; 2]; 2];
     input.read_exact(header.as_flattened_mut())?;
-    let [width, height, length] = header.map(u16::from_le_bytes);
+    let [width, height] = header.map(u16::from_le_bytes);
     let (width, height) = (u32::from(width), u32::from(height));
-    if !(1..=1280 * 736).contains(&(width * height)) || length > 1024 {
+    if !(1..=1280 * 736).contains(&(width * height)) {
         return Err("invalid preview frame".into());
     }
-    let mut text = vec![0; usize::from(length)];
-    input.read_exact(&mut text)?;
     let mut frame = RgbImage::new(width, height);
     input.read_exact(frame.as_mut())?;
-    Ok((frame, String::from_utf8(text)?))
+    Ok(frame)
 }
 
 fn valid_ids(expected: u32, ids: [u32; 3]) -> bool {
@@ -640,19 +631,13 @@ mod tests {
 
     #[test]
     fn frame_stream_rejects_truncation_and_bad_lengths_before_allocation() {
-        let frame = [1, 0, 1, 0, 1, 0, b'A', 12, 34, 56];
+        let frame = [1, 0, 1, 0, 12, 34, 56];
         for end in 0..frame.len() {
             assert!(receive(&mut &frame[..end]).is_err());
         }
-        let (image, text) = receive(&mut frame.as_slice()).unwrap();
+        let image = receive(&mut frame.as_slice()).unwrap();
         assert_eq!(image.as_raw(), &[12, 34, 56]);
-        assert_eq!(text, "A");
-        for dims in [
-            [0_u16, 1, 1],
-            [1, 0, 1],
-            [u16::MAX, u16::MAX, 1],
-            [1, 1, 1025],
-        ] {
+        for dims in [[0_u16, 1], [1, 0], [u16::MAX, u16::MAX]] {
             let header = dims.map(u16::to_le_bytes);
             assert_eq!(
                 receive(&mut header.as_flattened()).unwrap_err().to_string(),
@@ -684,9 +669,8 @@ mod tests {
                     .present(&frame, &"ok".into(), &Stats::default())
                     .unwrap()
             );
-            let (received, text) = handle.join().unwrap();
+            let received = handle.join().unwrap();
             assert_eq!(received.dimensions(), expected);
-            assert_eq!(text, "ok");
         }
     }
 

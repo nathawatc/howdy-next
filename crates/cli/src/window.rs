@@ -14,6 +14,7 @@ use winit::{
     event::{ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
     keyboard::{Key, KeyCode, NamedKey, PhysicalKey},
+    platform::wayland::WindowAttributesExtWayland,
     window::{Window, WindowId},
 };
 
@@ -21,13 +22,13 @@ const SLOW_INTERVAL: Duration = Duration::from_millis(500);
 const NORMAL_INTERVAL: Duration = Duration::from_millis(16);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(2);
 
-type FrameEvent = io::Result<(RgbImage, String)>;
+type FrameEvent = io::Result<RgbImage>;
 
 pub fn run(
     mut request_frame: impl FnMut() -> io::Result<()>,
     mut heartbeat: impl FnMut() -> io::Result<()>,
     mut stop: impl FnMut(bool),
-    recv_frame: impl FnMut() -> io::Result<(RgbImage, String)> + Send + 'static,
+    recv_frame: impl FnMut() -> io::Result<RgbImage> + Send + 'static,
 ) -> Result<()> {
     let event_loop = EventLoop::<FrameEvent>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
@@ -40,7 +41,7 @@ pub fn run(
 }
 
 fn spawn_reader(
-    mut recv_frame: impl FnMut() -> io::Result<(RgbImage, String)> + Send + 'static,
+    mut recv_frame: impl FnMut() -> io::Result<RgbImage> + Send + 'static,
     proxy: EventLoopProxy<FrameEvent>,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
@@ -63,7 +64,7 @@ struct Preview<'a> {
     size: PhysicalSize<u32>,
     slow: bool,
     in_flight: bool,
-    pending: Option<(RgbImage, String)>,
+    pending: Option<RgbImage>,
     frame_started: Instant,
     next_frame: Instant,
     result: Result<()>,
@@ -118,10 +119,10 @@ impl<'a> Preview<'a> {
 
     fn resume(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
         if self.surface.is_none() {
-            let window = Arc::new(
-                event_loop
-                    .create_window(Window::default_attributes().with_title("Howdy preview"))?,
-            );
+            let attributes = Window::default_attributes()
+                .with_title("Howdy Next - Face Test")
+                .with_name("howdy-next", "");
+            let window = Arc::new(event_loop.create_window(attributes)?);
             let context = Context::new(Arc::clone(&window))?;
             let surface = Surface::new(&context, window)?;
             self.size = surface.window().inner_size();
@@ -166,7 +167,7 @@ impl<'a> Preview<'a> {
             event_loop.set_control_flow(ControlFlow::WaitUntil(self.heartbeat_deadline));
             return Ok(());
         };
-        let Some((mut image, title)) = self.pending.take() else {
+        let Some(mut image) = self.pending.take() else {
             self.maybe_request(Instant::now())?;
             return Ok(());
         };
@@ -183,7 +184,6 @@ impl<'a> Preview<'a> {
         if buffer.len() != expected {
             return Err(io::Error::other("renderer returned an invalid buffer size").into());
         }
-        window.set_title(&title);
         render(image, self.size.width, self.size.height, &mut buffer);
         window.pre_present_notify();
         buffer.present()?;

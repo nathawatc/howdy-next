@@ -96,7 +96,6 @@ pub fn draw(frame: &mut RgbImage, report: &Report, stats: &Stats) {
         caption(frame, face.outline, color, &face.caption);
     }
     if report.faces.is_empty() {
-        // The title carries this too, but some desktops hide it.
         text(
             frame,
             (4 * unit, bottom - 6 * LINE * unit),
