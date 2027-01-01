@@ -36,7 +36,9 @@ struct Record<'a> {
 pub enum Error {
     #[error("malformed enrollment data")]
     Invalid,
-    #[error("unsupported enrollment version or inference pipeline")]
+    #[error(
+        "unsupported enrollment version or inference pipeline; run howdy-next clear, then howdy-next add"
+    )]
     Incompatible,
     #[error("enrollment limit exceeded")]
     Oversized,
