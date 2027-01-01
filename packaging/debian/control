@@ -1,0 +1,31 @@
+Source: howdy-next
+Section: admin
+Priority: optional
+Maintainer: Scott <158021536+nathawatc@users.noreply.github.com>
+Build-Depends:
+ cargo (>= 1.95),
+ curl,
+ debhelper-compat (= 13),
+ gettext,
+ libpam0g-dev,
+ libseccomp-dev,
+ libwayland-dev,
+ pkgconf,
+ rustc (>= 1.95),
+Standards-Version: 4.7.2
+Homepage: https://github.com/nathawatc/howdy-next
+Rules-Requires-Root: no
+
+Package: howdy-next
+Architecture: amd64 arm64
+Depends: ${misc:Depends}, ${shlibs:Depends}
+# The preview window loads these when it opens, the X11 ones only without Wayland.
+Recommends: libxkbcommon0
+Suggests: libx11-6, libxcursor1, libxi6
+Description: facial authentication for Linux through PAM
+ Howdy Next recognizes your face with a webcam or an infrared camera and lets
+ PAM services accept it in place of a password. It does not check for liveness,
+ so a photo can fool it. Keep password authentication available.
+ .
+ The package does not change any PAM service. See pam_howdy_next(8) for
+ examples.
