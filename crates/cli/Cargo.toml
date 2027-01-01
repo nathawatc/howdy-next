@@ -26,8 +26,8 @@ image = { workspace = true, features = ["jpeg"] }
 imageproc = { workspace = true, optional = true }
 nix = { workspace = true, features = ["user"] }
 rustix = { workspace = true, features = ["fs"] }
-softbuffer = { version = "0.4.8", optional = true, default-features = false, features = ["wayland"] }
-winit = { version = "0.30.13", optional = true, default-features = false, features = ["rwh_06", "wayland"] }
+softbuffer = { version = "0.4.8", optional = true, default-features = false, features = ["wayland", "x11", "x11-dlopen"] }
+winit = { version = "0.30.13", optional = true, default-features = false, features = ["rwh_06", "wayland", "x11"] }
 
 [dev-dependencies]
 tempfile.workspace = true

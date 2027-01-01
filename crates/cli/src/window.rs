@@ -121,7 +121,7 @@ impl<'a> Preview<'a> {
         if self.surface.is_none() {
             let attributes = Window::default_attributes()
                 .with_title("Howdy Next - Face Test")
-                .with_name("howdy-next", "");
+                .with_name("howdy-next", "howdy-next");
             let window = Arc::new(event_loop.create_window(attributes)?);
             let context = Context::new(Arc::clone(&window))?;
             let surface = Surface::new(&context, window)?;

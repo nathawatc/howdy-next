@@ -9,6 +9,9 @@
   pam,
   wayland,
   libxkbcommon,
+  libx11,
+  libxcursor,
+  libxi,
 }:
 let
   # xtask checks the models against THIRD_PARTY_NOTICES.md too.
@@ -62,9 +65,16 @@ rustPlatform.buildRustPackage {
     runHook postInstall
   '';
 
-  # The preview window loads this when it opens.
+  # The preview window loads these when it opens.
   postFixup = ''
-    patchelf --add-rpath ${lib.makeLibraryPath [ libxkbcommon ]} $out/bin/howdy-next
+    patchelf --add-rpath ${
+      lib.makeLibraryPath [
+        libxkbcommon
+        libx11
+        libxcursor
+        libxi
+      ]
+    } $out/bin/howdy-next
   '';
 
   passthru = { inherit models; };

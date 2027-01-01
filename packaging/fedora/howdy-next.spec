@@ -26,8 +26,11 @@ BuildRequires:  selinux-policy-devel
 BuildRequires:  systemd-rpm-macros
 
 Requires:       (%{name}-selinux = %{version}-%{release} if selinux-policy-targeted)
-# The preview window loads this when it opens.
+# The preview window loads these when it opens.
 Recommends:     libxkbcommon
+Recommends:     (libX11 if xorg-x11-server-Xorg)
+Recommends:     (libXcursor if xorg-x11-server-Xorg)
+Recommends:     (libXi if xorg-x11-server-Xorg)
 
 %description
 Howdy Next recognizes your face with a webcam or an infrared camera and lets

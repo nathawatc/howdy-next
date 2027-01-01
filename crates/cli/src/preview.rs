@@ -254,7 +254,7 @@ fn quits(message: u8) -> Result<bool> {
         b'Q' => Ok(true),
         b'H' => Ok(false), // An obscured Wayland surface may not receive frame callbacks.
         b'C' => Err("unverified preview credentials".into()),
-        b'D' => Err("preview display failed; use a Wayland session or --headless".into()),
+        b'D' => Err("preview display failed; check Wayland or X11 or use --headless".into()),
         _ => Err("invalid preview request".into()),
     }
 }
@@ -333,8 +333,10 @@ fn renderer(program: &str, user: &User) -> Command {
         .env("HOME", &user.dir)
         .env("USER", &user.name)
         .env("XDG_RUNTIME_DIR", format!("/run/user/{uid}"));
-    if let Some(display) = env::var_os("WAYLAND_DISPLAY").filter(|v| !v.is_empty()) {
-        command.env("WAYLAND_DISPLAY", display);
+    for key in ["DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY"] {
+        if let Some(value) = env::var_os(key).filter(|v| !v.is_empty()) {
+            command.env(key, value);
+        }
     }
     command
 }
@@ -792,31 +794,25 @@ mod tests {
     #[test]
     fn renderer_never_inherits_the_root_environment() {
         const CHILD: &str = "HOWDY_NEXT_TEST_RENDERER_ENV";
-        const LEAKS: [&str; 6] = [
-            "DISPLAY",
-            "XAUTHORITY",
+        const LEAKS: [&str; 4] = [
             "XDG_CONFIG_HOME",
             "DBUS_SESSION_BUS_ADDRESS",
             "WAYLAND_SOCKET",
             "LD_LIBRARY_PATH",
         ];
         if env::var_os(CHILD).is_none() {
-            for display in ["", "wayland-7"] {
-                let status = Command::new(env::current_exe().unwrap())
-                    .args([
-                        "--exact",
-                        "preview::tests::renderer_never_inherits_the_root_environment",
-                    ])
-                    .envs(LEAKS.map(|key| (key, "/root/leak")))
-                    .envs([
-                        (CHILD, "1"),
-                        ("HOME", "/root"),
-                        ("WAYLAND_DISPLAY", display),
-                    ])
-                    .status()
-                    .unwrap();
-                assert!(status.success(), "{display:?}");
-            }
+            let status = Command::new(env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "preview::tests::renderer_never_inherits_the_root_environment",
+                ])
+                .envs(LEAKS.map(|key| (key, "/root/leak")))
+                .envs([(CHILD, "1"), ("HOME", "/root"), ("DISPLAY", ":7")])
+                .env("WAYLAND_DISPLAY", "")
+                .env_remove("XAUTHORITY")
+                .status()
+                .unwrap();
+            assert!(status.success());
             return;
         }
         let mut user = User::from_uid(Uid::current()).unwrap().unwrap();
@@ -838,12 +834,10 @@ mod tests {
         let mut actual: Vec<_> = environment.split_terminator('\0').collect();
         actual.sort_unstable();
         let runtime = format!("XDG_RUNTIME_DIR=/run/user/{}", user.uid);
-        let mut expected = vec!["HOME=/home/fixture", "USER=fixture", &runtime];
-        // An empty value counts as unset.
-        if env::var("WAYLAND_DISPLAY").unwrap() == "wayland-7" {
-            expected.insert(2, "WAYLAND_DISPLAY=wayland-7");
-        }
-        assert_eq!(actual, expected);
+        assert_eq!(
+            actual,
+            ["DISPLAY=:7", "HOME=/home/fixture", "USER=fixture", &runtime]
+        );
     }
 
     #[test]
