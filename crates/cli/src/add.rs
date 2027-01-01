@@ -1,7 +1,7 @@
 use howdy_next_enrollment::{MAX_LABEL_BYTES, validate_label};
 use howdy_next_files::UserName;
 use howdy_next_storage::Store;
-use howdy_next_vision::{Brightness, Embedding, Error as VisionError, Pipeline};
+use howdy_next_vision::{Brightness, Embedding, Error as VisionError, Located, Pipeline};
 use nix::unistd::Uid;
 use std::{
     io::{self, BufRead, Write},
@@ -10,11 +10,45 @@ use std::{
 
 use super::Result;
 
-const MAX_FRAMES: usize = 60;
+/// Enrollment ends when this many samples agree, or fails at the limit.
+const SAMPLES: usize = 5;
+/// Consecutive frames are nearly identical, so agreement between them would prove nothing.
+const SAMPLE_INTERVAL: Duration = Duration::from_millis(200);
+const LIMIT: Duration = Duration::from_secs(30);
+const HINT_INTERVAL: Duration = Duration::from_secs(1);
+/// Lowest cosine similarity between two samples of a steady face. Stricter than a login.
+const AGREEMENT: f32 = 0.8;
+/// Part of the frame height. A smaller face has too few pixels for a good template.
+const MIN_FACE_HEIGHT: f32 = 0.2;
 
-const CAPTURE_TIMEOUT: &str = "enrollment capture timed out";
-const BLACK_FRAMES: &str = "camera returned only black frames; check the camera or IR emitter";
-const DARK_FRAMES: &str = "camera image is too dark for enrollment";
+/// What kept a frame from finishing the enrollment, from the least progress to the most.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Obstacle {
+    BlackFrame,
+    DarkFrame,
+    NoFace,
+    SeveralFaces,
+    SmallFace,
+    DarkFace,
+    UnusableFace,
+    /// A good sample, but not yet enough of them that agree.
+    Unsteady,
+}
+
+impl Obstacle {
+    const fn advice(self) -> &'static str {
+        match self {
+            Self::BlackFrame => "camera image is black; check the camera or IR emitter",
+            Self::DarkFrame => "camera image is too dark; add light",
+            Self::NoFace => "no face detected; look into the camera",
+            Self::SeveralFaces => "more than one face detected; only one person may be in view",
+            Self::SmallFace => "face is too small; move closer",
+            Self::DarkFace => "face is too dark; add light",
+            Self::UnusableFace => "face is partly out of view or turned too far",
+            Self::Unsteady => "hold still and keep looking into the camera",
+        }
+    }
+}
 
 pub fn enroll(
     store: &Store,
@@ -40,13 +74,12 @@ pub fn enroll(
             Ok((
                 device,
                 video.rotate,
-                video.timeout,
                 video.dark_threshold,
                 Pipeline::installed()?,
             ))
         },
         || prompt_label(io::stdin().lock(), io::stderr().lock()),
-        |(device, rotate, timeout, dark_threshold, pipeline)| {
+        |(device, rotate, dark_threshold, pipeline)| {
             {
                 let mut err = io::stderr().lock();
                 writeln!(
@@ -63,11 +96,15 @@ pub fn enroll(
             let mut camera = super::open_camera(&device, rotate, true)?;
             let start = Instant::now();
             capture(
-                timeout,
                 || start.elapsed(),
                 |remaining| Ok(camera.frame(remaining)?),
-                |frame| Brightness::measure(frame, dark_threshold),
-                |frame| pipeline.extract(frame, dark_threshold),
+                |frame| {
+                    let brightness = Brightness::measure(&frame, dark_threshold);
+                    examine(&brightness, || pipeline.faces(frame, dark_threshold))
+                },
+                |obstacle| {
+                    let _ = writeln!(io::stderr(), "{}.", obstacle.advice());
+                },
             )
         },
         |label, embedding, recheck| {
@@ -152,83 +189,125 @@ fn prompt_label(input: impl BufRead, mut output: impl Write) -> Result<Option<St
     Ok(Some(label))
 }
 
+/// The template of the only face in a frame, if it is good enough to enroll.
+fn examine<F: ExactSizeIterator<Item = Located>>(
+    brightness: &Brightness,
+    detect: impl FnOnce() -> std::result::Result<F, VisionError>,
+) -> std::result::Result<std::result::Result<Embedding, Obstacle>, VisionError> {
+    if *brightness == Brightness::Black {
+        return Ok(Err(Obstacle::BlackFrame));
+    }
+    let mut faces = detect()?;
+    if faces.len() > 1 {
+        return Ok(Err(Obstacle::SeveralFaces));
+    }
+    let Some((outline, embedding)) = faces.next() else {
+        return Ok(Err(if *brightness == Brightness::Dark {
+            Obstacle::DarkFrame
+        } else {
+            Obstacle::NoFace
+        }));
+    };
+    let [_, top, _, bottom] = outline.bounds;
+    if bottom - top < MIN_FACE_HEIGHT {
+        return Ok(Err(Obstacle::SmallFace));
+    }
+    match embedding {
+        Ok(embedding) => Ok(Ok(embedding)),
+        Err(VisionError::TooDark) => Ok(Err(Obstacle::DarkFace)),
+        Err(VisionError::UnusableFace) => Ok(Err(Obstacle::UnusableFace)),
+        Err(error) => Err(error),
+    }
+}
+
+/// Collect samples until enough of them agree, and return the most typical one.
 fn capture<F>(
-    timeout: Duration,
     mut elapsed: impl FnMut() -> Duration,
     mut read_frame: impl FnMut(Duration) -> Result<F>,
-    mut brightness: impl FnMut(&F) -> Brightness,
-    mut extract: impl FnMut(F) -> std::result::Result<Option<Embedding>, VisionError>,
+    mut examine: impl FnMut(
+        F,
+    ) -> std::result::Result<
+        std::result::Result<Embedding, Obstacle>,
+        VisionError,
+    >,
+    mut hint: impl FnMut(Obstacle),
 ) -> Result<Embedding> {
-    let mut captured = false;
-    let mut brightest = None;
-    let mut unusable_face = None;
-    let mut timed_out = false;
-    for _ in 0..MAX_FRAMES {
-        let Some(remaining) = timeout
-            .checked_sub(elapsed())
-            .filter(|time| !time.is_zero())
-        else {
-            timed_out = true;
+    // Every sample here agrees with every other one.
+    let mut samples: Vec<Embedding> = Vec::new();
+    let mut next_sample = Duration::ZERO;
+    let mut next_hint = HINT_INTERVAL;
+    // The best frame since the last hint counts: IR emitters leave every other frame dark.
+    let (mut current, mut shown) = (None, None);
+    loop {
+        let now = elapsed();
+        if now >= next_hint {
+            if let Some(obstacle) = current.take() {
+                if shown != Some(obstacle) {
+                    hint(obstacle);
+                }
+                shown = Some(obstacle);
+            }
+            next_hint = now + HINT_INTERVAL;
+        }
+        let remaining = LIMIT.saturating_sub(now);
+        if remaining.is_zero() {
             break;
-        };
+        }
         let frame = match read_frame(remaining) {
             Ok(frame) => frame,
             // A cause on the first read means every frame was undecodable; report it.
             Err(error)
                 if error.downcast_ref::<io::Error>().is_some_and(|e| {
-                    e.kind() == io::ErrorKind::TimedOut && (captured || e.get_ref().is_none())
+                    e.kind() == io::ErrorKind::TimedOut
+                        && (current.or(shown).is_some() || e.get_ref().is_none())
                 }) =>
             {
-                timed_out = true;
                 break;
             }
             Err(error) => return Err(error),
         };
-        captured = true;
-        if elapsed() >= timeout {
-            timed_out = true;
-            break;
-        }
-        let measured = brightness(&frame);
-        let black = measured == Brightness::Black;
-        brightest = brightest.max(Some(measured));
-        if black {
+        // Keep reading between samples, or the next one would be an old frame from the queue.
+        if elapsed() < next_sample {
             continue;
         }
-        let embedding = match extract(frame) {
-            Ok(embedding) => embedding,
-            Err(error @ (VisionError::TooDark | VisionError::UnusableFace)) => {
-                unusable_face = Some(error);
-                None
+        let obstacle = match examine(frame)? {
+            Ok(sample) => {
+                samples.retain(|kept| kept.cosine(&sample) >= AGREEMENT);
+                samples.push(sample);
+                if samples.len() == SAMPLES {
+                    return Ok(most_typical(samples));
+                }
+                next_sample = elapsed() + SAMPLE_INTERVAL;
+                Obstacle::Unsteady
             }
-            Err(error) => return Err(error.into()),
+            Err(obstacle) => obstacle,
         };
-        // Inference is synchronous: reject a late result rather than enrolling it.
-        if elapsed() >= timeout {
-            if embedding.is_some() {
-                return Err(CAPTURE_TIMEOUT.into());
-            }
-            timed_out = true;
-            break;
-        }
-        if let Some(embedding) = embedding {
-            return Ok(embedding);
-        }
+        current = current.max(Some(obstacle));
     }
-    if let Some(error) = unusable_face {
-        return Err(error.into());
-    }
-    Err(match brightest {
-        Some(Brightness::Dark) => DARK_FRAMES.into(),
-        Some(Brightness::Black) => BLACK_FRAMES.into(),
-        _ if timed_out => CAPTURE_TIMEOUT.into(),
-        _ => format!("no face detected in {MAX_FRAMES} frames").into(),
-    })
+    let cause = current
+        .or(shown)
+        .map_or("the camera sent no frame", Obstacle::advice);
+    Err(format!(
+        "no enrollment captured in {} seconds: {cause}",
+        LIMIT.as_secs()
+    )
+    .into())
+}
+
+/// The sample closest to all others.
+fn most_typical(mut samples: Vec<Embedding>) -> Embedding {
+    let closeness = |sample: &Embedding| samples.iter().map(|other| sample.cosine(other)).sum();
+    let scores: Vec<f32> = samples.iter().map(closeness).collect();
+    let best = (0..scores.len())
+        .max_by(|&a, &b| scores[a].total_cmp(&scores[b]))
+        .expect("at least one sample");
+    samples.swap_remove(best)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use howdy_next_vision::Outline;
     use std::{cell::Cell, io::Cursor};
 
     #[test]
@@ -325,320 +404,215 @@ mod tests {
         }
     }
 
+    const FRAME: Duration = Duration::from_millis(33);
+
+    /// A unit vector turned by `angle`, so that two of them have the cosine of their difference.
+    fn turned(angle: f32) -> Embedding {
+        let mut values = [0.; 128];
+        (values[0], values[1]) = (angle.cos(), angle.sin());
+        Embedding::normalize(values).unwrap()
+    }
+
+    /// Run a 30 fps camera whose frame number `n` shows `view(n)`. Returns the time it took too.
+    fn film(
+        mut view: impl FnMut(u32) -> std::result::Result<Embedding, Obstacle>,
+    ) -> (Result<Embedding>, Duration, Vec<Obstacle>) {
+        let now = Cell::new(Duration::ZERO);
+        let mut frames = 0;
+        let mut hints = Vec::new();
+        let result = capture(
+            || now.get(),
+            |remaining| {
+                assert_eq!(remaining, LIMIT.saturating_sub(now.get()));
+                now.set(now.get() + FRAME);
+                frames += 1;
+                Ok(frames)
+            },
+            |frame| Ok(view(frame)),
+            |obstacle| hints.push(obstacle),
+        );
+        (result, now.get(), hints)
+    }
+
     #[test]
-    fn capture_retries_no_face_and_stops_at_the_first_sample_or_frame_limit() {
-        let timeout = Duration::from_secs(4);
-        for (face_at, expected_frames) in [(Some(3), 3), (None, MAX_FRAMES)] {
-            let mut frames = 0;
-            let result = capture(
-                timeout,
-                || Duration::ZERO,
-                |remaining| {
-                    assert_eq!(remaining, timeout);
-                    frames += 1;
-                    Ok(frames)
-                },
-                |_| Brightness::Lit,
-                |n| Ok((face_at == Some(n)).then(|| Embedding::normalize([1.; 128]).unwrap())),
+    fn a_steady_face_finishes_after_spaced_samples() {
+        for (start, flashing) in [(1, false), (300, false), (1, true)] {
+            let (result, took, _) = film(|frame| {
+                if frame < start {
+                    Err(Obstacle::NoFace)
+                } else if flashing && frame % 2 == 0 {
+                    Err(Obstacle::BlackFrame)
+                } else {
+                    Ok(turned(0.))
+                }
+            });
+            result.unwrap();
+            let took = took.saturating_sub(FRAME * start);
+            assert!(
+                took >= SAMPLE_INTERVAL * 4 && took < Duration::from_millis(1500),
+                "{took:?}"
             );
-            assert_eq!(result.is_ok(), face_at.is_some());
-            assert_eq!(frames, expected_frames);
         }
     }
 
     #[test]
-    fn capture_retries_dark_faces_and_reports_dark_exhaustion() {
-        let timeout = Duration::from_secs(4);
-        for recover in [false, true] {
-            let mut frames = 0;
-            let result = capture(
-                timeout,
-                || Duration::ZERO,
-                |_| Ok(()),
-                |()| Brightness::Dark,
-                |()| {
-                    frames += 1;
-                    if recover && frames == 2 {
-                        Ok(Embedding::normalize([1.; 128]))
-                    } else {
-                        Err(VisionError::TooDark)
-                    }
-                },
-            );
-            if recover {
-                result.unwrap();
-                assert_eq!(frames, 2);
+    fn samples_that_disagree_start_over() {
+        // Another face takes over after three samples. None of the first face may count.
+        let mut seen = 0;
+        let (result, _, _) = film(|_| {
+            seen += 1;
+            Ok(turned(if seen <= 3 { 0. } else { 1. }))
+        });
+        assert!(result.unwrap().cosine(&turned(1.)) > 0.999);
+        assert_eq!(seen, 3 + 5);
+
+        // A face that never settles is not enrolled.
+        let mut angle = 0.;
+        let (result, took, hints) = film(|_| {
+            angle += 1.;
+            Ok(turned(angle))
+        });
+        assert!(result.unwrap_err().to_string().contains("hold still"));
+        assert!(took >= LIMIT && took <= LIMIT + FRAME);
+        assert_eq!(hints, [Obstacle::Unsteady]);
+    }
+
+    #[test]
+    fn the_most_typical_sample_is_kept() {
+        let samples = [0.5, 0.1, 0., -0.1, -0.4].map(turned).to_vec();
+        assert!(most_typical(samples).cosine(&turned(0.)) > 0.9999);
+    }
+
+    #[test]
+    fn the_limit_reports_the_last_obstacle() {
+        let all = [
+            Obstacle::BlackFrame,
+            Obstacle::DarkFrame,
+            Obstacle::NoFace,
+            Obstacle::SeveralFaces,
+            Obstacle::SmallFace,
+            Obstacle::DarkFace,
+            Obstacle::UnusableFace,
+        ];
+        for obstacle in all {
+            // Dark frames between flashes must not hide the obstacle of the lit ones.
+            let (result, _, hints) = film(|frame| {
+                Err(if frame % 2 == 0 {
+                    Obstacle::BlackFrame
+                } else {
+                    obstacle
+                })
+            });
+            let error = result.unwrap_err().to_string();
+            assert!(error.ends_with(obstacle.advice()), "{error}");
+            assert_eq!(hints, [obstacle]);
+        }
+        // What was wrong at first no longer matters.
+        let (result, _, hints) = film(|frame| {
+            Err(if frame < 100 {
+                Obstacle::SeveralFaces
             } else {
-                assert!(matches!(
-                    result.unwrap_err().downcast_ref(),
-                    Some(VisionError::TooDark)
-                ));
-                assert_eq!(frames, MAX_FRAMES);
-            }
-        }
+                Obstacle::NoFace
+            })
+        });
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .ends_with(Obstacle::NoFace.advice())
+        );
+        assert_eq!(hints, [Obstacle::SeveralFaces, Obstacle::NoFace]);
     }
 
     #[test]
-    fn capture_classifies_black_dark_and_lit_ir_streams_across_limits_and_timeouts() {
-        let timeout = Duration::from_secs(4);
-
-        // Black-only over MAX_FRAMES and timeout-before-MAX_FRAMES: 0 extract calls.
-        for stop_on_timeout in [false, true] {
+    fn camera_and_inference_failures_end_the_capture() {
+        let run = |kind: io::ErrorKind, cause: Option<&str>, frames: u32| {
             let mut reads = 0;
-            let mut extracts = 0;
-            let err = capture(
-                timeout,
+            capture(
                 || Duration::ZERO,
                 |_| {
                     reads += 1;
-                    if stop_on_timeout && reads == 4 {
-                        Err(io::Error::from(io::ErrorKind::TimedOut).into())
-                    } else {
-                        Ok(())
+                    if reads <= frames {
+                        return Ok(());
                     }
+                    Err(cause
+                        .map_or_else(|| kind.into(), |cause| io::Error::new(kind, cause))
+                        .into())
                 },
-                |()| Brightness::Black,
-                |()| {
-                    extracts += 1;
-                    Ok(None)
-                },
+                |()| Ok(Err(Obstacle::NoFace)),
+                |_| (),
             )
-            .unwrap_err();
-            assert_eq!(extracts, 0);
-            assert_eq!(err.to_string(), BLACK_FRAMES);
+            .unwrap_err()
+            .to_string()
+        };
+        let timed_out = io::ErrorKind::TimedOut;
+        assert!(run(timed_out, None, 0).contains("no frame"));
+        assert_eq!(run(timed_out, Some("undecodable"), 0), "undecodable");
+        for cause in [None, Some("undecodable")] {
+            assert!(run(timed_out, cause, 1).contains("no face detected"));
         }
+        assert_eq!(run(io::ErrorKind::Other, Some("unplugged"), 1), "unplugged");
 
-        // Dark-no-detect reports DARK_FRAMES (both MAX_FRAMES and timeout-before-60).
-        for stop_on_timeout in [false, true] {
-            let mut reads = 0;
-            let err = capture(
-                timeout,
-                || Duration::ZERO,
-                |_| {
-                    reads += 1;
-                    if stop_on_timeout && reads == 4 {
-                        Err(io::Error::from(io::ErrorKind::TimedOut).into())
-                    } else {
-                        Ok(())
-                    }
-                },
-                |()| Brightness::Dark,
-                |()| Ok(None),
-            )
-            .unwrap_err();
-            assert_eq!(err.to_string(), DARK_FRAMES);
-        }
-
-        // Mixed dark+lit no-detect reports ordinary no-face (not DARK_FRAMES).
-        let mut reads = 0;
-        let err = capture(
-            timeout,
-            || Duration::ZERO,
-            |_| {
-                reads += 1;
-                Ok(reads)
-            },
-            |&n| {
-                if n == 1 {
-                    Brightness::Lit
-                } else {
-                    Brightness::Dark
-                }
-            },
-            |_| Ok(None),
-        )
-        .unwrap_err();
-        assert!(err.to_string().contains("no face detected"));
-
-        // Some black frames among dark ones still mean that the image is too dark.
-        let mut reads = 0;
-        let err = capture(
-            timeout,
-            || Duration::ZERO,
-            |_| {
-                reads += 1;
-                Ok(reads)
-            },
-            |&n| {
-                if n == 1 {
-                    Brightness::Black
-                } else {
-                    Brightness::Dark
-                }
-            },
-            |_| Ok(None),
-        )
-        .unwrap_err();
-        assert_eq!(err.to_string(), DARK_FRAMES);
-    }
-
-    #[test]
-    fn capture_skips_black_enrolls_lit_ir_face_and_normalizes_zero_frame_timeout() {
-        let timeout = Duration::from_secs(4);
-        let sample = || Embedding::normalize([1.; 128]).unwrap();
-
-        // Black then valid face skips black without calling extract on black frames.
-        let mut reads = 0;
-        let mut extracts = 0;
-        capture(
-            timeout,
-            || Duration::ZERO,
-            |_| {
-                reads += 1;
-                Ok(reads)
-            },
-            |&n| {
-                if n <= 2 {
-                    Brightness::Black
-                } else {
-                    Brightness::Lit
-                }
-            },
-            |_| {
-                extracts += 1;
-                Ok(Some(sample()))
-            },
-        )
-        .unwrap();
-        assert_eq!((reads, extracts), (3, 1));
-
-        // Dark background with a lit IR face still runs extract and enrolls.
-        capture(
-            timeout,
+        let error = capture(
             || Duration::ZERO,
             |_| Ok(()),
-            |()| Brightness::Dark,
-            |()| Ok(Some(sample())),
-        )
-        .unwrap();
-
-        // Zero-frame TimedOut returns CAPTURE_TIMEOUT.
-        let err = capture(
-            timeout,
-            || Duration::ZERO,
-            |_| -> Result<()> { Err(io::Error::from(io::ErrorKind::TimedOut).into()) },
-            |()| unreachable!(),
-            |()| unreachable!(),
-        )
-        .unwrap_err();
-        assert_eq!(err.to_string(), CAPTURE_TIMEOUT);
-    }
-
-    #[test]
-    fn capture_rejects_late_frames_and_embeddings() {
-        let timeout = Duration::from_secs(4);
-        for (late_read, tone) in [
-            (true, Brightness::Lit),
-            (false, Brightness::Lit),
-            (false, Brightness::Dark),
-        ] {
-            let elapsed = Cell::new(Duration::from_secs(1));
-            let error = capture(
-                timeout,
-                || elapsed.get(),
-                |remaining| {
-                    assert_eq!(remaining, Duration::from_secs(3));
-                    if late_read {
-                        elapsed.set(timeout);
-                    }
-                    Ok(())
-                },
-                |()| match tone {
-                    Brightness::Black => Brightness::Black,
-                    Brightness::Dark => Brightness::Dark,
-                    Brightness::Lit => Brightness::Lit,
-                },
-                |()| {
-                    assert!(!late_read, "must not run inference on a late frame");
-                    elapsed.set(timeout);
-                    Ok(Embedding::normalize([1.; 128]))
-                },
-            )
-            .unwrap_err();
-            assert_eq!(error.to_string(), CAPTURE_TIMEOUT);
-        }
-        assert!(
-            capture(
-                timeout,
-                || timeout,
-                |_| -> Result<()> { panic!("expired") },
-                |()| unreachable!(),
-                |()| unreachable!()
-            )
-            .is_err()
+            |()| Err(VisionError::Invalid("broken model")),
+            |_| (),
         );
+        assert_eq!(error.unwrap_err().to_string(), "broken model");
     }
 
     #[test]
-    fn capture_retries_unusable_faces_and_reports_undecodable_streams() {
-        let run = |recover: bool| {
-            let mut frames = 0;
-            capture(
-                Duration::from_secs(4),
-                || Duration::ZERO,
-                |_| Ok(()),
-                |()| Brightness::Lit,
-                |()| {
-                    frames += 1;
-                    if recover && frames > 1 {
-                        Ok(Embedding::normalize([1.; 128]))
-                    } else {
-                        Err(VisionError::UnusableFace)
-                    }
-                },
-            )
+    fn only_one_good_face_is_a_sample() {
+        let face = |height: f32, embedding| {
+            let outline = Outline {
+                bounds: [0.3, 0.1, 0.6, 0.1 + height],
+                landmarks: [(0.4, 0.2); 5],
+                confidence: 0.9,
+            };
+            (outline, embedding)
         };
-        assert!(run(true).is_ok());
-        assert!(matches!(
-            run(false).unwrap_err().downcast_ref(),
-            Some(VisionError::UnusableFace)
-        ));
-        let error = capture(
-            Duration::from_secs(4),
-            || Duration::ZERO,
-            |_| -> Result<()> {
-                Err(io::Error::new(io::ErrorKind::TimedOut, "undecodable").into())
+        let good = || face(0.5, Ok(turned(0.)));
+        for (brightness, faces, expected) in [
+            (Brightness::Lit, vec![good()], None),
+            // IR lights the face, not the background.
+            (Brightness::Dark, vec![good()], None),
+            (Brightness::Lit, vec![], Some(Obstacle::NoFace)),
+            (Brightness::Dark, vec![], Some(Obstacle::DarkFrame)),
+            (
+                Brightness::Lit,
+                vec![good(), face(0.1, Err(VisionError::UnusableFace))],
+                Some(Obstacle::SeveralFaces),
+            ),
+            (
+                Brightness::Lit,
+                vec![face(0.19, Ok(turned(0.)))],
+                Some(Obstacle::SmallFace),
+            ),
+            (Brightness::Lit, vec![face(0.21, Ok(turned(0.)))], None),
+            (
+                Brightness::Lit,
+                vec![face(0.5, Err(VisionError::TooDark))],
+                Some(Obstacle::DarkFace),
+            ),
+            (
+                Brightness::Lit,
+                vec![face(0.5, Err(VisionError::UnusableFace))],
+                Some(Obstacle::UnusableFace),
+            ),
+        ] {
+            let result = examine(&brightness, || Ok(faces.into_iter())).unwrap();
+            assert_eq!(result.err(), expected);
+        }
+        let black = examine(
+            &Brightness::Black,
+            || -> std::result::Result<std::vec::IntoIter<Located>, _> {
+                panic!("must not search a black frame")
             },
-            |()| unreachable!(),
-            |()| unreachable!(),
-        )
-        .unwrap_err();
-        assert_eq!(error.to_string(), "undecodable");
-    }
-
-    #[test]
-    fn capture_does_not_retry_read_or_inference_errors() {
-        let timeout = Duration::from_secs(4);
-        let read_error = capture(
-            timeout,
-            || Duration::ZERO,
-            |_| -> Result<()> { Err(io::Error::from(io::ErrorKind::InvalidData).into()) },
-            |()| unreachable!(),
-            |()| panic!("must not infer after a read failure"),
-        )
-        .unwrap_err();
-        assert_eq!(
-            read_error.downcast::<io::Error>().unwrap().kind(),
-            io::ErrorKind::InvalidData
         );
-
-        let mut reads = 0;
-        let error = capture(
-            timeout,
-            || Duration::ZERO,
-            |_| {
-                reads += 1;
-                Ok(())
-            },
-            |()| Brightness::Lit,
-            |()| Err(VisionError::MultipleFaces),
-        )
-        .unwrap_err();
-        assert!(matches!(
-            error.downcast_ref(),
-            Some(howdy_next_vision::Error::MultipleFaces)
-        ));
-        assert_eq!(reads, 1);
+        assert_eq!(black.unwrap().err(), Some(Obstacle::BlackFrame));
+        let broken = face(0.5, Err(VisionError::Invalid("broken model")));
+        assert!(examine(&Brightness::Lit, || Ok(vec![broken].into_iter())).is_err());
     }
 
     #[test]

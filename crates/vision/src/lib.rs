@@ -35,8 +35,6 @@ pub enum Error {
     Inference(#[from] rten::RunError),
     #[error("cannot resize frame: {0}")]
     Resize(#[from] fast_image_resize::ResizeError),
-    #[error("multiple faces detected")]
-    MultipleFaces,
     #[error("detected face is partly out of view or at an unusable angle")]
     UnusableFace,
     #[error("detected face is too dark")]
@@ -163,24 +161,6 @@ impl Pipeline {
             detector,
             recognizer,
         })
-    }
-
-    /// Extract the template of the only face, for enrollment.
-    /// Returns `Ok(None)` only when the detector found no face.
-    ///
-    /// # Errors
-    /// Rejects several faces, a too-dark or unusably placed face, invalid frames and inference
-    /// failures.
-    pub fn extract(
-        &self,
-        frame: RgbImage,
-        dark_threshold: DarkThreshold,
-    ) -> Result<Option<Embedding>, Error> {
-        let mut faces = self.faces(frame, dark_threshold)?;
-        if faces.len() > 1 {
-            return Err(Error::MultipleFaces);
-        }
-        faces.next().map(|(_, embedding)| embedding).transpose()
     }
 
     /// Locate every face, most confident first. Each template is computed only when the

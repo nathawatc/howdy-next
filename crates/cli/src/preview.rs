@@ -554,15 +554,9 @@ mod tests {
                 Duration::from_secs(4),
                 |_| {
                     assert_eq!(dumpable_behavior().unwrap(), DumpableBehavior::NotDumpable);
-                    assert!(
-                        pipeline
-                            .extract(
-                                RgbImage::new(640, 360),
-                                howdy_next_config::DarkThreshold::default()
-                            )
-                            .unwrap()
-                            .is_none()
-                    );
+                    let threshold = howdy_next_config::DarkThreshold::default();
+                    let faces = pipeline.faces(RgbImage::new(640, 360), threshold).unwrap();
+                    assert_eq!(faces.len(), 0);
                     let mut protected = 0;
                     for task in fs::read_dir("/proc/self/task").unwrap() {
                         let task = task.unwrap();

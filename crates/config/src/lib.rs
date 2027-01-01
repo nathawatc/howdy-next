@@ -124,7 +124,7 @@ settings! {
         /// in /dev/v4l/by-path. A color and an infrared camera in one device can share a name in
         /// /dev/v4l/by-id, which can then switch between them at any time.
         device_path: Option<DevicePath> = None,
-        /// Seconds to look for a face.
+        /// Seconds to look for a face at login.
         #[serde(deserialize_with = "timeout")]
         timeout: Duration = Duration::from_secs(4),
         /// Turn the image if the camera is mounted sideways: 0 keeps it upright, 1 tries upright

@@ -49,7 +49,8 @@ fn main() {
                 (synthetic::face(), true),
             ] {
                 let threshold = howdy_next_config::DarkThreshold::default();
-                let embedding = pipeline.extract(frame, threshold).unwrap();
+                let mut faces = pipeline.faces(frame, threshold).unwrap();
+                let embedding = faces.next().map(|(_, embedding)| embedding.unwrap());
                 assert_eq!(embedding.is_some(), found);
             }
             // The end report must reach PAM through the filter.

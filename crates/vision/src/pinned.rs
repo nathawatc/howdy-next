@@ -9,14 +9,23 @@ fn color_ramp(reverse_red: bool) -> RgbImage {
     })
 }
 
+/// The template of the most confident face.
+fn first(
+    pipeline: &Pipeline,
+    frame: RgbImage,
+    threshold: DarkThreshold,
+) -> Result<Option<Embedding>, Error> {
+    let mut faces = pipeline.faces(frame, threshold)?;
+    faces.next().map(|(_, embedding)| embedding).transpose()
+}
+
 #[test]
 #[cfg_attr(no_models, ignore = "run cargo xtask dist to get the models")]
 fn pinned_inference_extracts_one_synthetic_face() {
     let pipeline = fixtures::pipeline();
     let threshold = DarkThreshold::default();
     let synthetic = synthetic::face();
-    let sample = pipeline
-        .extract(synthetic.clone(), threshold)
+    let sample = first(&pipeline, synthetic.clone(), threshold)
         .unwrap()
         .expect("offline YuNet detection");
     // Stored enrollments depend on these values. If they move, for example because a model was
@@ -26,17 +35,17 @@ fn pinned_inference_extracts_one_synthetic_face() {
     }
     // The detector scores this faint face about 0.74, below the limit.
     let faint = image::imageops::contrast(&synthetic, -70.0);
-    assert!(pipeline.extract(faint, threshold).unwrap().is_none());
+    assert!(first(&pipeline, faint, threshold).unwrap().is_none());
     let scaled =
         image::imageops::resize(&synthetic, 256, 256, image::imageops::FilterType::Triangle);
-    let resized = pipeline.extract(scaled, threshold).unwrap().unwrap();
+    let resized = first(&pipeline, scaled, threshold).unwrap().unwrap();
     // Landmark jitter alone gives 0.87 to 0.98 across scales and shifts. This is not a match threshold.
     assert!(sample.cosine(&resized) > 0.8);
     let mut pair = RgbImage::new(640, 320);
     for x in [0, 320] {
         image::imageops::replace(&mut pair, &synthetic, x, 0);
     }
-    let faces: Vec<_> = pipeline.faces(pair.clone(), threshold).unwrap().collect();
+    let faces: Vec<_> = pipeline.faces(pair, threshold).unwrap().collect();
     let mut lefts: Vec<_> = faces.iter().map(|(face, _)| face.bounds[0]).collect();
     lefts.sort_by(f32::total_cmp);
     assert!(
@@ -46,10 +55,6 @@ fn pinned_inference_extracts_one_synthetic_face() {
     for (_, embedding) in faces {
         assert!(sample.cosine(&embedding.unwrap()) > 0.8);
     }
-    assert!(matches!(
-        pipeline.extract(pair, threshold),
-        Err(Error::MultipleFaces)
-    ));
 }
 
 #[test]
@@ -104,13 +109,12 @@ fn pinned_inference() {
     assert!(matches!(embedding, Err(Error::UnusableFace)));
     for (width, height) in [(640, 360), (1920, 1080)] {
         assert!(
-            pipeline
-                .extract(RgbImage::new(width, height), threshold)
+            first(&pipeline, RgbImage::new(width, height), threshold)
                 .unwrap()
                 .is_none()
         );
     }
-    assert!(pipeline.extract(RgbImage::new(0, 1), threshold).is_err());
+    assert!(first(&pipeline, RgbImage::new(0, 1), threshold).is_err());
     let mut face = RgbImage::from_pixel(112, 112, image::Rgb([31; 3]));
     let relaxed = howdy_next_config::Config::parse(b"[video]\ndark_threshold = 87.5")
         .unwrap()
@@ -137,12 +141,12 @@ fn pinned_inference() {
         pipeline.embed(&face, stricter),
         Err(Error::TooDark)
     ));
-    let first = pipeline.embed(&color_ramp(false), threshold).unwrap();
-    let second = pipeline.embed(&color_ramp(true), threshold).unwrap();
+    let normal = pipeline.embed(&color_ramp(false), threshold).unwrap();
+    let reversed = pipeline.embed(&color_ramp(true), threshold).unwrap();
     // OpenCV 5.1.0 DNN: normalize the sum of the original and mirrored RGB outputs.
-    assert!((first.components()[0] + 0.043_284_7).abs() < 1e-4);
-    assert!((second.components()[0] + 0.073_125_04).abs() < 1e-4);
-    assert!((first.cosine(&second) - 0.958_715_4).abs() < 1e-4);
+    assert!((normal.components()[0] + 0.043_284_7).abs() < 1e-4);
+    assert!((reversed.components()[0] + 0.073_125_04).abs() < 1e-4);
+    assert!((normal.cosine(&reversed) - 0.958_715_4).abs() < 1e-4);
 }
 
 #[test]
@@ -156,19 +160,19 @@ fn live_inference() {
     let device = format!("/dev/video{index}").parse().unwrap();
     let mut camera =
         Camera::open(&device, howdy_next_config::Rotate::Upright).expect("open camera");
-    let mut first = None;
+    let mut earlier = None;
     for _ in 0..6 {
         let frame = camera.frame(Duration::from_secs(1)).expect("capture frame");
-        let vector = match pipeline.extract(frame, DarkThreshold::default()) {
+        let vector = match first(&pipeline, frame, DarkThreshold::default()) {
             Ok(Some(vector)) => vector,
             Ok(None) | Err(Error::TooDark) => continue,
             Err(error) => panic!("extract one face: {error}"),
         };
-        if let Some(previous) = first {
+        if let Some(previous) = earlier {
             assert!((-1.0..=1.0).contains(&vector.cosine(&previous)));
             return;
         }
-        first = Some(vector);
+        earlier = Some(vector);
     }
     panic!("fewer than two usable face samples on video{index} in six captures");
 }
