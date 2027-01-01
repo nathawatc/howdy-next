@@ -52,7 +52,7 @@ Requires(post): policycoreutils
 Requires(postun): policycoreutils
 
 %description selinux
-Lets the login screen use a camera for Howdy Next.
+Lets the login screen and text console logins use Howdy Next.
 
 %prep
 %autosetup -n howdy-next
