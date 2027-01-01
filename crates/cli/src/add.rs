@@ -466,10 +466,10 @@ mod tests {
         assert!(result.unwrap().cosine(&turned(1.)) > 0.999);
         assert_eq!(seen, 3 + 5);
 
-        // A face that never settles is not enrolled.
+        // A face that never settles is not enrolled, even if a login would accept a cosine of 0.76.
         let mut angle = 0.;
         let (result, took, hints) = film(|_| {
-            angle += 1.;
+            angle = 0.7 - angle;
             Ok(turned(angle))
         });
         assert!(result.unwrap_err().to_string().contains("hold still"));
@@ -526,13 +526,13 @@ mod tests {
 
     #[test]
     fn camera_and_inference_failures_end_the_capture() {
-        let run = |kind: io::ErrorKind, cause: Option<&str>, frames: u32| {
-            let mut reads = 0;
+        let run_at = |pace: Duration, kind: io::ErrorKind, cause: Option<&str>, frames: u32| {
+            let reads = Cell::new(0);
             capture(
-                || Duration::ZERO,
+                || pace * reads.get(),
                 |_| {
-                    reads += 1;
-                    if reads <= frames {
+                    reads.set(reads.get() + 1);
+                    if reads.get() <= frames {
                         return Ok(());
                     }
                     Err(cause
@@ -545,11 +545,14 @@ mod tests {
             .unwrap_err()
             .to_string()
         };
+        let run = |kind, cause, frames| run_at(Duration::ZERO, kind, cause, frames);
         let timed_out = io::ErrorKind::TimedOut;
         assert!(run(timed_out, None, 0).contains("no frame"));
         assert_eq!(run(timed_out, Some("undecodable"), 0), "undecodable");
         for cause in [None, Some("undecodable")] {
             assert!(run(timed_out, cause, 1).contains("no face detected"));
+            // The same after a hint has already shown the obstacle.
+            assert!(run_at(HINT_INTERVAL, timed_out, cause, 1).contains("no face detected"));
         }
         assert_eq!(run(io::ErrorKind::Other, Some("unplugged"), 1), "unplugged");
 
