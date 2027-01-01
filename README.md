@@ -1,6 +1,6 @@
 # Howdy Next
 
-Howdy Next brings facial authentication to Linux through PAM.
+Small and simple face authentication for Linux.
 
 [Arch Linux (AUR)](https://github.com/nathawatc/howdy-next/wiki#installation) ·
 [NixOS](https://github.com/nathawatc/howdy-next/wiki/NixOS) ·

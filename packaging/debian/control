@@ -22,10 +22,13 @@ Depends: ${misc:Depends}, ${shlibs:Depends}
 # The preview window loads these when it opens, the X11 ones only without Wayland.
 Recommends: libxkbcommon0
 Suggests: libx11-6, libxcursor1, libxi6
-Description: facial authentication for Linux through PAM
+Description: small and simple face authentication for Linux
  Howdy Next recognizes your face with a webcam or an infrared camera and lets
- PAM services accept it in place of a password. It does not check for liveness,
- so a photo can fool it. Keep password authentication available.
+ you log in without typing your password. It is designed to be small, does one
+ job, and keeps your face data on your computer.
+ .
+ It does not check for liveness, so a photo can fool it. Keep password
+ authentication available.
  .
  The package does not change any PAM service. See pam_howdy_next(8) for
  examples.
