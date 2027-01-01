@@ -21,7 +21,7 @@ use image::{Pixel, RgbImage};
 use rten::{
     DataType,
     Dimension::{Fixed, Symbolic},
-    Model, ValueType,
+    Model, ModelOptions, ValueType, op_registry,
 };
 use rten_tensor::{NdTensor, prelude::*};
 
@@ -119,8 +119,12 @@ impl Pipeline {
     }
 
     fn load(detector: Vec<u8>, recognizer: Vec<u8>) -> Result<Self, Error> {
-        let detector = Model::load(detector)?;
-        let recognizer = Model::load(recognizer)?;
+        // Link only the operators of the pinned models. Loading a model that needs another one fails.
+        let options = ModelOptions::with_ops(op_registry!(
+            Add, Clip, Conv, MaxPool, Relu, Reshape, Resize, Sigmoid, Transpose
+        ));
+        let detector = options.load(detector)?;
+        let recognizer = options.load(recognizer)?;
         let invalid = || Error::Invalid("unexpected face model inputs or outputs");
         let ([input], [rgb], [embedding]) = (
             detector.input_ids(),
