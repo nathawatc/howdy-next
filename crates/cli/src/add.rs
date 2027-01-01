@@ -41,13 +41,12 @@ pub fn enroll(
                 device,
                 video.rotate,
                 video.timeout,
-                video.warn_no_device,
                 video.dark_threshold,
                 Pipeline::installed()?,
             ))
         },
         || prompt_label(io::stdin().lock(), io::stderr().lock()),
-        |(device, rotate, timeout, warn, dark_threshold, pipeline)| {
+        |(device, rotate, timeout, dark_threshold, pipeline)| {
             {
                 let mut err = io::stderr().lock();
                 writeln!(
@@ -61,7 +60,7 @@ pub fn enroll(
                 )?;
                 err.flush()?;
             }
-            let mut camera = super::open_camera(&device, rotate, warn)?;
+            let mut camera = super::open_camera(&device, rotate, true)?;
             let start = Instant::now();
             capture(
                 timeout,

@@ -19,8 +19,7 @@ const REPORT_INTERVAL: Duration = Duration::from_millis(500);
 pub fn run(options: TestOptions, out: impl Write) -> Result<()> {
     let config = config()?;
     let video = config.video;
-    let (device, warn_no_device) =
-        select_device(options.device, video.device_path, video.warn_no_device)?;
+    let (device, configured) = select_device(options.device, video.device_path)?;
     let shot = options
         .snapshot
         .as_deref()
@@ -59,7 +58,7 @@ pub fn run(options: TestOptions, out: impl Write) -> Result<()> {
             "Press Q or Esc in the window, or Ctrl+C here, to quit; click to toggle slow mode."
         )?;
         out.flush()?;
-        let mut camera = open_camera(&device, video.rotate, warn_no_device)?;
+        let mut camera = open_camera(&device, video.rotate, configured)?;
         return preview.run(
             video.timeout,
             |slice| {
@@ -73,7 +72,7 @@ pub fn run(options: TestOptions, out: impl Write) -> Result<()> {
             diagnose,
         );
     }
-    let mut camera = open_camera(&device, video.rotate, warn_no_device)?;
+    let mut camera = open_camera(&device, video.rotate, configured)?;
     let next_frame = || {
         loop {
             let frame = camera.frame(video.timeout)?;
@@ -153,13 +152,12 @@ impl Strobe {
 fn select_device(
     override_device: Option<DevicePath>,
     configured: Option<DevicePath>,
-    warn_no_device: bool,
 ) -> Result<(DevicePath, bool)> {
     let from_config = override_device.is_none();
     let device = override_device
         .or(configured)
         .ok_or("no camera configured; set video.device_path or use --device")?;
-    Ok((device, from_config && warn_no_device))
+    Ok((device, from_config))
 }
 
 fn reference_entries(user: Option<UserName>) -> Result<Vec<Entry>> {
@@ -571,39 +569,31 @@ mod tests {
     fn device_override_omits_config_advice_on_missing_camera() {
         let override_dev: DevicePath = "/dev/video9".parse().unwrap();
         let configured_dev: DevicePath = "/dev/video2".parse().unwrap();
-        for (over, conf, warn_cfg, expect_warn) in [
+        for (over, conf, from_config) in [
             (
                 Some(override_dev.clone()),
                 Some(configured_dev.clone()),
-                true,
                 false,
             ),
-            (Some(override_dev.clone()), None, true, false),
-            (
-                Some(override_dev),
-                Some(configured_dev.clone()),
-                false,
-                false,
-            ),
-            (None, Some(configured_dev.clone()), true, true),
-            (None, Some(configured_dev), false, false),
+            (Some(override_dev), None, false),
+            (None, Some(configured_dev), true),
         ] {
             let chosen = over.clone().or_else(|| conf.clone());
-            let (device, warn) = select_device(over, conf, warn_cfg).unwrap();
+            let (device, configured) = select_device(over, conf).unwrap();
             assert_eq!(
                 Some(device.as_path()),
                 chosen.as_ref().map(DevicePath::as_path)
             );
-            assert_eq!(warn, expect_warn);
+            assert_eq!(configured, from_config);
             for kind in [io::ErrorKind::NotFound, io::ErrorKind::PermissionDenied] {
-                let err = crate::camera_error(&device, warn, &io::Error::new(kind, "cause"));
+                let err = crate::camera_error(&device, configured, &io::Error::new(kind, "cause"));
                 assert_eq!(
                     err.to_string().contains("video.device_path"),
-                    expect_warn && kind == io::ErrorKind::NotFound
+                    from_config && kind == io::ErrorKind::NotFound
                 );
             }
         }
-        assert!(select_device(None, None, true).is_err());
+        assert!(select_device(None, None).is_err());
     }
 
     #[test]

@@ -81,12 +81,13 @@ fn load_config<F>(
     Ok(Config::parse(&bytes)?)
 }
 
-fn open_camera(device: &DevicePath, rotate: Rotate, warn_no_device: bool) -> io::Result<Camera> {
-    Camera::open(device, rotate).map_err(|error| camera_error(device, warn_no_device, &error))
+/// `configured` is false for a device given on the command line.
+fn open_camera(device: &DevicePath, rotate: Rotate, configured: bool) -> io::Result<Camera> {
+    Camera::open(device, rotate).map_err(|error| camera_error(device, configured, &error))
 }
 
-fn camera_error(device: &DevicePath, warn_no_device: bool, error: &io::Error) -> io::Error {
-    let message = if warn_no_device && error.kind() == io::ErrorKind::NotFound {
+fn camera_error(device: &DevicePath, configured: bool, error: &io::Error) -> io::Error {
+    let message = if configured && error.kind() == io::ErrorKind::NotFound {
         "configured camera not found; check video.device_path"
     } else {
         "cannot open camera"
@@ -275,18 +276,18 @@ mod tests {
     use clap_complete::Shell;
 
     #[test]
-    fn missing_camera_hint_respects_the_configured_warning() {
+    fn only_a_missing_configured_camera_gets_config_advice() {
         for path in ["/dev/video1", "/dev/v4l/by-id/camera"] {
             let device = path.parse().unwrap();
-            for warn in [false, true] {
+            for configured in [false, true] {
                 for kind in [io::ErrorKind::NotFound, io::ErrorKind::PermissionDenied] {
-                    let error = camera_error(&device, warn, &io::Error::new(kind, "cause"));
+                    let error = camera_error(&device, configured, &io::Error::new(kind, "cause"));
                     let text = error.to_string();
                     assert_eq!(error.kind(), kind);
                     assert!(text.contains(path) && text.contains("cause"));
                     assert_eq!(
                         text.contains("video.device_path"),
-                        warn && kind == io::ErrorKind::NotFound
+                        configured && kind == io::ErrorKind::NotFound
                     );
                 }
             }

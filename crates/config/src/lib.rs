@@ -130,8 +130,6 @@ settings! {
         /// Turn the image if the camera is mounted sideways: 0 keeps it upright, 1 tries upright
         /// and both sides, 2 tries both sides, 3 turns it upside down.
         rotate: Rotate = Rotate::Upright,
-        /// Explain a missing camera in command-line errors.
-        warn_no_device: bool = true,
         /// Reject a face when more than this percentage of it is dark.
         dark_threshold: DarkThreshold = DarkThreshold::default(),
     }
@@ -393,7 +391,7 @@ mod tests {
             assert_eq!(config.video.timeout, Duration::from_secs(4));
             assert_eq!(config.video.rotate, Rotate::Upright);
             assert!((config.video.dark_threshold.percent() - 75.0).abs() < f64::EPSILON);
-            assert!(config.video.warn_no_device && !config.debug.end_report);
+            assert!(!config.debug.end_report);
         }
     }
 
@@ -453,7 +451,7 @@ mod tests {
     fn settings_are_typed_without_opening_devices() {
         for seconds in [1, 300] {
             let source = format!(
-                "[video]\ntimeout = {seconds}\ndevice_path = '/dev/v4l/by-id/test-camera'\nwarn_no_device = false\n[core]\ndisabled = true\nabort_if_ssh = false\nabort_if_lid_closed = false\ndetection_notice = true\nno_confirmation = true\n[debug]\nend_report = true"
+                "[video]\ntimeout = {seconds}\ndevice_path = '/dev/v4l/by-id/test-camera'\n[core]\ndisabled = true\nabort_if_ssh = false\nabort_if_lid_closed = false\ndetection_notice = true\nno_confirmation = true\n[debug]\nend_report = true"
             );
             let config = Config::parse(source.as_bytes()).unwrap();
             assert_eq!(config.video.timeout, Duration::from_secs(seconds));
@@ -461,7 +459,6 @@ mod tests {
                 config.video.device_path.unwrap().as_path(),
                 Path::new("/dev/v4l/by-id/test-camera")
             );
-            assert!(!config.video.warn_no_device);
             assert!(
                 config.core.disabled
                     && !config.core.abort_if_ssh
@@ -623,8 +620,8 @@ mod tests {
             "[core\n",
             "[core] x",
             "video.timeout = 4 garbage",
-            "[video]\ntimeout = 1\n[video]\nwarn_no_device = false",
-            "video.timeout = 1\n[video]\nwarn_no_device = false",
+            "[video]\ntimeout = 1\n[video]\nrotate = 0",
+            "video.timeout = 1\n[video]\nrotate = 0",
             "\u{feff}\u{feff}# double bom",
             " \u{feff}# non-leading bom",
             "video.unknown = 1",
