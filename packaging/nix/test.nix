@@ -32,7 +32,8 @@ self:
         users = "/var/lib/howdy-next/user-models"
         machine.succeed(f"echo damaged | install -m 600 /dev/stdin {users}/$(printf alice | b2sum | cut -d' ' -f1).bin")
         machine.fail("su - alice -c 'pamtester locker alice authenticate'")
-        machine.succeed("journalctl -b -t pamtester -g 'Face verification failed: invalid enrollment storage'")
+        # The journal may store the message only after pamtester exits.
+        machine.wait_until_succeeds("journalctl -b -t pamtester -g 'Face verification failed: invalid enrollment storage'", timeout=30)
 
     with subtest("The polkit helper can use cameras"):
         machine.succeed("systemctl show -P PrivateDevices polkit-agent-helper@test.service | grep -x no")
