@@ -43,8 +43,7 @@ pub enum Error {
     Invalid(&'static str),
 }
 
-/// From darkest to brightest.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Brightness {
     Black,
     Dark,

@@ -189,11 +189,13 @@ fn prompt_label(input: impl BufRead, mut output: impl Write) -> Result<Option<St
     Ok(Some(label))
 }
 
-/// The template of the only face in a frame, if it is good enough to enroll.
+/// The template of the only face in a frame, or why it is not good enough to enroll.
+type Sample = std::result::Result<Embedding, Obstacle>;
+
 fn examine<F: ExactSizeIterator<Item = Located>>(
     brightness: &Brightness,
     detect: impl FnOnce() -> std::result::Result<F, VisionError>,
-) -> std::result::Result<std::result::Result<Embedding, Obstacle>, VisionError> {
+) -> std::result::Result<Sample, VisionError> {
     if *brightness == Brightness::Black {
         return Ok(Err(Obstacle::BlackFrame));
     }
@@ -224,12 +226,7 @@ fn examine<F: ExactSizeIterator<Item = Located>>(
 fn capture<F>(
     mut elapsed: impl FnMut() -> Duration,
     mut read_frame: impl FnMut(Duration) -> Result<F>,
-    mut examine: impl FnMut(
-        F,
-    ) -> std::result::Result<
-        std::result::Result<Embedding, Obstacle>,
-        VisionError,
-    >,
+    mut examine: impl FnMut(F) -> std::result::Result<Sample, VisionError>,
     mut hint: impl FnMut(Obstacle),
 ) -> Result<Embedding> {
     // Every sample here agrees with every other one.
@@ -414,9 +411,7 @@ mod tests {
     }
 
     /// Run a 30 fps camera whose frame number `n` shows `view(n)`. Returns the time it took too.
-    fn film(
-        mut view: impl FnMut(u32) -> std::result::Result<Embedding, Obstacle>,
-    ) -> (Result<Embedding>, Duration, Vec<Obstacle>) {
+    fn film(mut view: impl FnMut(u32) -> Sample) -> (Result<Embedding>, Duration, Vec<Obstacle>) {
         let now = Cell::new(Duration::ZERO);
         let mut frames = 0;
         let mut hints = Vec::new();
