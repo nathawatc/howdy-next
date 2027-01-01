@@ -49,15 +49,7 @@ in
       "f /var/lib/howdy-next/user-models/.writers.lock 0600 root root -"
     ];
 
-    # The same settings as crates/xtask/10-howdy-next.conf.
-    systemd.services."polkit-agent-helper@" = lib.mkIf config.security.polkit.enable {
-      serviceConfig = {
-        PrivateDevices = false;
-        DeviceAllow = [
-          "char-video4linux rw"
-          "/dev/uinput rw"
-        ];
-      };
-    };
+    # Load the package's drop-in, which lets polkit's authentication helper use the camera.
+    systemd.packages = [ cfg.package ];
   };
 }
