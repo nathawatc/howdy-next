@@ -36,11 +36,18 @@ fn main() -> ExitCode {
     }
 }
 
+const QUOTES: [char; 3] = ['"', '\'', '\\'];
+
 fn diagnostic(mut err: impl Write, error: &dyn std::error::Error) -> io::Result<()> {
     write!(err, "howdy-next: ")?;
     // TOML errors include the rejected source line, including any terminal controls.
     for line in error.to_string().lines() {
-        writeln!(err, "{}", line.escape_debug())?;
+        // Quotes and backslashes are harmless, and escaping them would misquote the message.
+        for part in line.split_inclusive(QUOTES) {
+            let (text, quote) = part.split_at(part.trim_end_matches(QUOTES).len());
+            write!(err, "{}{quote}", text.escape_debug())?;
+        }
+        writeln!(err)?;
     }
     Ok(())
 }
@@ -297,6 +304,23 @@ mod tests {
                 .unwrap()
                 .contains("line 2, column")
         );
+    }
+
+    #[test]
+    fn diagnostics_show_quotes_as_written() {
+        for (text, expected) in [
+            (
+                r#"no enrollment for "alice""#,
+                r#"no enrollment for "alice""#,
+            ),
+            (r"a\b 'c' \\", r"a\b 'c' \\"),
+            ("\"\x1b[31m\u{202e}\"", r#""\u{1b}[31m\u{202e}""#),
+        ] {
+            let mut stderr = Vec::new();
+            diagnostic(&mut stderr, &io::Error::other(text)).unwrap();
+            let stderr = String::from_utf8(stderr).unwrap();
+            assert_eq!(stderr, format!("howdy-next: {expected}\n"));
+        }
     }
 
     #[test]
