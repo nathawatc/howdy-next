@@ -37,7 +37,8 @@ Howdy Next recognizes your face with a webcam or an infrared camera and lets
 you log in without typing your password. It is designed to be small, does one
 job, and keeps your face data on your computer.
 
-It does not check for liveness, so a photo can fool it. Keep password
+A photo or a screen can fool an RGB webcam. Use an infrared camera when
+possible. It is harder to fool, but not impossible. Keep password
 authentication available.
 
 The package does not change any PAM service. See pam_howdy_next(8) for examples.

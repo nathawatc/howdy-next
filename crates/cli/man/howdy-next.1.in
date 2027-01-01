@@ -56,8 +56,10 @@ Face enrollments.
 .SH "EXIT STATUS"
 Returns 0 on success and nonzero on error.
 .SH "SECURITY NOTES"
-A photo or screen can fool an RGB webcam.
-Howdy compares faces without checking for liveness, even with an infrared camera.
+A photo or a screen can fool an RGB webcam.
+Use an infrared (IR) camera when possible: screens do not reproduce IR light, and printed photos
+often look wrong in it.
+This makes fooling Howdy harder, not impossible, because it does not check for liveness.
 Keep password authentication available.
 Keep config and model paths root-controlled.
 .SH AUTHOR

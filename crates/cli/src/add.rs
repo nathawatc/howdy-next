@@ -84,7 +84,7 @@ pub fn enroll(
                 let mut err = io::stderr().lock();
                 writeln!(
                     err,
-                    "Neither RGB nor IR proves liveness. Keep password fallback available."
+                    "An IR camera is harder to fool than an RGB one, but neither proves liveness. Keep password fallback available."
                 )?;
                 writeln!(
                     err,

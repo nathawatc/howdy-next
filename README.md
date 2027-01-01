@@ -8,8 +8,10 @@ Small and simple face authentication for Linux.
 [Troubleshooting](https://github.com/nathawatc/howdy-next/wiki/Troubleshooting)
 
 > [!WARNING]
-> A photo or screen can fool an RGB webcam. Howdy does not check for liveness,
-> even with an infrared camera. Keep password authentication available.
+> A photo or a screen can fool an RGB webcam. Use an infrared (IR) camera when
+> possible: screens do not reproduce IR light, and printed photos often look
+> wrong in it. This makes fooling Howdy harder, not impossible, because it does
+> not check for liveness. Keep password authentication available.
 
 ## Install from Source
 
