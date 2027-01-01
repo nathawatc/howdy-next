@@ -46,7 +46,7 @@ its paths to the `dist` command:
 | --- | --- |
 | Arch Linux | `prefix=/usr libexecdir=lib` |
 | Fedora | `prefix=/usr libdir=lib64` |
-| Debian, Ubuntu | `prefix=/usr libdir=lib/x86_64-linux-gnu` |
+| Debian, Ubuntu | `prefix=/usr libdir=lib/$(gcc -print-multiarch)` |
 
 [build.rs](crates/files/build.rs) lists the other paths and the defaults.
 
