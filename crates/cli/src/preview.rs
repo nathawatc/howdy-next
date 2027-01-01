@@ -537,7 +537,7 @@ mod tests {
         prepare().unwrap();
         let pipeline = howdy_next_vision::Pipeline::installed().unwrap();
         let (stream, peer) = UnixStream::pair().unwrap();
-        let mut command = Command::new("/usr/bin/cat");
+        let mut command = Command::new("cat");
         command
             .stdin(Stdio::from(OwnedFd::from(peer)))
             .stdout(Stdio::null());

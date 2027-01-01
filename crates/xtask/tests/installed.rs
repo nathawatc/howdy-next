@@ -4,17 +4,20 @@
 //! host's files, camera, uinput and PAM configuration stay untouched. It needs subordinate UID
 //! ranges and util-linux 2.41 or newer.
 //!
+//! No path of a distribution matters. Howdy Next gets a prefix of its own, and the tools come from
+//! PATH.
+//!
 //! Most checks start an ignored test of another crate under the account, configuration, system call
 //! filter or terminal that it needs.
 
 use howdy_next_files::UserName;
 use rustix::{
     fs::{Mode, symlink},
-    mount::{MountFlags, mount, mount_bind},
+    mount::{MountFlags, mount, mount_bind, mount_bind_recursive},
     process::umask,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env,
     ffi::CStr,
     fs::{self, Permissions},
@@ -25,9 +28,8 @@ use std::{
 };
 
 const STAGE: &str = "HOWDY_NEXT_TEST_STAGE";
-const ROOT: &str = "/mnt";
 const HOST: &str = env!("XTASK_TARGET");
-const LIBEXEC: &str = "usr/libexec/howdy-next";
+const LIBEXEC: &str = "howdy/libexec/howdy-next";
 const USERS: &str = "var/lib/howdy-next/user-models";
 const CONFIG: &str = "etc/howdy-next/config.toml";
 const GOOD_CONFIG: &str = "core.abort_if_lid_closed = false\n";
@@ -41,19 +43,23 @@ const MODELS: [&str; 2] = ["face_detection_yunet_2026may.onnx", "MobileFaceNet.o
 
 /// Accounts of the throwaway root, from UID 1000, named after the state of their enrollment.
 const ACCOUNTS: [&str; 5] = ["ready", "missing", "empty", "public", "foreign"];
-const AS_ROOT: &str = "/usr/bin/setpriv --reuid 0 --regid 0 --clear-groups";
-const AS_READY: &str = "/usr/bin/setpriv --reuid 1000 --regid 1000 --clear-groups";
-const FILTERED: &str = "/usr/bin/setpriv --no-new-privs --seccomp-filter /deny.bpf";
+/// Programs that the checks run from `/tools`.
+const TOOLS: [&str; 8] = [
+    "cat", "cmp", "env", "grep", "script", "setpriv", "sleep", "timeout",
+];
+const AS_ROOT: &str = "/tools/setpriv --reuid 0 --regid 0 --clear-groups";
+const AS_READY: &str = "/tools/setpriv --reuid 1000 --regid 1000 --clear-groups";
+const FILTERED: &str = "/tools/setpriv --no-new-privs --seccomp-filter /deny.bpf";
 
 /// Exits with the code after it, but only if PAM passed the right argument and descriptors.
 const COMPARE_FIXTURE: &str = r#"#!/bin/sh
 fd=/proc/self/fd
 test "$*" = --compare && test -S $fd/2 && test -S $fd/3 && ! test $fd/2 -ef $fd/3 &&
-	/usr/bin/cmp -s $fd/4 /etc/howdy-next/config.toml &&
-	test "$(/usr/bin/cat $fd/5)" = fixture && exit "#;
+	/tools/cmp -s $fd/4 /etc/howdy-next/config.toml &&
+	test "$(/tools/cat $fd/5)" = fixture && exit "#;
 /// `pam_exec` passes the token on standard input without a newline.
 const VERIFY_FIXTURE: &str =
-    "#!/bin/sh\nexec 3<&0\nprintf fixture-secret | cmp -s - /proc/self/fd/3\n";
+    "#!/bin/sh\nexec 3<&0\nprintf fixture-secret | /tools/cmp -s - /proc/self/fd/3\n";
 
 /// Every installed file with its mode, and the directories that are not 0755.
 const INSTALLED: [(&str, u32); 24] = [
@@ -61,36 +67,39 @@ const INSTALLED: [(&str, u32); 24] = [
     ("etc/howdy-next/config.toml", 0o640),
     ("var/lib/howdy-next/user-models", 0o700),
     ("var/lib/howdy-next/user-models/.writers.lock", 0o600),
-    ("usr/bin/howdy-next", 0o755),
-    ("usr/libexec/howdy-next/howdy-next-auth-helper", 0o4755),
-    ("usr/libexec/howdy-next/howdy-next-compare", 0o755),
-    ("usr/lib/security/pam_howdy_next.so", 0o755),
+    ("howdy/bin/howdy-next", 0o755),
+    ("howdy/libexec/howdy-next/howdy-next-auth-helper", 0o4755),
+    ("howdy/libexec/howdy-next/howdy-next-compare", 0o755),
+    ("howdy/lib/security/pam_howdy_next.so", 0o755),
     (
-        "usr/share/howdy-next/models/face_detection_yunet_2026may.onnx",
+        "howdy/share/howdy-next/models/face_detection_yunet_2026may.onnx",
         0o644,
     ),
-    ("usr/share/howdy-next/models/MobileFaceNet.onnx", 0o644),
-    ("usr/share/locale/ru/LC_MESSAGES/howdy-next.mo", 0o644),
-    ("usr/share/locale/th/LC_MESSAGES/howdy-next.mo", 0o644),
-    ("usr/share/locale/vi/LC_MESSAGES/howdy-next.mo", 0o644),
-    ("usr/share/man/man1/howdy-next.1", 0o644),
-    ("usr/share/man/man5/howdy-next.toml.5", 0o644),
-    ("usr/share/man/man8/pam_howdy_next.8", 0o644),
-    ("usr/share/licenses/howdy-next/LICENSE", 0o644),
+    ("howdy/share/howdy-next/models/MobileFaceNet.onnx", 0o644),
+    ("howdy/share/locale/ru/LC_MESSAGES/howdy-next.mo", 0o644),
+    ("howdy/share/locale/th/LC_MESSAGES/howdy-next.mo", 0o644),
+    ("howdy/share/locale/vi/LC_MESSAGES/howdy-next.mo", 0o644),
+    ("howdy/share/man/man1/howdy-next.1", 0o644),
+    ("howdy/share/man/man5/howdy-next.toml.5", 0o644),
+    ("howdy/share/man/man8/pam_howdy_next.8", 0o644),
+    ("howdy/share/licenses/howdy-next/LICENSE", 0o644),
     (
-        "usr/share/licenses/howdy-next/MOBILEFACENET-APACHE-2.0.txt",
+        "howdy/share/licenses/howdy-next/MOBILEFACENET-APACHE-2.0.txt",
         0o644,
     ),
     (
-        "usr/share/licenses/howdy-next/THIRD_PARTY_NOTICES.md",
+        "howdy/share/licenses/howdy-next/THIRD_PARTY_NOTICES.md",
         0o644,
     ),
-    ("usr/share/licenses/howdy-next/YUNET-MIT.txt", 0o644),
-    ("usr/share/bash-completion/completions/howdy-next", 0o644),
-    ("usr/share/zsh/site-functions/_howdy-next", 0o644),
-    ("usr/share/fish/vendor_completions.d/howdy-next.fish", 0o644),
+    ("howdy/share/licenses/howdy-next/YUNET-MIT.txt", 0o644),
+    ("howdy/share/bash-completion/completions/howdy-next", 0o644),
+    ("howdy/share/zsh/site-functions/_howdy-next", 0o644),
     (
-        "usr/lib/systemd/system/polkit-agent-helper@.service.d/10-howdy-next.conf",
+        "howdy/share/fish/vendor_completions.d/howdy-next.fish",
+        0o644,
+    ),
+    (
+        "howdy/lib/systemd/system/polkit-agent-helper@.service.d/10-howdy-next.conf",
         0o644,
     ),
 ];
@@ -124,13 +133,14 @@ fn build(stage: &Path) {
     let target = workspace.join("target");
     let mut dist = Command::new(env!("CARGO_BIN_EXE_xtask"));
     dist.current_dir(workspace)
-        .args(["dist", "prefix=/usr"])
+        .args(["dist", "prefix=/howdy"])
         .env("CARGO_TARGET_DIR", &target);
     if let Some(models) = env::var_os("HOWDY_NEXT_MODEL_DIR") {
         dist.arg("--models").arg(models);
     }
     assert!(dist.status().unwrap().success(), "xtask dist failed");
     fs::create_dir(stage.join("dist")).unwrap();
+    fs::create_dir(stage.join("root")).unwrap();
     for entry in fs::read_dir(target.join("dist")).unwrap() {
         let entry = entry.unwrap();
         fs::copy(entry.path(), stage.join("dist").join(entry.file_name())).unwrap();
@@ -143,7 +153,7 @@ fn build(stage: &Path) {
             .args(["--offline", "--locked", "--message-format=json"])
             .env("CARGO_TARGET_DIR", &target)
             .env("CARGO_BUILD_TARGET", HOST)
-            .env("HOWDY_NEXT_INSTALL_prefix", "/usr")
+            .env("HOWDY_NEXT_INSTALL_prefix", "/howdy")
             .stderr(Stdio::inherit())
             .output()
             .unwrap();
@@ -196,8 +206,13 @@ fn inside(stage: &Path) {
     assert!(checks.failed.is_empty(), "failed: {:?}", checks.failed);
 }
 
+/// The throwaway root, in the stage directory because not every system has /mnt.
+fn root() -> PathBuf {
+    Path::new(&env::var_os(STAGE).unwrap()).join("root")
+}
+
 fn at(path: &str) -> PathBuf {
-    Path::new(ROOT).join(path)
+    root().join(path)
 }
 
 /// Write a file with an exact mode, whatever it had before.
@@ -230,38 +245,63 @@ fn mount_root() {
         "etc/howdy-next",
         USERS,
         LIBEXEC,
-        "usr/bin",
-        "usr/lib",
-        "usr/share/howdy-next/models",
+        "tools",
+        "howdy/share/howdy-next/models",
     ] {
         fs::create_dir_all(at(directory)).unwrap();
     }
     set_mode("tmp", 0o1777);
     set_mode("dev/shm", 0o1777);
     set_mode(USERS, 0o700);
-    for (link, target) in [
-        ("bin", "usr/bin"),
-        ("lib", "usr/lib"),
-        ("lib64", "usr/lib64"),
-        ("dev/ptmx", "pts/ptmx"),
-    ] {
-        symlink(target, at(link)).unwrap();
-    }
-    mount_bind("/usr/bin", at("usr/bin")).unwrap();
-    mount_bind("/usr/lib", at("usr/lib")).unwrap();
-    // On Debian and Fedora this is a separate directory with the program loader.
-    if fs::symlink_metadata("/usr/lib64").is_ok_and(|info| info.is_dir()) {
-        fs::create_dir(at("usr/lib64")).unwrap();
-        mount_bind("/usr/lib64", at("usr/lib64")).unwrap();
-    } else {
-        symlink("lib", at("usr/lib64")).unwrap();
-    }
+    symlink("pts/ptmx", at("dev/ptmx")).unwrap();
+    mount_system();
     for node in ["dev/null", "dev/zero", "dev/full", "dev/urandom", "dev/tty"] {
         fs::write(at(node), "").unwrap();
         mount_bind(Path::new("/").join(node), at(node)).unwrap();
     }
     new("devpts", "dev/pts", c"newinstance,ptmxmode=0666");
     new("proc", "proc", c"");
+}
+
+/// Link the tools in `/tools`, and mount the top directories that hold them and the libraries.
+fn mount_system() {
+    let path = env::var_os("PATH").unwrap();
+    let mut files = vec![PathBuf::from("/bin/sh")];
+    for tool in TOOLS {
+        let found = env::split_paths(&path)
+            .find_map(|directory| fs::canonicalize(directory.join(tool)).ok())
+            .unwrap_or_else(|| panic!("{tool} is not in PATH"));
+        symlink(&found, at("tools").join(tool)).unwrap();
+        files.push(found);
+    }
+    // The libraries of this process, but not the test itself, which can be in a home directory.
+    let this = env::current_exe().unwrap();
+    let maps = fs::read_to_string("/proc/self/maps").unwrap();
+    let mapped = maps
+        .lines()
+        .filter(|line| line.contains(" r-xp "))
+        .filter_map(|line| line.find('/').map(|at| PathBuf::from(&line[at..])));
+    files.extend(mapped.filter(|file| *file != this));
+
+    let mut tops: BTreeSet<_> = files
+        .iter()
+        .filter_map(|file| file.components().nth(1))
+        .map(|top| Path::new("/").join(top))
+        .collect();
+    // Such as /lib64, which the program loader can need.
+    let entries = fs::read_dir("/")
+        .unwrap()
+        .map(|entry| entry.unwrap().path());
+    tops.extend(entries.filter(|path| path.is_symlink()));
+    for top in tops {
+        let target = at(top.file_name().unwrap().to_str().unwrap());
+        if let Ok(link) = fs::read_link(&top) {
+            symlink(link, target).unwrap();
+        } else {
+            fs::create_dir(&target).unwrap();
+            mount_bind_recursive(&top, target).unwrap();
+        }
+    }
 }
 
 fn enrollment(account: &str) -> String {
@@ -340,7 +380,8 @@ fn one_passed(success: bool, output: &str) -> Result<(), String> {
 fn chroot(command: &str) -> Command {
     let mut chroot = Command::new("chroot");
     chroot
-        .args([ROOT, "/usr/bin/env", "-i", "PATH=/usr/bin"])
+        .arg(root())
+        .args(["/tools/env", "-i", "PATH=/tools"])
         .args(command.split_whitespace());
     chroot
 }
@@ -362,7 +403,7 @@ fn helper(checks: &mut Checks) {
             "installed_helper_executable_matrix",
             &format!(
                 "HOWDY_NEXT_HELPER_USER={account} HOWDY_NEXT_HELPER_EXPECT={expected} \
-                 /usr/bin/setpriv --reuid {uid} --regid {uid} --clear-groups /t/helper"
+                 /tools/setpriv --reuid {uid} --regid {uid} --clear-groups /t/helper"
             ),
         );
     };
@@ -387,7 +428,7 @@ fn worker(checks: &mut Checks, stage: &Path) {
     for model in MODELS {
         let bytes = fs::read(stage.join("dist").join(model)).unwrap();
         put(
-            &format!("usr/share/howdy-next/models/{model}"),
+            &format!("howdy/share/howdy-next/models/{model}"),
             bytes,
             0o644,
         );
@@ -416,7 +457,7 @@ fn sessions(checks: &mut Checks, stage: &Path) {
         ("pam-session-user", AS_READY.to_owned()),
         (
             "pam-session-reaping-host",
-            format!("EXPECT_HOST_REAP=1 /usr/bin/env --ignore-signal=CHLD {AS_READY}"),
+            format!("EXPECT_HOST_REAP=1 /tools/env --ignore-signal=CHLD {AS_READY}"),
         ),
     ] {
         checks.run(label, "tests::installed_session", &format!("{host} /t/pam"));
@@ -424,7 +465,7 @@ fn sessions(checks: &mut Checks, stage: &Path) {
 
     let locales = Command::new("locale").arg("-a").output().unwrap();
     if text(&locales).lines().any(|name| name == "th_TH.utf8") {
-        let directory = "usr/share/locale/th/LC_MESSAGES";
+        let directory = "howdy/share/locale/th/LC_MESSAGES";
         fs::create_dir_all(at(directory)).unwrap();
         let catalog = fs::read(stage.join("dist/th.mo")).unwrap();
         put(&format!("{directory}/howdy-next.mo"), catalog, 0o644);
@@ -576,7 +617,7 @@ fn authentication(checks: &mut Checks, stage: &Path) {
     stack(
         "pam-setuid-caller",
         "ssh-process",
-        "SSH_CONNECTION= /usr/bin/setpriv --ruid 1001 /t/pam",
+        "SSH_CONNECTION= /tools/setpriv --ruid 1001 /t/pam",
     );
     configure("[core]\ndisabled = 1\n");
     stack("pam-stack-invalid-config", "invalid-config", "/t/pam");
@@ -617,7 +658,7 @@ fn prompt(expected: &str, answers: &[&str]) -> Result<(), String> {
     let test = "abi::tests::prompt_integration::installed_prompt_token_flow";
     let mut child = chroot(&format!(
         "HOWDY_PAM_CHROOT=1 EXPECT_COMPARE_EXIT={expected} \
-         /usr/bin/timeout 60 /usr/bin/script -qec"
+         /tools/timeout 60 /tools/script -qec"
     ))
     .arg(format!("/t/pam --nocapture --ignored --exact {test}"))
     .arg("/dev/null")
@@ -660,7 +701,7 @@ fn installer(stage: &Path) -> Result<(), String> {
     let config = destination.join(CONFIG);
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     symlink("/dev/null", &config).unwrap();
-    let refused = !xtask("install").status.success() && !destination.join("usr").exists();
+    let refused = !xtask("install").status.success() && !destination.join("howdy").exists();
     ensure(refused, "accepted a symlinked config.toml")?;
     fs::remove_dir_all(&destination).unwrap();
 
@@ -699,14 +740,14 @@ fn installer(stage: &Path) -> Result<(), String> {
     fs::rename(at("tmp/kept.bin"), &kept).unwrap();
 
     let read = |path: &str| fs::read_to_string(destination.join(path)).unwrap();
-    let page = read("usr/share/man/man1/howdy-next.1");
+    let page = read("howdy/share/man/man1/howdy-next.1");
     let title = page.lines().find(|line| line.starts_with(".TH "));
     ensure(title.is_some_and(has_date), "howdy-next(1) has no date")?;
-    let zsh = Command::new(destination.join("usr/bin/howdy-next"))
+    let zsh = Command::new(destination.join("howdy/bin/howdy-next"))
         .args(["completions", "zsh"])
         .output()
         .unwrap();
-    let same = text(&zsh) == read("usr/share/zsh/site-functions/_howdy-next");
+    let same = text(&zsh) == read("howdy/share/zsh/site-functions/_howdy-next");
     ensure(same, "the zsh completions differ from the program")?;
 
     succeed("uninstall")?;
@@ -714,7 +755,7 @@ fn installer(stage: &Path) -> Result<(), String> {
     let left: Vec<_> = tree(&destination)
         .into_iter()
         .filter(|(path, info)| {
-            path.starts_with("usr/") && !info.is_dir() || path.ends_with(".service.d")
+            path.starts_with("howdy/") && !info.is_dir() || path.ends_with(".service.d")
         })
         .collect();
     ensure(left.is_empty(), &format!("not uninstalled: {left:?}"))

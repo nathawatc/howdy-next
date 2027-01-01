@@ -242,7 +242,7 @@ fn installed_session() {
     if root {
         for (suffix, expected) in [
             ("exit 7", "abnormal exit"),
-            ("exec 3>&-; exec /bin/sleep 30", "timed out"),
+            ("exec 3>&-; exec /tools/sleep 30", "timed out"),
         ] {
             let script = CString::new(format!(
                 "{} open root || exit 1; {suffix}",

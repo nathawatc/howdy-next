@@ -93,7 +93,7 @@ jobs:
       # Nothing is installed here, so the paths of each distribution do not matter. The installed
       # tests use the same prefix, which avoids a second release build.
       - name: Build the release and download the models
-        run: cargo xtask dist prefix=/usr
+        run: cargo xtask dist prefix=/howdy
       - name: Test
         run: cargo test --workspace --all-targets --locked
       # Containers do not allow the nested user namespace that this needs.
