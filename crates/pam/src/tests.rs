@@ -92,7 +92,7 @@ fn denied_host_waits_prevent_launch() {
     .unwrap_err();
     assert_eq!(error.raw_os_error(), Some(libc::EPERM));
     // The worker is not installed yet, so reaching exec would return ENOENT.
-    let session = Session::load(c"root", |_| {})
+    let session = Session::load(&"root".parse().unwrap(), |_| {})
         .unwrap()
         .with_environment(|_| false, |_| false, |_| {})
         .unwrap();
@@ -213,10 +213,10 @@ fn timeout_cancellation_and_unwind_cleanup_reap_only_the_tracked_child() {
 #[ignore = "isolated installed root fixture with helper, shell and synthetic accounts"]
 fn installed_session() {
     let root = rustix::process::geteuid().is_root();
-    let name = if root { c"root" } else { c"ready" };
+    let user = if root { "root" } else { "ready" }.parse().unwrap();
     for _ in 0..2 {
         let mut logs = Vec::new();
-        let session = Session::load(name, |line| logs.push(line.to_owned())).unwrap();
+        let session = Session::load(&user, |line| logs.push(line.to_owned())).unwrap();
         if std::env::var_os("EXPECT_HOST_REAP").is_some() {
             assert!(logs.iter().any(|line| line.contains("reaped")), "{logs:?}");
         } else {
@@ -226,7 +226,7 @@ fn installed_session() {
             session.into_eligible(|key| key == c"SSH_CONNECTION", |_| panic!("lid diagnostic")),
             Err(Unavailable::Ssh)
         ));
-        let eligible = Session::load(name, |_| {})
+        let eligible = Session::load(&user, |_| {})
             .unwrap()
             .with_environment(|_| false, |_| false, |_| panic!("lid diagnostic"))
             .unwrap();
@@ -238,16 +238,6 @@ fn installed_session() {
         let file = eligible.enrollment;
         assert_eq!(file.read().unwrap(), b"fixture");
         assert!(file.as_fd().as_raw_fd() > 2);
-    }
-    for _ in 0..2 {
-        if root {
-            assert!(matches!(
-                Session::load(c"../bad", |_| {}).unwrap().files.enrollment,
-                howdy_next_runtime::Enrollment::InvalidUser
-            ));
-        } else {
-            assert!(Session::load(c"root", |_| {}).is_err());
-        }
     }
     if root {
         for (suffix, expected) in [
@@ -273,5 +263,7 @@ fn installed_session() {
             ));
             assert!(logs.iter().any(|s| s.contains(expected)), "{logs:?}");
         }
+    } else {
+        assert!(Session::load(&"root".parse().unwrap(), |_| {}).is_err());
     }
 }

@@ -17,7 +17,7 @@ use howdy_next_files::{AUTH_HELPER, UserName};
 use howdy_next_runtime::{OPEN_COMMAND, Receiver, RuntimeFiles};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::{
-    ffi::CStr,
+    ffi::{CStr, CString},
     io,
     time::{Duration, Instant},
 };
@@ -33,21 +33,15 @@ impl Session {
     ///
     /// # Errors
     /// Fails if runtime access, the helper protocol or configuration validation fails.
-    pub fn load(name: &CStr, log: impl FnMut(&str)) -> io::Result<Self> {
-        let user = name.to_str().ok().and_then(|s| s.parse::<UserName>().ok());
+    pub fn load(user: &UserName, log: impl FnMut(&str)) -> io::Result<Self> {
         let files = if rustix::process::geteuid().is_root() {
             // PAM's target need not be the real UID that the helper authorizes.
-            RuntimeFiles::open(user.as_ref())?
+            RuntimeFiles::open(user)?
         } else {
-            if user.is_none() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "invalid helper account",
-                ));
-            }
+            let name = CString::new(user.as_str())?;
             open_through_helper(
                 AUTH_HELPER,
-                &[OPEN_COMMAND, name],
+                &[OPEN_COMMAND, &name],
                 Instant::now() + Duration::from_secs(10),
                 log,
             )?

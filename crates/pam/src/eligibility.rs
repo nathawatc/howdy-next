@@ -85,7 +85,6 @@ fn evaluate(
     }
     match enrollment {
         Enrollment::Ready(file) => Ok(file),
-        Enrollment::InvalidUser => Err(Unavailable::InvalidUser),
         Enrollment::Missing => Err(Unavailable::MissingEnrollment),
         Enrollment::InvalidStorage(e) => Err(Unavailable::InvalidStorage(e)),
     }
@@ -134,7 +133,7 @@ mod tests {
         ));
         policy.disabled = false;
         assert!(matches!(
-            evaluate(&policy, Enrollment::InvalidUser, || true, unexpected),
+            evaluate(&policy, Enrollment::Missing, || true, unexpected),
             Err(Unavailable::Ssh)
         ));
         policy.abort_if_ssh = false;
@@ -146,10 +145,6 @@ mod tests {
         assert!(matches!(
             evaluate(&policy, Enrollment::Missing, unexpected, unexpected),
             Err(Unavailable::MissingEnrollment)
-        ));
-        assert!(matches!(
-            evaluate(&policy, Enrollment::InvalidUser, unexpected, unexpected),
-            Err(Unavailable::InvalidUser)
         ));
         let invalid = Enrollment::InvalidStorage(io::Error::from_raw_os_error(libc::EACCES));
         assert!(

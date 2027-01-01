@@ -40,7 +40,6 @@ pub const COMPARE_ARGUMENT: &CStr = c"--compare";
 pub enum Enrollment {
     Ready(EnrollmentFile),
     Missing,
-    InvalidUser,
     InvalidStorage(io::Error),
 }
 
@@ -51,29 +50,29 @@ pub struct RuntimeFiles {
 }
 
 impl RuntimeFiles {
-    /// Open the installed configuration first. Only root PAM may supply an invalid account.
+    /// Open the installed configuration first.
     ///
     /// # Errors
     /// A configuration open error prevents enrollment lookup and helper publication.
-    pub fn open(user: Option<&UserName>) -> io::Result<Self> {
+    pub fn open(user: &UserName) -> io::Result<Self> {
         Self::open_with(ConfigFile::open(), user, EnrollmentFile::open)
     }
 
     fn open_with(
         config: io::Result<ConfigFile>,
-        user: Option<&UserName>,
+        user: &UserName,
         lookup: impl FnOnce(&UserName) -> io::Result<EnrollmentFile>,
     ) -> io::Result<Self> {
         let config =
             config.map_err(|e| io::Error::new(e.kind(), format!("open config.toml: {e}")))?;
-        let enrollment = user.map_or(Enrollment::InvalidUser, |user| match lookup(user) {
+        let enrollment = match lookup(user) {
             Ok(file) => Enrollment::Ready(file),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Enrollment::Missing,
             Err(e) => Enrollment::InvalidStorage(io::Error::new(
                 e.kind(),
                 format!("open enrollment {}: {e}", user.filename()),
             )),
-        });
+        };
         Ok(Self { config, enrollment })
     }
 }
@@ -96,7 +95,7 @@ impl HelperChannel {
     /// # Errors
     /// Returns an error if configuration is unavailable or publication fails.
     pub fn send_for(self, user: &UserName, diagnostic: impl FnOnce(&io::Error)) -> io::Result<()> {
-        self.publish(RuntimeFiles::open(Some(user)), diagnostic)
+        self.publish(RuntimeFiles::open(user), diagnostic)
     }
 
     fn publish(
@@ -114,7 +113,6 @@ impl HelperChannel {
                 diagnostic(&error);
                 send(&self.0, b"DI", &[config])
             }
-            Enrollment::InvalidUser => Err(invalid()),
         }
         .map_err(|e| io::Error::new(e.kind(), format!("send runtime descriptors: {e}")))
     }

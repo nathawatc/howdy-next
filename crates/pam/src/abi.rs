@@ -90,7 +90,11 @@ impl Pam<'_> {
                 return status;
             }
         };
-        let session = match Session::load(&name, |text| self.log(libc::LOG_WARNING, text)) {
+        // Check before opening anything, so that root and other hosts give the same answer.
+        let Some(user) = name.to_str().ok().and_then(|name| name.parse().ok()) else {
+            return self.unavailable(&Unavailable::InvalidUser);
+        };
+        let session = match Session::load(&user, |text| self.log(libc::LOG_WARNING, text)) {
             Ok(session) => session,
             Err(error) => {
                 self.log(libc::LOG_ERR, &load_failure(&error));

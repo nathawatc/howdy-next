@@ -140,9 +140,8 @@ fn failed_config_prevents_lookup_and_publication() {
     ] {
         let (rx, tx) = Receiver::pair().unwrap();
         let channel = HelperChannel::adopt(tx).unwrap();
-        let opened = RuntimeFiles::open_with(Err(kind.into()), Some(&user), |_| {
-            panic!("enrollment lookup")
-        });
+        let opened =
+            RuntimeFiles::open_with(Err(kind.into()), &user, |_| panic!("enrollment lookup"));
         let error = channel
             .publish(opened, |_| panic!("storage warning"))
             .unwrap_err();
@@ -155,8 +154,6 @@ fn failed_config_prevents_lookup_and_publication() {
 #[test]
 #[ignore = "isolated root fixture with installed config and ready, missing, empty, public and foreign accounts"]
 fn installed_root_and_helper_agree() {
-    let direct = RuntimeFiles::open(None).unwrap();
-    assert!(matches!(direct.enrollment, Enrollment::InvalidUser));
     for (name, cause) in [
         ("ready", None),
         ("missing", None),
@@ -165,7 +162,7 @@ fn installed_root_and_helper_agree() {
         ("foreign", Some("owner UID 0")),
     ] {
         let user = name.parse().unwrap();
-        let direct = RuntimeFiles::open(Some(&user)).unwrap();
+        let direct = RuntimeFiles::open(&user).unwrap();
         let (rx, tx) = Receiver::pair().unwrap();
         let mut warning = None;
         HelperChannel::adopt(tx)

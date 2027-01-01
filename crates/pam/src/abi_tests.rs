@@ -185,6 +185,8 @@ fn username_failures() {
         (ptr::null(), Some(pam::PAM_CONV_ERR), pam::PAM_CONV_ERR),
         (ptr::null(), Some(pam::PAM_CONV_AGAIN), pam::PAM_INCOMPLETE),
         (c"".as_ptr(), None, pam::PAM_USER_UNKNOWN),
+        (c"../alice".as_ptr(), None, pam::PAM_AUTHINFO_UNAVAIL),
+        (c"a\xff".as_ptr(), None, pam::PAM_AUTHINFO_UNAVAIL),
     ] {
         let callback = reply.is_some();
         let reply = Cell::new(reply.unwrap_or(pam::PAM_CONV_ERR));
