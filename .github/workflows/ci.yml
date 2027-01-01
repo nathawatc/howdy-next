@@ -103,6 +103,36 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           cargo test -p xtask --test installed --locked -- --ignored
 
+  nixos:
+    name: NixOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Also runs the installed package in a virtual machine.
+          - arch: x86_64
+            output: checks.x86_64-linux.module
+          # The ARM runners cannot start virtual machines.
+          - arch: aarch64
+            output: packages.aarch64-linux.default
+    env:
+      NIX_CONFIG: experimental-features = nix-command flakes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Nix
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nix-bin
+          if test -e /dev/kvm; then sudo chmod 666 /dev/kvm; fi
+      - name: Evaluate both systems
+        run: sudo --preserve-env=NIX_CONFIG nix flake check --no-build --all-systems --no-update-lock-file
+      - name: Build and test
+        run: sudo --preserve-env=NIX_CONFIG nix build --no-update-lock-file --no-link --print-build-logs .#${{ matrix.output }}
+
   # Snapshots for testers. Started by hand.
   fedora:
     name: Package (Fedora ${{ matrix.fedora }}, ${{ matrix.arch }})

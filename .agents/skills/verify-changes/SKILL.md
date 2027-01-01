@@ -33,5 +33,12 @@ They use private namespaces and a temporary root, not the host's PAM. They need 
 ranges and util-linux 2.41 or newer. They do not cover cameras, uinput or authentication on a real
 login service.
 
+For changes to `packaging/nix` or install paths, run the NixOS test if Nix and `/dev/kvm` are
+available. It checks the installed package in a virtual machine:
+
+```sh
+nix build --no-link --print-build-logs .#checks.x86_64-linux.module
+```
+
 For capture or recognition changes, ask before you run the
 [live camera tests](references/live-camera.md).
