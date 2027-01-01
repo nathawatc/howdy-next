@@ -19,9 +19,8 @@ Rules-Requires-Root: no
 Package: howdy-next
 Architecture: amd64 arm64
 Depends: ${misc:Depends}, ${shlibs:Depends}
-# The preview window loads these when it opens, the X11 ones only without Wayland.
+# The preview window loads this when it opens.
 Recommends: libxkbcommon0
-Suggests: libx11-6, libxcursor1, libxi6
 Description: small and simple face authentication for Linux
  Howdy Next recognizes your face with a webcam or an infrared camera and lets
  you log in without typing your password. It is designed to be small, does one

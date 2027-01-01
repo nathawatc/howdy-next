@@ -22,7 +22,7 @@ Do not mix a source install with an AUR package.
 | System | Linux 6.9+, glibc 2.40+, x86_64 or aarch64 |
 | Toolchain | Rust 1.95+, a C compiler, pkgconf |
 | Libraries | Linux-PAM, libseccomp, Wayland client |
-| Preview window | libxkbcommon, and on X11 also libX11, libXcursor, and libXi |
+| Preview window | A Wayland session and libxkbcommon |
 | Models | curl, to download [YuNet and MobileFaceNet](THIRD_PARTY_NOTICES.md), about 4 MB |
 | Translations | gettext |
 
@@ -31,8 +31,8 @@ riscv64 builds, but nobody has tested it.
 ### Check Dependencies
 
 - Cargo downloads the Rust crates. Install everything else with your package manager.
-- The build does not check the kernel version or the preview window libraries. The preview loads
-  those libraries when it opens. To diagnose without a window, use `howdy-next test --headless`.
+- The build does not check the kernel version or libxkbcommon, which the preview window loads when it
+  opens. To diagnose on X11 or without a window, use `howdy-next test --headless`.
 - The build downloads both models to `target/models` once and checks them. To build offline, download
   them yourself, keep their names, and add `--models /path/to/models` to the `dist` command.
 
