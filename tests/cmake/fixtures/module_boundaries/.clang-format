@@ -1,4 +1,0 @@
-# Module boundary test fixtures intentionally encode raw line numbers,
-# line-spliced directives, and multiline parameter declarations.
-DisableFormat: true
-SortIncludes: Never

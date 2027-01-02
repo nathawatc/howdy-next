@@ -1,0 +1,17 @@
+[package]
+name = "howdy-next-auth-helper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Restricted runtime descriptor helper for Howdy Next"
+
+[dependencies]
+howdy-next-files.workspace = true
+howdy-next-runtime.workspace = true
+nix = { workspace = true, features = ["user"] }
+
+[lints]
+workspace = true

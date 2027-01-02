@@ -1,6 +1,6 @@
 ---
 name: format-code
-description: Format and lint touched files. Use after editing C/C++, CMake, Markdown, or shell scripts, or when checking formatting and style.
+description: Format and lint touched files. Use after editing Rust or Markdown, or when checking formatting and style.
 ---
 
 # Format and Lint Touched Files
@@ -14,12 +14,8 @@ files=(./.agents/skills/format-code/SKILL.md)
 rumdl fmt -- "${files[@]}" && rumdl check -- "${files[@]}"
 ```
 
-For other file types, replace `files` and run the matching commands:
-
-- C/C++: `clang-format -i -- "${files[@]}"`. Inspect the diff instead of using `--dry-run`.
-  See the [LLVM workaround](../../../.clang-format).
-- CMake: `neocmakelsp format -i -- "${files[@]}" && neocmakelsp lint -- "${files[@]}"`.
-- Shell, including `completions/howdy`: `shfmt -w -- "${files[@]}" && shellcheck -- "${files[@]}"`.
+For Rust, run `cargo fmt --all`, then both Clippy runs in
+[verify-changes](../verify-changes/SKILL.md).
 
 Require zero diagnostics. Inspect `git diff` and new files for unintended changes.
 
@@ -44,17 +40,9 @@ repo_files() {
 }
 ```
 
-Run only the requested pipelines. Stop on failure.
+Run the pipeline only when requested. Stop on failure.
 
 ```bash
-repo_files '*.cpp' '*.hpp' | xargs -0 -r clang-format -i --
-
-repo_files '*CMakeLists.txt' '*.cmake' |
-  xargs -0 -r sh -c 'neocmakelsp format -i -- "$@" && neocmakelsp lint -- "$@"' sh
-
 repo_files '*.md' |
   xargs -0 -r sh -c 'rumdl fmt -- "$@" && rumdl check -- "$@"' sh
-
-repo_files | xargs -0 -r shfmt -f=0 -- |
-  xargs -0 -r sh -c 'shfmt -w -- "$@" && shellcheck -- "$@"' sh
 ```

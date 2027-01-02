@@ -6,7 +6,7 @@ description: Review local changes, branches, or PRs for correctness, security, a
 # Review Changes Against Invariants
 
 Review only by default. As a reviewer, inspect files, diffs, tests, guides, and history read-only.
-Never edit, switch branches, or run builds, tests, formatters, or `clang-tidy`.
+Never edit, switch branches, or run builds, tests, or formatters.
 
 ## Pin the Scope
 
@@ -26,8 +26,8 @@ local files for missing objects.
 
 1. Identify intent and map each changed path and affected boundary through root `AGENTS.md` and
    the applicable package guides at the reviewed revision. Follow declared scope beyond directory
-   ancestry. Include shared test rules and the relevant workflow skills. Use `docs/INVARIANTS.md`
-   for invariant definitions.
+   ancestry. Include shared test rules and the relevant workflow skills. Read the
+   `//!` comments of affected modules for their contracts.
 2. Apply all three [lenses and the validation rubric](references/lenses-and-rubric.md). For
    multi-file or security-critical changes, delegate the lenses in parallel to read-only agents
    when supported. Otherwise run them sequentially. Complete missing work yourself.

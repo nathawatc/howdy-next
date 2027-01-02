@@ -1,35 +1,29 @@
 {
-  description = "Howdy Next facial-recognition authentication for Linux";
+  description = "Small and simple face authentication for Linux";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
   outputs = { self, nixpkgs }:
     let
-      systems = [
-        "x86_64-linux"
-        "aarch64-linux"
-      ];
-
-      module = import ./nix/module.nix { inherit self nixpkgs; };
-      perSystem = nixpkgs.lib.genAttrs systems (system:
-        let
-          pkgs = import nixpkgs { inherit system; };
-          build = import ./nix/package.nix { inherit pkgs systems nixpkgs; };
-          package = build.packages.howdy-next;
-        in
-        {
-          inherit (build) packages;
-          devShells.default = build.devShell;
-          checks = {
-            inherit package;
-            module = module.check { inherit pkgs system package; };
-          };
-        });
+      forSystems = function:
+        nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ]
+          (system: function nixpkgs.legacyPackages.${system});
     in
     {
-      packages = builtins.mapAttrs (_: outputs: outputs.packages) perSystem;
-      devShells = builtins.mapAttrs (_: outputs: outputs.devShells) perSystem;
-      checks = builtins.mapAttrs (_: outputs: outputs.checks) perSystem;
-      nixosModules.default = module.module;
+      packages = forSystems (pkgs: rec {
+        howdy-next = pkgs.callPackage ./packaging/nix/package.nix { };
+        default = howdy-next;
+      });
+      devShells = forSystems (pkgs: {
+        default = pkgs.mkShell {
+          inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+          # Tools of the installed tests.
+          packages = [ pkgs.diffutils pkgs.util-linux ];
+        };
+      });
+      nixosModules.default = import ./packaging/nix/module.nix self;
+      checks = forSystems (pkgs: {
+        module = pkgs.testers.runNixOSTest (import ./packaging/nix/test.nix self);
+      });
     };
 }

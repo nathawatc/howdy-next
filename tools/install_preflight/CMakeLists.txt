@@ -1,2 +1,0 @@
-add_executable(howdy_install_preflight main.cpp)
-howdy_configure_common_target(howdy_install_preflight)

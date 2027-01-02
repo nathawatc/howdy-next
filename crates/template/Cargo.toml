@@ -1,0 +1,12 @@
+[package]
+name = "howdy-next-template"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Validated face templates shared by inference and enrollment storage"
+
+[lints]
+workspace = true

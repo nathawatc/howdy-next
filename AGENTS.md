@@ -1,18 +1,30 @@
 # Engineering Guide
 
-Use the [invariant registry](docs/INVARIANTS.md) to find the contract, its owner, and the checks
-that enforce it. Start security-sensitive changes at the [capability index](docs/INVARIANTS.md#capabilities).
+These rules apply to people and agents alike.
 
 ## Scope
 
-Read the applicable guides before editing. Their scope includes sibling modules named in each guide.
+Before you edit a crate, read its `//!` comments, which state its contract, and the guide that
+covers it:
 
-- [Native code](src/AGENTS.md) covers `src/` except PAM, including the setuid helper.
-- [PAM](src/pam/AGENTS.md) covers `src/pam/` and `bin/pam_howdy/`.
-- [Tests](tests/AGENTS.md) applies to every suite alongside the guide for the code under test.
-- Keep `bin/` and `tools/` as plain targets that compose modules through explicit links.
-- For [manuals](docs/CMakeLists.txt), edit command, configuration, and PAM option text in the
-  [command](src/command_catalog/), [config](src/config_schema/), or [PAM](src/pam_catalog/) catalog. Use `docs/man/*.in` for operational guidance.
+| Crates | Guide |
+| --- | --- |
+| `pam`, `helper`, `runtime` | [PAM and its helper](crates/pam/AGENTS.md) |
+| `compare` | [Comparison worker](crates/compare/AGENTS.md) |
+| `storage`, `enrollment`, `files` | [Files and enrollments](crates/storage/AGENTS.md) |
+| `vision`, `template`, `camera` | [Camera and recognition](crates/vision/AGENTS.md) |
+| `cli`, `config`, `xtask` | [Commands, settings, and installer](crates/cli/AGENTS.md) |
+
+[deny.toml](deny.toml) lists which crates may use each sensitive one. PAM runs inside login programs
+and the helper is setuid, so keep camera, recognition, storage, and command-line code out of both.
+Add each new sensitive dependency to that file.
+
+## Decisions
+
+- Support one recognition pipeline, without plugins or alternative models.
+- Compare faces without claiming to detect a photo or a screen. Password login must always work.
+- Install the models with the package. Nothing downloads them at run time.
+- Leave PAM services alone: only the administrator edits them.
 
 ## Edge Cases
 
@@ -27,19 +39,13 @@ Read the applicable guides before editing. Their scope includes sibling modules 
 
 ## Changes
 
-Prefer dependency boundaries, then types, diagnostics, and tests over prose. Use explicit dependency
-and callback tables rather than registries. Explain non-obvious decisions in source. Cite the
-`INV-` or `UPS-` ID for a workaround or limitation. Update the owning row, guide, or procedure
-when its contract changes. Leave no deferred-work markers.
+Prefer dependency boundaries, then types, lints, and tests over prose. Write a rule that they cannot
+express in the `//!` comment of the module that owns it. Use a guide only for a rule that spans
+modules. Leave no deferred-work markers.
 
-- Use `snake_case` filenames and `kebab-case` CTest names. Keep private component files together.
-- Extend [link exclusions](cmake/howdy_link_closure.cmake) for new forbidden dependencies.
-- Use [howdy_pkg_check_modules](cmake/howdy_pkg_config.cmake) for pkg-config dependencies.
 - [Format and lint](.agents/skills/format-code/SKILL.md) touched files.
-- [Verify C++ and CMake](.agents/skills/verify-changes/SKILL.md), including cross-builds and CI parity.
+- [Verify changes](.agents/skills/verify-changes/SKILL.md).
 - [Update PAM translations](.agents/skills/update-translations/SKILL.md) for message changes.
-- [Maintain CI images](.agents/skills/maintain-ci-images/SKILL.md) for workflow, CodeQL, image,
-  flake, and `nix/` changes.
 - [Review changes](.agents/skills/invariant-code-review/SKILL.md) against the requested revision.
 - [Maintain engineering guides](.agents/skills/agents-md-architect/SKILL.md) for scope or policy changes.
 

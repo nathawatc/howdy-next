@@ -1,68 +1,28 @@
 # Third-Party Notices
 
-Howdy Next includes adapted documentation and downloads model files maintained
-by third parties. These materials remain subject to their own licenses and are
-not relicensed under the Howdy Next project license.
-
-## Contributor Covenant
-
-Material:
-
-- `CODE_OF_CONDUCT.md`
-
-Source:
-
-- Contributor Covenant, version 2.0
-- <https://www.contributor-covenant.org/version/2/0/code_of_conduct/>
-
-License:
-
-- Creative Commons Attribution 4.0 International (`CC-BY-4.0`)
-- <https://creativecommons.org/licenses/by/4.0/>
-
-The Howdy Next version was shortened and modified. Its attribution section
-also credits Mozilla's code-of-conduct enforcement ladder.
+These materials keep their own licenses. The Howdy Next license does not cover them.
+Packages install both models unmodified.
 
 ## YuNet Face-Detection Model
 
-Artifact:
+- File: `face_detection_yunet_2026may.onnx`
+- BLAKE2b: `14dc17a3321d41a557a5dc4dc75b69687d89a912b372004b750ce239bef6b3554c74022ddfcd8d737ba10b197f8a5767114edc209ae69f99c38120f1a4707ea5`
+- Source: [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/26cc381e4d2594bb9f47a26eb8fd96c94a13660d/models/face_detection_yunet),
+  [direct download](https://github.com/opencv/opencv_zoo/raw/26cc381e4d2594bb9f47a26eb8fd96c94a13660d/models/face_detection_yunet/face_detection_yunet_2026may.onnx)
+- License: MIT, Copyright (c) 2020 Shiqi Yu <shiqi.yu@gmail.com>. Full text: `YUNET-MIT.txt`
 
-- `face_detection_yunet_2026may.onnx`
-- SHA-256: `ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0`
+## MobileFaceNet Face-Recognition Model
 
-Source:
+- File: `MobileFaceNet.onnx`
+- BLAKE2b: `14cd63ffa6913de7e08516ccd0b858561fa7d1349ca6e0f2cae60760c389702b2362d349fdfdf1b33134b9947fa5fbbc6f377b4997cbb6f705dc7a00c21aa9b5`
+- Source: [foamliu/MobileFaceNet](https://github.com/foamliu/MobileFaceNet/tree/a6cc9032a659b615f477833e1a70b5e7931bcccc),
+  [direct download](https://github.com/foamliu/MobileFaceNet/raw/a6cc9032a659b615f477833e1a70b5e7931bcccc/weights/MobileFaceNet.onnx)
+- License: Apache-2.0. Full text: `MOBILEFACENET-APACHE-2.0.txt`
 
-- OpenCV Zoo, revision `26cc381e4d2594bb9f47a26eb8fd96c94a13660d`
-- <https://github.com/opencv/opencv_zoo/tree/26cc381e4d2594bb9f47a26eb8fd96c94a13660d/models/face_detection_yunet>
+The license files are in `third_party/licenses` in the source and beside this file when installed.
 
-License:
+## Contributor Covenant
 
-- MIT
-- Copyright (c) 2020 Shiqi Yu <shiqi.yu@gmail.com>
-- Full text: `third_party/licenses/YUNET-MIT.txt` in source distributions;
-  installed as `YUNET-MIT.txt` beside this notice.
-
-Howdy Next does not bundle this model in the source tree. The
-`howdy download-models` command downloads the pinned artifact.
-
-## SFace Face-Recognition Model
-
-Artifact:
-
-- `face_recognition_sface_2021dec_int8.onnx`
-- SHA-256: `2b0e941e6f16cc048c20aee0c8e31f569118f65d702914540f7bfdc14048d78a`
-
-Source:
-
-- OpenCV Zoo, revision `088c3571ec70df15100a5e4c26894d95951e92e9`
-- <https://github.com/opencv/opencv_zoo/tree/088c3571ec70df15100a5e4c26894d95951e92e9/models/face_recognition_sface>
-
-License:
-
-- Apache License 2.0 (`Apache-2.0`)
-- Full text: `third_party/licenses/SFACE-APACHE-2.0.txt` in source distributions;
-  installed as `SFACE-APACHE-2.0.txt` beside this notice.
-
-Howdy Next does not bundle this model in the source tree. The
-`howdy download-models` command downloads the pinned artifact. The pinned
-SFace directory does not contain an additional `NOTICE` file.
+- File: `CODE_OF_CONDUCT.md`, shortened and modified. It also credits Mozilla's enforcement ladder.
+- Source: [Contributor Covenant 2.0](https://www.contributor-covenant.org/version/2/0/code_of_conduct/)
+- License: [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/)

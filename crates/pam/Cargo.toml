@@ -1,0 +1,30 @@
+[package]
+name = "howdy-next-pam"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Linux-PAM authentication for Howdy Next"
+
+[lib]
+name = "pam_howdy_next"
+crate-type = ["cdylib"]
+
+[dependencies]
+howdy-next-config.workspace = true
+howdy-next-files.workspace = true
+howdy-next-runtime.workspace = true
+input-linux = "0.7.1"
+libc.workspace = true
+pam-sys2 = "1.0.2"
+rustix = { workspace = true, features = ["event", "fs", "process", "termios", "thread"] }
+zeroize = "1.9"
+
+[dev-dependencies]
+rustix = { workspace = true, features = ["pty"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

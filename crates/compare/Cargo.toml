@@ -1,0 +1,30 @@
+[package]
+name = "howdy-next-compare"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Isolated camera and face verification worker for Howdy Next"
+
+[dependencies]
+howdy-next-camera.workspace = true
+howdy-next-config.workspace = true
+howdy-next-enrollment.workspace = true
+howdy-next-files.workspace = true
+howdy-next-runtime.workspace = true
+howdy-next-vision.workspace = true
+image.workspace = true
+libc.workspace = true
+libseccomp = "0.4"
+nix = { workspace = true, features = ["user"] }
+num_cpus = "1.17"
+rustix = { workspace = true, features = ["process", "thread", "fs", "net"] }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "privileges_live"
+harness = false

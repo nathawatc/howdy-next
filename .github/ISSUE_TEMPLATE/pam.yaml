@@ -1,5 +1,5 @@
 name: PAM authentication issue
-description: Report sudo, login, polkit, lock-screen, or pam_howdy problems.
+description: Report sudo, login, polkit, lock-screen, or pam_howdy_next problems.
 title: "bug(pam): "
 labels:
   - bug
@@ -7,9 +7,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Use this form for `pam_howdy.so` issues (sudo, login, polkit, lock screens, prompt behavior, or helper errors).
+        Use this form for `pam_howdy_next.so` issues (sudo, login, polkit, lock screens, prompt behavior, or helper errors).
 
-        Keep a root shell open while editing `/etc/pam.d/`. Run `sudo howdy test` to check the camera outside PAM.
+        Keep a root shell open while editing `/etc/pam.d/`. Run `sudo howdy-next test` to check the camera outside PAM.
         This issue is public. Remove private data and [report vulnerabilities privately](https://github.com/nathawatc/howdy-next/security/advisories/new).
 
   - type: textarea
@@ -39,7 +39,7 @@ body:
     id: workaround
     attributes:
       label: Workaround option
-      description: Option set on the `pam_howdy.so` line.
+      description: Option set on the `pam_howdy_next.so` line.
       options:
         - none (default)
         - workaround=native
@@ -62,7 +62,7 @@ body:
   - type: textarea
     id: outside-pam-test
     attributes:
-      label: "`sudo howdy test` output"
+      label: "`sudo howdy-next test` output"
       description: Paste output from outside PAM, or explain why it cannot run.
       render: shell
     validations:
@@ -84,7 +84,7 @@ body:
     attributes:
       label: Environment
       value: |
-        - Howdy version (`howdy version`):
+        - Howdy version (`howdy-next --version`):
         - Distro / install method:
         - Kernel:
         - Session / display server:
@@ -95,10 +95,10 @@ body:
     id: helper-paths
     attributes:
       label: Helper and path permissions for unprivileged PAM callers
-      description: Use the helper or wrapper path listed in `man 8 pam_howdy`.
+      description: Use the helper or wrapper path listed in `man 8 pam_howdy_next`.
       placeholder: |
-        ls -ld /etc/howdy /etc/howdy/models /etc/howdy/config.ini
-        ls -l /usr/libexec/howdy/howdy-auth-helper # or /run/wrappers/bin/howdy-auth-helper
+        ls -ld /etc/howdy-next /etc/howdy-next/config.toml
+        ls -l /usr/local/libexec/howdy-next/howdy-next-auth-helper # or your distribution's path
       render: shell
     validations:
       required: false

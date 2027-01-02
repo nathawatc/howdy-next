@@ -1,0 +1,22 @@
+#!/usr/bin/make -f
+include /usr/share/dpkg/architecture.mk
+
+%:
+	dh $@
+
+# Cargo downloads the crates and xtask the models. Cargo.lock and THIRD_PARTY_NOTICES.md pin them.
+override_dh_auto_build:
+	cargo xtask dist prefix=/usr libdir=lib/$(DEB_HOST_MULTIARCH) licensedir=share/doc/howdy-next
+
+override_dh_auto_install:
+	DESTDIR=$(CURDIR)/debian/howdy-next target/dist/xtask install
+	# The only directory for packages where zsh looks on Debian.
+	mv debian/howdy-next/usr/share/zsh/site-functions debian/howdy-next/usr/share/zsh/vendor-completions
+
+# Keep the modes that xtask sets: the setuid helper and the private directories.
+override_dh_fixperms:
+	dh_fixperms -Xhowdy-next-auth-helper -Xetc/howdy-next -Xvar/lib/howdy-next
+
+# The release profile has no debug information.
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym

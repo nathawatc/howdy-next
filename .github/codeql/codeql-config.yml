@@ -1,14 +1,8 @@
-name: "Howdy Next CodeQL configuration"
+name: Howdy Next
 
-# Use security-extended, which includes all default security queries
-# plus additional security checks with broader coverage.
-disable-default-queries: false
-
+# Adds more security queries to the default ones.
 queries:
   - uses: security-extended
 
-# Do not add paths-ignore for tests/ or exclude cpp/world-writable-file-creation
-# here: cpp/world-writable-file-creation must remain enabled for production code,
-# and test directories must stay analyzed by all security queries. Verified
-# intentional world-writable test fixtures are managed individually via GitHub
-# Code Scanning alert dismissals ("Used in tests").
+# Do not add paths-ignore for tests. Dismiss an intended finding in a test on GitHub, as "Used in
+# tests".

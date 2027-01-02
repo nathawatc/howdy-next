@@ -1,0 +1,32 @@
+# Which crates may depend directly on each sensitive one: `cargo deny --offline check bans`.
+# PAM runs inside login programs and the helper is setuid, so neither may reach face, storage or
+# CLI code. Binary-only crates cannot be linked.
+[graph]
+all-features = true
+
+[bans]
+multiple-versions = "allow"
+deny = [
+    { crate = "howdy-next-template", wrappers = ["howdy-next-enrollment", "howdy-next-storage", "howdy-next-vision"] },
+    { crate = "howdy-next-enrollment", wrappers = ["howdy-next", "howdy-next-compare", "howdy-next-storage"] },
+    { crate = "howdy-next-storage", wrappers = ["howdy-next"] },
+    { crate = "howdy-next-vision", wrappers = ["howdy-next", "howdy-next-compare"] },
+    { crate = "howdy-next-camera", wrappers = ["howdy-next", "howdy-next-compare", "howdy-next-vision"] },
+    { crate = "howdy-next-runtime", wrappers = ["howdy-next-auth-helper", "howdy-next-compare", "howdy-next-pam"] },
+    { crate = "howdy-next-config", wrappers = ["howdy-next", "howdy-next-camera", "howdy-next-compare", "howdy-next-pam", "howdy-next-vision", "xtask"] },
+    { crate = "image", wrappers = ["howdy-next", "howdy-next-camera", "howdy-next-compare", "howdy-next-vision", "fast_image_resize", "imageproc"] },
+    { crate = "zune-jpeg", wrappers = ["howdy-next-camera", "image"] },
+    { crate = "imageproc", wrappers = ["howdy-next", "howdy-next-vision"] },
+    { crate = "fast_image_resize", wrappers = ["howdy-next-vision"] },
+    { crate = "rten", wrappers = ["howdy-next-vision"] },
+    { crate = "postcard", wrappers = ["howdy-next-enrollment"] },
+    { crate = "toml", wrappers = ["howdy-next-config"] },
+    { crate = "edgefirst-v4l2", wrappers = ["howdy-next-camera"] },
+    { crate = "libseccomp", wrappers = ["howdy-next-compare"] },
+    { crate = "pam-sys2", wrappers = ["howdy-next-pam"] },
+    { crate = "input-linux", wrappers = ["howdy-next-pam"] },
+    { crate = "clap", wrappers = ["howdy-next", "clap_complete", "xtask"] },
+    { crate = "clap_complete", wrappers = ["howdy-next", "xtask"] },
+    { crate = "winit", wrappers = ["howdy-next"] },
+    { crate = "softbuffer", wrappers = ["howdy-next"] },
+]
