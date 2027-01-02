@@ -1,5 +1,5 @@
-; The camera delivers frames through mapped memory. Fedora lets the login screen read and write a
-; camera, but not map it.
+; The camera delivers frames through mapped memory. Fedora and openSUSE let the login screen read and
+; write a camera, but not map it.
 (allow xdm_t v4l_device_t (chr_file (map)))
 
 ; login on a text console can only read a camera, and cannot read the enrollments.

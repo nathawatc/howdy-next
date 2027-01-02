@@ -1,5 +1,5 @@
-# The fedora job in .github/workflows/ci.yml has the build commands.
-# spectool downloads the models, and xtask checks them against THIRD_PARTY_NOTICES.md. Cargo
+# For Fedora and openSUSE Tumbleweed. The rpm job in .github/workflows/ci.yml has the build commands.
+# rpmbuild downloads the models, and xtask checks them against THIRD_PARTY_NOTICES.md. Cargo
 # downloads the crates that Cargo.lock pins, so the build needs network access.
 
 Name:           howdy-next
@@ -26,11 +26,11 @@ BuildRequires:  selinux-policy-devel
 BuildRequires:  systemd-rpm-macros
 
 Requires:       (%{name}-selinux = %{version}-%{release} if selinux-policy-targeted)
-# The preview window loads these when it opens.
-Recommends:     libxkbcommon
-Recommends:     (libX11 if xorg-x11-server-Xorg)
-Recommends:     (libXcursor if xorg-x11-server-Xorg)
-Recommends:     (libXi if xorg-x11-server-Xorg)
+# The preview window loads these when it opens. Fedora and openSUSE name the packages differently.
+Recommends:     libxkbcommon.so.0()(64bit)
+Recommends:     (libX11.so.6()(64bit) if /usr/bin/Xorg)
+Recommends:     (libXcursor.so.1()(64bit) if /usr/bin/Xorg)
+Recommends:     (libXi.so.6()(64bit) if /usr/bin/Xorg)
 
 %description
 Howdy Next recognizes your face with a webcam or an infrared camera and lets
