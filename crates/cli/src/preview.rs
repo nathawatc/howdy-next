@@ -27,12 +27,14 @@ use rustix::{
 };
 use std::{
     borrow::Cow,
-    env, fs,
+    env,
+    ffi::OsStr,
+    fs,
     io::{self, Read, Write},
     net::Shutdown,
     os::{
         fd::{AsFd, OwnedFd},
-        unix::{fs::FileTypeExt, net::UnixStream, process::CommandExt},
+        unix::{ffi::OsStrExt, fs::FileTypeExt, net::UnixStream, process::CommandExt},
     },
     path::Path,
     process::{Child, Command, ExitStatus, Stdio},
@@ -418,6 +420,7 @@ pub fn render(uid: u32, gid: u32) -> Result<()> {
         return Err(error);
     }
     if env::var_os("WAYLAND_DISPLAY").is_none()
+        && !names_remote_display(env::var_os("DISPLAY").as_deref())
         && let Some(dir) = env::var_os("XDG_RUNTIME_DIR")
         && let Some(display) = wayland_display(Path::new(&dir))
     {
@@ -446,6 +449,12 @@ pub fn render(uid: u32, gid: u32) -> Result<()> {
 fn finish_stream(stream: &UnixStream, clean: bool) {
     let _ = (&*stream).write_all(if clean { b"Q" } else { b"D" });
     let _ = stream.shutdown(Shutdown::Both);
+}
+
+/// Whether `DISPLAY` names a host, as with `ssh -X`. A local Wayland window would then open on a
+/// screen that the user is not at.
+fn names_remote_display(display: Option<&OsStr>) -> bool {
+    display.is_some_and(|name| !name.is_empty() && !name.as_bytes().starts_with(b":"))
 }
 
 fn wayland_display(dir: &Path) -> Option<String> {
@@ -629,6 +638,25 @@ mod tests {
         assert_eq!(wayland_display(dir).as_deref(), Some("wayland-10"));
         let _two = UnixListener::bind(dir.join("wayland-0")).unwrap();
         assert_eq!(wayland_display(dir), None);
+    }
+
+    #[test]
+    fn only_a_display_with_a_host_is_remote() {
+        for (display, remote) in [
+            (None, false),
+            (Some(""), false),
+            (Some(":0"), false),
+            (Some(":1.0"), false),
+            (Some("localhost:10.0"), true),
+            (Some("host:0"), true),
+            (Some("[::1]:10.0"), true),
+        ] {
+            assert_eq!(
+                names_remote_display(display.map(OsStr::new)),
+                remote,
+                "{display:?}"
+            );
+        }
     }
 
     #[test]
